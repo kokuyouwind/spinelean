@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.HashEwoLemmas
 
 /-!
@@ -157,7 +158,9 @@ theorem hash_ewo_pack_stopsETXS {B X : Prop} {W : Nat → Prop} {ms : Methods} {
   have hcs : caseSelect c.mode (Value.sym "each_with_object") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 12 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 12 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
+  rw [show (enumrKinds.map (enumrCallE true))[12]'_ = enumrCallE true ("each_with_object", true, true) from rfl,
+    denote_enumrCallE_each_with_object _ rfl hf' hrecv rfl]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_hash_enum _ _ (by decide)]
   obtain ⟨h4, h5, h6⟩ := hms1

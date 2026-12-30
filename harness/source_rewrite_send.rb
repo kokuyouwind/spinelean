@@ -254,7 +254,7 @@ module SourceRewrite
 
       case f
       when "[]" then plain ? "#{r}[#{args.join(", ")}]" : nil
-      when "[]=" then plain && args.size == 2 && !@members.include?(f) ? "(#{r}[#{args[0]}] = #{args[1]})" : nil
+      when "[]=" then plain && args.size == 2 && !@members.include?(f) ? "(#{r}[#{sent_index(args[0])}] = #{args[1]})" : nil
       when *OPERATORS then plain && args.size == 1 && !unread_operator?(f) ? "(#{r} #{f} (#{args[0]}))" : nil
       when SETTER
         # 自分で定義した `x=` を send で呼ぶと、代入の式と違って、メソッドの値が返る

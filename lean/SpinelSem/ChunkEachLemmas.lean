@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.ChunkPLemmas
 
 /-!
@@ -106,21 +107,24 @@ theorem enumr_fwd_pack_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 19 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE true))[19]'_ = _ from enumrCallE_chunk_y]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 20 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE true))[20]'_ = _ from enumrCallE_chunk_while_y]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 21 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE true))[21]'_ = _ from enumrCallE_slice_when_y]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
@@ -149,21 +153,24 @@ theorem enumr_fwd_each_unfold {f : String} (hfm : FwdMeth f) {ms : Methods} {k a
   · have hcs : caseSelect c.mode (Value.sym "%chunk_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 19 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 19 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE false))[19]'_ = _ from enumrCallE_chunk_y_self]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%chunk_while_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 20 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 20 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE false))[20]'_ = _ from enumrCallE_chunk_while_y_self]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl
   · have hcs : caseSelect c.mode (Value.sym "%slice_when_y") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 21 := by
       cases c.mode <;> rfl
     simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 21 (by decide)]
-    simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+    rw [show (enumrKinds.map (enumrCallE false))[21]'_ = _ from enumrCallE_slice_when_y_self]
+    simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
       denoteArgs_nil, List.lookup]
     rw [sendBlock_array_enum _ _ (by decide)]
     rfl

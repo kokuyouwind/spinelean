@@ -251,6 +251,11 @@ module SpinelAst
   IS_A_CLASSES = %w[Integer Float String Symbol Array Hash Range Proc NilClass TrueClass FalseClass
                     Numeric Comparable Enumerable Object Kernel BasicObject Struct Data Enumerator Set Rational Complex
                     StringIO Method].freeze
+  # `Enumerator::Chain` のように書くクラス
+  ENUMERATOR_CLASSES = %w[Chain Product Yielder ArithmeticSequence Lazy].freeze
+  # 書き換えが置く、Enumerator の仲間を作る呼び出し
+  ENUM_MAKERS = { "new_chain" => "Enumerator::Chain", "new_product" => "Enumerator::Product", "yielder" => "Enumerator::Yielder", "to_enum" => "%to_enum", "to_enum_sized" => "%to_enum_sized",
+                  "to_enum_core" => "%to_enum_core" }.freeze
   # 意味論の is_a? が受け取らず、クラスの値の === だけが答える組み込みのクラス（docs/decisions/2026-12-27-reflection-calls.md）
   VALUE_KINDS = %w[Regexp MatchData Encoding Class].freeze
   # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
@@ -661,8 +666,8 @@ module SpinelAst
     @rewritten = @read_own_eq = @filled = false
   end
 
-  ENUM_PASSES = [SourceRewrite::LazyPass, SourceRewrite::StoredEnumPass].freeze
-  MARKS = [SourceRewrite::BlocklessPass::MARK, SourceRewrite::StoredEnumPass::MARK, SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
+  ENUM_PASSES = [SourceRewrite::LazyPass].freeze
+  MARKS = [SourceRewrite::LazyPass::MARK, SourceRewrite::ValueOpPass::MARK, SourceRewrite::IdentityHashPass::MARK, SourceRewrite::LastMatchPass::LM].freeze
   # 引数の配列をそのまま送る枝（SplatPass）は、元の呼び出しと同じなので、印に数えない
   SEND_ARM = /#{SourceRewrite::SendPass::ARM}(?!; [\w.@$]+\.__send__\(:__send__, \*)/n
   BLOCK_RANGES = SourceRewrite::PASSES.map { |k| k == SourceRewrite::RangeValuePass ? SourceRewrite::BlockRangePass : k }.freeze
@@ -761,7 +766,7 @@ module SpinelAst
 
   # `xs.map(&f)` のように、意味論が Proc を受け取らないメソッドに Proc を渡すファイルは、ブロックに書き換えたものが読めればそちらを使う
   # （docs/decisions/2026-12-24-proc-parameters.md）
-  # send_only は、読み直す理由が `o.send(m)` か、ブロックなしの `xs.find` だけのとき。SendPass か BlocklessPass が書き換えていなければ、
+  # send_only は、読み直す理由が `o.send(m)` か lazy だけのとき。SendPass か LazyPass が書き換えていなければ、
   # 元のまま読む
   # `&` で渡す値の読み替えがあって読めなければ、読み替えずに試す。代わりの Range や Time が、ほかの書き換えとぶつかって読めないときは、
   # 組み込みのクラスのままで読む
@@ -774,7 +779,7 @@ module SpinelAst
     sets += [BLOCK_RANGES, BLOCK_RANGES - BLOCK_PASSES] if SourceRewrite::RangeValuePass.better?(source)
     sets << SourceRewrite::PASSES - [SourceRewrite::RangeValuePass]
     sets << SourceRewrite::PASSES - [SourceRewrite::TimePass] if source.b.match?(/\bTime\b/n)
-    # ほかの書き換えが要らないファイルでは、Enumerator と lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）
+    # ほかの書き換えが要らないファイルでは、lazy だけを書き換える（関係のない書き換えで、読めていたものが読めなくならないように）
     sets.unshift(ENUM_PASSES) if send_only && !marked?(SourceRewrite.apply(source, SourceRewrite::PASSES - ENUM_PASSES), source)
     texts = sets.lazy.map { SourceRewrite.apply(source, _1) }
     texts.uniq.each { |text| (out = handed_text(text, source, path, send_only)) and return out }
@@ -991,7 +996,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
@@ -1087,10 +1092,9 @@ module SpinelAst
     check_include_order(stmts)
     # モジュールのメソッドもレシーバつきで呼べる
     @class_methods |= @module_defs.keys.flat_map { |m| module_method_names(m) }
-    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか、変数にしまう Enumerator のクラス（`Stored__sr_v`）を
-    # 足したファイルが `inspect` を呼ぶか（shown_twin。書き換えが足すほかのクラスの `inspect` は数えない）
-    shows = @class_names.include?("Stored__sr_v") ? /\binspect\b/n : /\bdef\s+inspect\b|:inspect\b/n
-    @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(shows)
+    # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか
+    # （shown_twin。書き換えが足すクラスの `inspect` は数えない）
+    @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(/\bdef\s+inspect\b|:inspect\b/n)
     @uses_address = @force_identity != false && address_text?(root)
     @const_names = const_writes(root).uniq
     # クラスの中にだけある定数は、トップレベルから読むと NameError になる。モジュールか組み込みの定数と同じ名前なら、そちらを指すので読まない
@@ -1303,7 +1307,10 @@ module SpinelAst
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     # 2つの String が同じオブジェクトかを調べる（`equal?`）ときも置く（docs/decisions/2026-12-27-object-identity.md）
-    @asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty? && !@required.include?("stringio")
+    asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty?
+    @asks_same = asks_same && !@required.include?("stringio")
+    # StringIO のあるプログラムでは、同じ文面の `-"..."` が同じオブジェクトになることを写せない
+    @hides_same = asks_same && !@asks_same
     @freeze_literals = @asks_same || calls.any? { _1.name == :frozen? } ||
                        !find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
                        frozen_literal_changed?(root)
@@ -3725,10 +3732,17 @@ module SpinelAst
     [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode].any? { _1 === node }
   end
 
+  # `Enumerator::Chain` などか（このファイルが Enumerator を変えていないとき）
+  def enumerator_const?(node)
+    node.is_a?(Prism::ConstantPathNode) && node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name == :Enumerator && ENUMERATOR_CLASSES.include?(node.name.to_s) &&
+      !@class_names.include?("Enumerator") && !@const_names.include?("Enumerator")
+  end
+
   # `x.is_a?(C)`・`x.kind_of?(C)`。C は組み込みのクラス・モジュール・例外クラスか、このファイルで定義したクラス
   def is_a_node(node)
     raw = node.arguments&.arguments || []
     c = raw[0]
+    return { t: "send", recv: expr(c), name: "===", args: [expr(node.receiver)] } if raw.size == 1 && enumerator_const?(c)
     unless raw.size == 1 && c.is_a?(Prism::ConstantReadNode)
       raise Unsupported, "#{node.name} without a single class argument (#{loc(node)})"
     end
@@ -3862,6 +3876,7 @@ module SpinelAst
       return { t: "const", name: "ARGV" } if argv?(node)
 
       par = node.parent
+      return conv_call("%class_const", { t: "str", v: node.slice }) if enumerator_const?(node)
       if (option = regexp_const(node))
         return option
       end
@@ -4251,6 +4266,26 @@ module SpinelAst
     SEND_OP_ASSIGN.include?(op) ? { t: "send", recv: lhs, name: op, args: [rhs] } : binop_node(op, lhs, rhs)
   end
 
+  # `e + f` の e か f が、ブロックなしの呼び出しか、それを入れた変数か（`Enumerator#+`）
+  def adds_enumerators?
+    return @adds_enumerators unless @adds_enumerators.nil?
+
+    held = []
+    made = lambda do |n|
+      n = n.is_a?(Prism::ParenthesesNode) ? n.body : n.body.last while n.is_a?(Prism::ParenthesesNode) || n.is_a?(Prism::StatementsNode)
+      n.is_a?(Prism::LocalVariableReadNode) && held.include?(n.name) ||
+        n.is_a?(Prism::CallNode) && n.block.nil? && !n.receiver.nil? && (SourceRewrite::EnumForPass::ENUMERABLES.include?(n.name) || %i[to_enum enum_for chain with_index].include?(n.name)) ||
+        n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[__sr_new_chain __sr_new_product].include?(n.name)
+    end
+    writes = find_nodes(@pass_root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) }
+    while (more = writes.select { |n| !held.include?(n.name) && made.(n.value) }).any?
+      held |= more.map(&:name)
+    end
+    @adds_enumerators = find_nodes(@pass_root, Prism::CallNode) { |n|
+      n.is_a?(Prism::CallNode) && n.name == :+ && [n.receiver, *n.arguments&.arguments].any?(&made)
+    }.any?
+  end
+
   # 二項演算子の呼び出し。Comparable を include するクラスがあるプログラムでは比較の演算子を、Set・Time・Rational・Complex を
   # 使うプログラムではそれぞれの演算子を、左辺のメソッドの呼び出し（op_call）に読む
   def binop_node(op, lhs, rhs)
@@ -4260,8 +4295,31 @@ module SpinelAst
     lhs = format_receiver(lhs, rhs) if op == "%"
     call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
            (@uses_num && NUM_OPS.include?(op))
-    { t: call ? "op_call" : "binop", op:, lhs:, rhs: }
+    node = ->(l, r) { { t: call ? "op_call" : "binop", op:, lhs: l, rhs: r } }
+    return node.(lhs, rhs) unless op == "+" && adds_enumerators?
+
+    # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
+    with_held(lhs, rhs) do |l, r|
+      { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) }
+    end
   end
+
+  # 式を順に1度だけ評価して内部の変数に入れ、その変数を読む式を渡す
+  def with_held(*exprs)
+    names = exprs.map { "%held_#{@held_count = @held_count.to_i + 1}" }
+    names.zip(exprs).reverse.inject(yield(*names.map { |name| { t: "var", name: } })) do |rest, (name, value)|
+      { t: "seq", first: { t: "assign", name:, value: }, second: rest }
+    end
+  end
+
+  # 数の列（ArithmeticSequence）を作る書き方があるか
+  def makes_sequences?
+    @makes_sequences = find_nodes(@pass_root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && n.block.nil? && (n.name == :step || n.name == :% && literal_receiver(n.receiver).is_a?(Prism::RangeNode)) }.any? if @makes_sequences.nil?
+    @makes_sequences
+  end
+
+  # 引数もブロックもない `xs.rindex`・`h.transform_keys` は、受け手が組み込みの cls なら Enumerator
+  BARE_ENUMERATORS = { "rindex" => "Array", "transform_keys" => "Hash" }.freeze
 
   # 配列を渡す `fmt % ary` の左辺。`%` の二項演算が配列の中身を読むのは、左辺がヒープの String のときだけなので、右辺が
   # 配列かもしれず、左辺が文字列かもしれないなら、左辺を `dup` する（数なら同じ値で、ほかの値は `%` の NoMethodError が同じ）。右辺を評価する間に左辺の文字列を書き換えられる形は、`dup` だと
@@ -5432,7 +5490,9 @@ module SpinelAst
 
     # ブロックは、`size` が nil になる Enumerator の印（SourceRewrite::Pass#to_enum）
     if generator?(node)
-      return { t: "new", class: "Enumerator", args: [expr(node.receiver), expr(node.arguments.arguments[0]), node.block ? { t: "sym", v: "%unsized" } : { t: "nil" }] }
+      name, answered = node.arguments.arguments
+      kept = answered ? { each: "%each_vis", each_with_index: "%each2_vis" }.fetch(name.unescaped.to_sym) : name.unescaped
+      return { t: "new", class: "Enumerator", args: [expr(node.receiver), { t: "sym", v: kept }, node.block ? { t: "sym", v: "%unsized" } : { t: "nil" }] }
     end
 
     if lazy_stage?(node)
@@ -5478,8 +5538,8 @@ module SpinelAst
       raise Unsupported, "#{node.name}(#{op.slice}) (#{loc(node)})" if op.is_a?(Prism::SymbolNode) && !op.unescaped.match?(/\A[[:alpha:]_]/)
       @proc_passed = true
     end
-    # ブロックなしの `xs.find`・`xs.each_slice(2)`・`h.map` など（harness/source_rewrite_enum_blockless.rb・source_rewrite_stored_enums.rb）と、その場で回さない lazy
-    @proc_passed ||= :send if node.receiver && (SourceRewrite::BlocklessPass::NAMES.include?(node.name) || node.name == :lazy || (SourceRewrite::StoredEnumPass::NAMES.include?(node.name) && node.arguments.nil?))
+    # その場で回さない lazy
+    @proc_passed ||= :send if node.receiver && node.name == :lazy
     big = big_const_fold(node)
     return { t: "int", v: big.to_s } if big
     raise Unsupported, "#{node.name} (#{loc(node)})" if NO_BLOCK_KERNEL.include?(node.name.to_s) && node.receiver.nil?
@@ -5641,6 +5701,15 @@ module SpinelAst
         return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, args[0]] }
       end
       # harness/source_rewrite_libraries.rb が足した「ここから先は意味論の対象外」の印。`%` を含む名前はどのクラスも持たない
+      # Enumerator::Chain などの new と、組み込みの値の `to_enum`（harness/source_rewrite_enum_classes.rb・source_rewrite_enum_for.rb）
+      if @rewritten && (kind = ENUM_MAKERS[name.delete_prefix(SourceRewrite::PREFIX)]) && name.start_with?(SourceRewrite::PREFIX)
+        return { t: "new", class: kind, args: } unless kind.start_with?("%")
+        # Struct の `each` などを `&b` で受け取って上書きしたクラス。Enumerator は `yield` するメソッドだけを回せる
+        if kind == "%to_enum_core" && find_nodes(@pass_root, Prism::DefNode) { |d| d.is_a?(Prism::DefNode) && d.name.to_s == args[1][:v] && d.parameters&.block }.any?
+          return { t: "send", recv: { t: "nil" }, name: "%oom:to_enum of a method with a block parameter", args: [] }
+        end
+        return { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: kind }, *args] }
+      end
       if name == "#{SourceRewrite::PREFIX}out_of_model" && args.size == 1 && args[0][:t] == "str"
         return { t: "send", recv: { t: "nil" }, name: "%oom:#{args[0][:v]}", args: [] }
       end
@@ -5823,6 +5892,7 @@ module SpinelAst
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty? && @freeze_literals && recv[:t] == "str" && node.receiver.is_a?(Prism::StringNode)
+      raise Unsupported, "-\"...\" beside equal? in a program with StringIO (#{loc(node)})" if @hides_same
       @asks_same ? conv_call("%fstr", recv) : frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
@@ -5860,6 +5930,15 @@ module SpinelAst
     elsif node.receiver.is_a?(Prism::SelfNode) && Object.private_method_defined?(name) && !%w[initialize method_missing].include?(name) && !(@ctx && @ctx[:members].include?(name))
       # `self.puts(x)` は private のメソッドも呼べる。評価器は受け手が `self` と書いたものかを知らない
       { t: "send", recv: { t: "nil" }, name: "%oom:self.#{name}", args: [] }
+    elsif args.empty? && node.block.nil? && !node.safe_navigation? && (cls = BARE_ENUMERATORS[name])
+      with_held(recv) do |r|
+        { t: "if", cond: { t: "is_a", recv: r, class: cls }, then: conv_call("%to_enum_core", r, { t: "sym", v: name }), else: { t: "send", recv: r, name:, args: [] } }
+      end
+    elsif %w[[] slice].include?(name) && args.size == 1 && !%w[int str sym range].include?(args[0][:t]) && !node.safe_navigation? && makes_sequences?
+      with_held(recv, args[0]) do |r, a|
+        { t: "if", cond: { t: "if", cond: { t: "is_a", recv: r, class: "Array" }, then: { t: "is_a", recv: a, class: "Enumerator" }, else: { t: "false" } },
+          then: { t: "send", recv: r, name: "%aref_seq", args: [a] }, else: { t: "send", recv: r, name:, args: [a] } }
+      end
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }

@@ -56,7 +56,7 @@ theorem enumr_each_slice_stopsGEF {W : Nat → Prop} {Win : Nat → Nat → Prop
   simp only [blockM, methodKey]
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   let q0 := st.heap.length
-  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
+  let E1 : Env := [("%r", .ref "Array" q0), ("%mixed", .nil), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s =>
     (∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧ ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }) ∨
@@ -253,7 +253,7 @@ theorem enumr_each_cons_stopsGEF {W : Nat → Prop} {Win : Nat → Nat → Prop}
   simp only [blockM, methodKey]
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   let q0 := st.heap.length
-  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
+  let E1 : Env := [("%r", .ref "Array" q0), ("%mixed", .nil), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s =>

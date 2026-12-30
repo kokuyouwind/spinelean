@@ -376,6 +376,7 @@ tests/programs/regexp_more_specs.rb RegexpMoreSpecs
 tests/programs/regexp_specs.rb RegexpSpecs
 tests/programs/regexp_unicode_specs.rb RegexpUnicodeSpecs
 tests/programs/register_bill.rb RegisterBill
+tests/programs/relay_order.rb RelayOrder
 tests/programs/replace_inner.rb ReplaceInner
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice
@@ -394,6 +395,7 @@ tests/programs/same_labels.rb SameLabels
 tests/programs/scan_changes_receiver.rb ScanChangesReceiver
 tests/programs/score_card.rb ScoreCard
 tests/programs/score_pairs.rb ScorePairs
+tests/programs/sealed_slots.rb SealedSlots
 tests/programs/search_break.rb SearchBreak
 tests/programs/seat_counter.rb SeatCounter
 tests/programs/seat_ranks.rb SeatRanks

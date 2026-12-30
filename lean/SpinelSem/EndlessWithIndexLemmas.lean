@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EndlessIndexLemmas
 
 /-!
@@ -140,7 +141,8 @@ theorem enumr_wi_each_untilW {ms : Methods} {k a b N : Nat} {fs fsb : List (Stri
   have hcs17 : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
     cases c.mode <;> rfl
   simp only [hcs17, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 17 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
+  rw [show (enumrKinds.map (enumrCallE false))[17]'_ = _ from enumrCallE_with_index_self]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]

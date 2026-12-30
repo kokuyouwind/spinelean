@@ -42,10 +42,11 @@ def PackSeqR (ms : Methods) (c : Ctx) (h : Heap) (a d : Nat) (n : Nat) (R : Nat 
 /-- ヒープが `h` のとき、番地 `a` の Enumerator の `%next_ok` は nil を返し、状態を変えない（呼び出しの深さに `d` の余裕が要る形）。
 `d = 0` なら`NextOkNil` と同じ。 -/
 def NextOkNilD (ms : Methods) (h : Heap) (a d : Nat) : Prop :=
+  PlainRoot h a ∧
   ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%next_ok" [.ref "Enumerator" a] c st = (.ok .nil, st)
 
 theorem nextOkNilD_of {ms : Methods} {h : Heap} {a : Nat} (hok : NextOkNil ms h a) : NextOkNilD ms h a 0 := by
-  intro k c st hh; simpa using hok k c st hh
+  exact ⟨hok.1, fun k c st hh => by simpa using hok.2 k c st hh⟩
 
 /-- **`N` 番目までに止まる形**: `PackSeqR` の、ブロックが遅くとも `N` 番目で `break` する場合だけを述べる形。
 ヒープが `h` のとき、番地 `a` の Enumerator の `%each_pack` は、`i ≤ N` について `R i` を満たす値を順にブロックに渡し、
@@ -224,7 +225,7 @@ theorem enum_next_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → 
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
   obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_u (k := k) (st := st) hpack (fun m hm => hfits m (by omega))
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
@@ -293,7 +294,7 @@ theorem enum_next_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_next, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrNextE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
   obtain ⟨E, v, t, hscan, hF, hS, hC⟩ := enum_scan_end_r (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hS
@@ -343,7 +344,7 @@ theorem enum_peek_u {ms : Methods} {k a d i : Nat} {r m g : Value} {R : Nat → 
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
   obtain ⟨E, v, t, hscan, hF, hR, hRv, hS, hC⟩ := enum_scan_u (k := k) (st := st) hpack (fun m hm => hfits m (by omega))
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hR hS
@@ -399,7 +400,7 @@ theorem enum_peek_end_r {ms : Methods} {k a d i n : Nat} {r m g : Value} {R : Na
   simp [invokeO, h1, h2, h3, procCallName, builtinEnumTarget_peek, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : enumrFetchE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  have hok := hok (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have hok := hok.2 (k + 1) c { env := [(selfKey, Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   simp only [selfKey, show k + 1 + d + 1 = k + d + 2 by omega] at hok
   obtain ⟨E, v, t, hscan, hF, hS, hC⟩ := enum_scan_end_r (k := k) (st := st) hpack hi hfits
   simp [enumrScanBody, denote, rubym, enumX, enumY, enumI, enumF, enumR, enumrK, cmpVar, selfKey] at hscan hF hS
@@ -460,10 +461,13 @@ theorem arr_packSeqR {ms : Methods} {a b : Nat} {fs : List (String × Value)} {y
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
     cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE true) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
@@ -523,10 +527,13 @@ theorem range_packSeqR {ms : Methods} {a : Nat} {lo up : Int} {x : Bool} {fs : L
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
     cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE true) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_range]
@@ -641,7 +648,8 @@ theorem times_packSeqR {ms : Methods} {a : Nat} {n : Int} {fs : List (String × 
   refine seq_enum_pack_r (j := 13) (nxt := timesNext n) (v := .int n) hms y st J Q hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (timesNext_eq n) hfuel hJ h0 (fun i hi s hJs hs => (hy i hi s _ hJs hs ⟨hi, rfl⟩).imp id (fun ⟨d, w, s', h1, _, hQ⟩ => ⟨d, w, s', h1, hQ⟩))
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[13]'_ = _ from enumrCallE_times]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rfl
 
 theorem upto_packSeqR {ms : Methods} {a : Nat} {n m : Int} {fs : List (String × Value)} {c : Ctx} {h : Heap}
@@ -656,7 +664,8 @@ theorem upto_packSeqR {ms : Methods} {a : Nat} {n m : Int} {fs : List (String ×
     (by cases c.mode <;> rfl) ?_ (rangeNext_eq n m false) (by simpa using hfuel) hJ h0
     (fun i hi s hJs hs => (hy i hi s _ hJs hs ⟨hi, rfl⟩).imp id (fun ⟨d, w, s', h1, _, hQ⟩ => ⟨d, w, s', h1, hQ⟩))
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[14]'_ = _ from enumrCallE_upto]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
     denoteArgs_cons, List.lookup]
   rfl
 
@@ -672,7 +681,8 @@ theorem downto_packSeqR {ms : Methods} {a : Nat} {n m : Int} {fs : List (String 
     (by cases c.mode <;> rfl) ?_ (downNext_eq n m) (by simpa using hfuel) hJ h0
     (fun i hi s hJs hs => (hy i hi s _ hJs hs ⟨hi, rfl⟩).imp id (fun ⟨d, w, s', h1, _, hQ⟩ => ⟨d, w, s', h1, hQ⟩))
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[15]'_ = _ from enumrCallE_downto]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
     denoteArgs_cons, List.lookup]
   rfl
 
@@ -687,7 +697,8 @@ theorem char_packSeqR {ms : Methods} {a : Nat} {str : String} {fs : List (String
     (by cases c.mode <;> rfl) ?_ (charNext_eq str) (by simpa using hfuel) hJ h0
     (fun i hi s hJs hs => (hy i hi s _ hJs hs ⟨hi, rfl⟩).imp id (fun ⟨d, w, s', h1, _, hQ⟩ => ⟨d, w, s', h1, hQ⟩))
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[16]'_ = _ from enumrCallE_each_char]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
     List.lookup]
   rfl
 
@@ -738,7 +749,8 @@ theorem wi_packSeqR {ms : Methods} {a b d n : Nat} {off : Int} {fs : List (Strin
   have hcs : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 17 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[17]'_ = _ from enumrCallE_with_index]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   generalize hY : yieldBlkO _ _ _ = Y
   obtain ⟨w1, w2, w3⟩ := hwi
@@ -852,6 +864,7 @@ theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} 
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" b)
     (hmeth : Env.lookup fs enumrMeth = .sym "with_index")
     (hbo : NextOkNilD ms h b d) : NextOkNilD ms h a (d + 1) := by
+  refine ⟨PlainRoot.step hf hrecv hbo.1, ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)
@@ -861,14 +874,19 @@ theorem wi_nextOkNil {ms : Methods} {a b d : Nat} {fs : List (String × Value)} 
   simp only [hpr, withHomeO_false]
   have r1 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have i1 : isAV (Value.ref "Enumerator" b) "Enumerator" = true := by rfl
+  have ho := (PlainRoot.step hf hrecv hbo.1).ownRun
   simp [enumrNextOkE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, isAM, isAVH, r1, i1,
-    denoteArgs_nil]
+    denoteArgs_nil, denoteArgs_cons, dispatch_ownRun, selfVal, evalSelf, liftE, ho, Value.truthy]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-  have := hbo k c { env := [("self", Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have := hbo.2 k c { env := [("self", Value.ref "Enumerator" a)], out := st.out, heap := st.heap, frames := st.frames } rfl
   have hp : patsMatch c.mode (.sym "with_index")
       [CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"] = .ok false := by
     cases c.mode <;> rfl
-  simp [methodKey, this, List.lookup, hf, hmeth, hp, caseO, pickM, denoteList, denote, rubym, catchRetO]
+  have hp2 : patsMatch c.mode (.sym "with_index") [CasePat.sym "map", CasePat.sym "collect", CasePat.sym "flat_map"] = .ok false := by
+    cases c.mode <;> rfl
+  have hp3 : patsMatch c.mode (.sym "with_index") [CasePat.sym "reject", CasePat.sym "min_by", CasePat.sym "max_by"] = .ok false := by
+    cases c.mode <;> rfl
+  simp [methodKey, this, List.lookup, hf, hmeth, hp, hp2, hp3, ivar, ivarO, curRef, ctorKey, selfKey, Except.map, Except.bind, caseO, pickM, denoteList, denote, rubym, catchRetO]
 
 theorem builtinEnumTarget_withIndexNB :
     builtinEnumTarget? "Enumerator#with_index" = some (enumMethod "Enumerator" "with_index" [cmpA] [enumOptU] (enumrWithIndexE (.ite (.var enumU) (.int 0) (.var cmpA))), false) := by
@@ -906,8 +924,9 @@ theorem with_index_enumr {ms : Methods} {k b : Nat} {off : Int} {c : Ctx} {st : 
 
 theorem nextOkNilD_mono {ms : Methods} {h : Heap} {a d : Nat} (hok : NextOkNilD ms h a d) (e : Nat) :
     NextOkNilD ms h a (d + e) := by
+  refine ⟨hok.1, ?_⟩
   intro k c st hh
-  have := hok (k + e) c st hh
+  have := hok.2 (k + e) c st hh
   rwa [show k + e + d + 1 = k + (d + e) + 1 by omega] at this
 
 theorem seqR_mono (ys : List Value) : RMono (seqR ys) := fun _ _ _ _ h => h

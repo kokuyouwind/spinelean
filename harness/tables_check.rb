@@ -63,7 +63,8 @@ RUBY
 # 値のクラスが持つメソッドの名前（演算子を含む。`%` を含む名前は意味論の内部の名前と区別できないので除く）
 VALUE_CLASSES = %w[NilClass TrueClass FalseClass Integer Float String Symbol Array Hash Range Rational Complex Set].freeze
 # 値のクラスのほかに、意味論が値やクラスの値を持つ組み込みのクラスと、クラスに取り込めるモジュール（例外クラスは PROBE と同じに全部調べる）
-OTHER_CLASSES = %w[Class Comparable Data Encoding Enumerable Enumerator Enumerator::ArithmeticSequence Enumerator::Lazy File MatchData
+OTHER_CLASSES = %w[Class Comparable Data Encoding Enumerable Enumerator Enumerator::ArithmeticSequence Enumerator::Chain Enumerator::Lazy
+                   Enumerator::Product Enumerator::Yielder File MatchData
                    Method Proc Random Regexp StringIO Struct Thread Thread::Mutex Thread::Queue Time UnboundMethod].freeze
 # harness/ast.rb が `require` を読む標準ライブラリ（読み込んだときに増えるメソッドも数える）
 DATA_LIBRARIES = %w[stringio set].freeze

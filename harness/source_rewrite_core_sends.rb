@@ -105,7 +105,7 @@ module SourceRewrite
 
       case name
       when "[]" then plain && as.any? ? -> { "#{text(n.receiver)}[#{list(as)}]" } : nil
-      when "[]=" then plain && as.size == 2 ? -> { "(#{text(n.receiver)}[#{text(as[0])}] = #{text(as[1])})" } : nil
+      when "[]=" then plain && as.size == 2 ? -> { "(#{text(n.receiver)}[#{sent_index(text(as[0]))}] = #{text(as[1])})" } : nil
       when *UNARY.keys then plain && as.empty? ? -> { "(#{UNARY[name]}(#{text(n.receiver)}))" } : nil
       when *SendPass::OPERATORS then plain && as.size == 1 ? -> { "((#{text(n.receiver)}) #{name} (#{text(as[0])}))" } : nil
       when NAME then name.match?(SendPass::REFLECTIVE) ? nil : -> { "#{text(n.receiver)}#{n.call_operator}#{name}(#{list(as, n.block)})#{" #{text(n.block)}" if n.block.is_a?(Prism::BlockNode)}" }

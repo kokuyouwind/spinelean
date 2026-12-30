@@ -131,23 +131,64 @@ theorem arraySendO_frozen_keeps (hf : st.heap[a]? = some (.frozen (.arr xs) b)) 
   rw [arrGet_thaw hf] at hs
   exact lt_of_arrGet (of_decide_eq_true hs).symm
 
+theorem frozenStoreName_of_ne (hf : f ≠ "[]=") : frozenStoreName mode f vs = f := by
+  unfold frozenStoreName
+  split <;> simp_all
+
+theorem frozenStoreName_mut (hm : arrMutNames.contains f = true) :
+    ("%store" :: arrMutNames).contains (frozenStoreName mode f vs) = true := by
+  unfold frozenStoreName
+  split
+  · split <;> decide
+  · rw [List.contains_cons, hm, Bool.or_true]
+
 /-- **凍結した配列を書き換えるメソッドは、正常に終わらず、状態を変えない。** -/
 theorem arraySendO_frozen_mut (hf : st.heap[a]? = some (.frozen (.arr xs) b)) (hm : arrMutNames.contains f = true) :
     ∃ e, arraySendO mode a f vs st = (.error e, st) := by
   rw [arraySendO_frozen hf]
-  exact frozenSendO_mut hm
+  exact frozenSendO_mut (frozenStoreName_mut hm)
 
 /-- 凍結した配列への `xs << v` は FrozenError。 -/
 theorem arr_push_frozen (hf : st.heap[a]? = some (.frozen (.arr xs) b)) (v : Value) :
     arraySendO mode a "<<" [v] st = (.error (frozenErr st.heap (.ref "Array" a)), st) := by
-  rw [arraySendO_frozen hf]
+  rw [arraySendO_frozen hf, arrFrozenO, frozenStoreName_of_ne (by decide)]
   exact frozenSendO_mut_err hf (by decide) (by simp only [arrGet_thaw hf]; rfl)
 
 /-- 凍結した配列の `length` は、中身の長さ。 -/
 theorem arr_length_frozen (hf : st.heap[a]? = some (.frozen (.arr xs) b)) :
     arraySendO mode a "length" [] st = (.ok (.int xs.length), st) := by
-  rw [arraySendO_frozen hf]
+  rw [arraySendO_frozen hf, arrFrozenO, frozenStoreName_of_ne (by decide)]
   exact frozenSendO_read hf (by decide) (by simp) (by simp only [arrGet_thaw hf])
+
+/-- **凍結した配列への `a[i] = v` で、負の添字が範囲の外なら、CRuby では凍結より先に IndexError。** -/
+theorem arr_set_frozen_low (hf : st.heap[a]? = some (.frozen (.arr xs) b)) {i : Int} (v : Value) (hlo : -(2 ^ 62) ≤ i)
+    (hi : i < -(xs.length : Int)) :
+    arraySendO .cruby a "[]=" [.int i, v] st =
+      (.error (.exc "IndexError" s!"index {i} too small for array; minimum: {-(xs.length : Int)}"), st) := by
+  have hn : i < 0 := by omega
+  have hj : normIndex xs.length i < 0 := by simp only [normIndex, hn, ite_true]; omega
+  have h64 : inInt64 i = true := by
+    have h1 : int64Min ≤ i := by unfold int64Min; omega
+    have h2 : i ≤ int64Max := by unfold int64Max; omega
+    simp only [inInt64, h1, h2, decide_true, Bool.and_self]
+  have hs : arrSet xs i v = .error (.exc "IndexError" s!"index {i} too small for array; minimum: {-(xs.length : Int)}") := by
+    simp only [arrSet, hj, h64, ite_true]
+  have hname : frozenStoreName .cruby "[]=" [.int i, v] = "%store" := by simp [frozenStoreName, hn]; omega
+  rw [arraySendO_frozen hf, arrFrozenO, hname]
+  unfold frozenSendO
+  rw [ite_eq_left (isFrozenAt_of hf)]
+  simp only [arrGet_thaw hf, hs, aryHugeIdx]
+  rfl
+
+/-- **凍結した配列への `a[i] = v` は、範囲の中の添字なら FrozenError。** Spinel でも同じ。 -/
+theorem arr_set_frozen_in (hf : st.heap[a]? = some (.frozen (.arr xs) b)) {i : Int} (v : Value) (hlo : -(xs.length : Int) ≤ i)
+    (hi : i < xs.length) :
+    arraySendO mode a "[]=" [.int i, v] st = (.error (frozenErr st.heap (.ref "Array" a)), st) := by
+  have hj : ¬ normIndex xs.length i < 0 := by unfold normIndex; split <;> omega
+  have hj' : normIndex xs.length i < xs.length := by unfold normIndex; split <;> omega
+  rw [arraySendO_frozen hf]
+  exact frozenSendO_mut_err hf (frozenStoreName_mut (by decide))
+    (by simp only [arrGet_thaw hf, arrSet, hj, hj', ite_true, ite_false]; rfl)
 
 end Arr
 

@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EnumrSliceNextLemmas
 import SpinelSem.ReverseEachLemmas
 import SpinelSem.TmpWriteProtocol
@@ -365,7 +366,8 @@ theorem enumr_rev_enumr_pack_unfold {ms : Methods} {k a b : Nat} {fs : List (Str
   have hcs : caseSelect c.mode (Value.sym "reverse_each") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 23 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 23 (by decide)]
-  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+  rw [show (enumrKinds.map (enumrCallE true))[23]'_ = _ from enumrCallE_reverse_each]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   rfl

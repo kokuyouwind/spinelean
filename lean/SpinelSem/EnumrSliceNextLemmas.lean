@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.AseqSelfLemmas
 
 /-!
@@ -95,7 +96,8 @@ theorem times_chunkStopsE {W : Nat → Prop} {ms : Methods} {k a : Nat} {n : Int
   refine seq_enum_pack_E (j := 13) (nxt := timesNext n) (v := .int n) hms haW hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (timesNext_eq n) hfuel
   intro y' s hfs
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hfs, hrecv, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[13]'_ = _ from enumrCallE_times]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hfs, hrecv, denoteArgs_nil, List.lookup]
   rfl
 
 /-- **`%each_pack` の一般の形（ブロックが番地 `W` を書き換えてよい形）**: `seq_enum_pack_r` の `PackStopsW` 版。覚えたメソッドの呼び出しが
@@ -180,7 +182,7 @@ theorem slicePart_end {ys : List Value} {n : Nat} (hn : 0 < n) :
 
 /-- Enumerator の `each_slice` の本体（Enumerable の `each_slice` の `each` を `%each_pack` にし、ブロックなしなら Enumerator を作る形）。 -/
 def enumrEachSliceBody : Expr :=
-  enumSizeArgE "each_slice" "invalid slice size" (.ite .blockGiven
+  .seq (.assign "%mixed" .nil) <| enumSizeArgE "each_slice" "invalid slice size" (.ite .blockGiven
     (.seq (.assign enumR (.arr []))
       (.seq (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar] (.seq (enumPushE enumR (.var enumX))
            (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
@@ -548,7 +550,7 @@ theorem enumr_each_slice_stopsG {W : Nat → Prop} {Win : Nat → Nat → Prop} 
   simp only [blockM, methodKey]
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   let q0 := st.heap.length
-  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
+  let E1 : Env := [("%r", .ref "Array" q0), ("%mixed", .nil), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let B := yieldBlkO [enumX] [enumX, enumY, cmpVar] (sliceBlkM (table ms (k + 2)) { mode := c.mode, fuel := c.fuel, blk := some Y })
   let Q' : Error → St → Prop := fun e s => ∃ d w, e = .brkOut d w ∧ d < st.frames.length ∧
     ∀ E : Env, Q e { s with env := E, frames := s.frames.tail }
@@ -658,7 +660,9 @@ theorem enumr_slice_pack_unfold {ms : Methods} {k a b : Nat} {n : Int} {fs : Lis
   have hcs : caseSelect c.mode (Value.sym "each_slice") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 10 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 10 (by decide)]
-  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
+  rw [show (enumrKinds.map (enumrCallE true))[10]'_ = enumrCallE true ("each_slice", true, false) from rfl,
+    denote_enumrCallE_each_slice _ rfl hf hrecv rfl]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg,
     denoteArgs_cons, denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   rfl
@@ -725,6 +729,7 @@ theorem chain_nextOkNil {ms : Methods} {a b d : Nat} {f : String} {fs : List (St
     (hao : NextOkNilD ms h a d)
     (hres : ∀ k c (st : St), st.heap = h → table ms (k + d + 1) "Enumerator#%restartable" [.ref "Enumerator" a] c st = (.ok (.bool true), st)) :
     NextOkNilD ms h b (d + 1) := by
+  refine ⟨PlainRoot.step hf hrecv hao.1, ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)
@@ -734,16 +739,17 @@ theorem chain_nextOkNil {ms : Methods} {a b d : Nat} {f : String} {fs : List (St
   simp only [hpr, withHomeO_false]
   have r1 : ("Enumerator" ∈ reservedClassNames) = True := by simp; decide
   have i1 : isAV (Value.ref "Enumerator" a) "Enumerator" = true := by rfl
+  have ho := (PlainRoot.step hf hrecv hao.1).ownRun
   simp [enumrNextOkE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, isAM, isAVH, r1, i1,
-    denoteArgs_nil]
+    denoteArgs_nil, denoteArgs_cons, dispatch_ownRun, selfVal, evalSelf, liftE, ho, Value.truthy]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
-  have := hao k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
+  have := hao.2 k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
   have hp : patsMatch c.mode (.sym f)
       [CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"] = .ok true := by
     rcases hf3 with rfl | rfl | rfl <;> cases c.mode <;> rfl
   simp [methodKey, this, List.lookup, hf, hmeth, hp, caseO, pickM, denoteList, denote, rubym, catchRetO]
   have hr := hres k c { env := [("self", Value.ref "Enumerator" b)], out := st.out, heap := st.heap, frames := st.frames } rfl
-  simp [ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, List.lookup, denoteArgs_nil]
+  simp [ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, hmeth, hp, Except.bind, pickM, rubym, catchRetO, List.lookup, denoteArgs_nil]
   rw [dispatch_ref _ _ (by decide) (by decide) (by decide)]
   simp [methodKey, hr, Value.truthy]
 

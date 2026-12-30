@@ -162,7 +162,7 @@ theorem enumr_each_cons_stopsETXSGVF {B X : Prop} {W T : Nat → Prop} {Rv : Nat
   simp only [blockM, methodKey]
   simp only [show ("Enumerator" ++ "#" ++ "%each_pack") = "Enumerator#%each_pack" from rfl]
   let q0 := st.heap.length
-  let E1 : Env := [("%r", .ref "Array" q0), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
+  let E1 : Env := [("%r", .ref "Array" q0), ("%mixed", .nil), ("%block", .bool true), ("self", .ref "Enumerator" a), ("%a", .int n)]
   let Bk := yieldBlkO [enumX] [enumX, enumY, cmpVar] (denote (table ms (k + 2)) consBlkE
     { mode := c.mode, fuel := c.fuel, blk := some Y })
   let W' : Nat → Prop := fun j => W j ∨ h.length ≤ j

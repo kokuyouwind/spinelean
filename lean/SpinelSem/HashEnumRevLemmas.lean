@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.RangeHashFindLemmas
 import SpinelSem.WiRevEachLemmas
 
@@ -133,7 +134,8 @@ theorem hash_enum_chunkStopsETXH {B X : Prop} {W : Nat → Prop} {ms : Methods} 
   have hcs : caseSelect c.mode (Value.sym "%each_assoc") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 18 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 18 (by decide)]
-  simp [enumrKinds, enumrCallE, aseqName, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
+  rw [show (enumrKinds.map (enumrCallE true))[18]'_ = _ from enumrCallE_assoc]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_hash]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" b)]

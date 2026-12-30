@@ -106,14 +106,3 @@ def __sr_clusters(x)
   __sr_no_method("each_grapheme_cluster", x) unless x.is_a?(String)
   x.grapheme_clusters
 end
-
-# `a.chain(b, …).to_a`
-def __sr_chain(a, xs)
-  __sr_no_method("chain", a) unless a.is_a?(Array) || a.is_a?(Hash) || a.is_a?(Range) || a.is_a?(Set) || a.is_a?(Enumerator) || a.is_a?(Enumerable)
-  out = []
-  [a, *xs].each do |x|
-    __sr_no_method("each", x) unless x.is_a?(Array) || x.is_a?(Hash) || x.is_a?(Range) || x.is_a?(Set) || x.is_a?(Enumerator) || x.is_a?(Enumerable)
-    out.concat(x.to_a)
-  end
-  out
-end

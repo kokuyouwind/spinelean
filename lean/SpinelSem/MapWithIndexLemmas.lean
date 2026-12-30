@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EndlessWithIndexLemmas
 
 /-!
@@ -186,9 +187,12 @@ theorem arr_map_packMapsD {ms : Methods} {k a b N : Nat} {fs : List (String × V
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
-  simp only [denoteList, pickM]
-  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
+  have hcs : caseSelect c.mode (Value.sym "map") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 1 := by
+    cases c.mode <;> rfl
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf', hmeth]
+  simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 1 (by decide)]
+  rw [show (enumrKinds.map (enumrCallE true))[1]'_ = _ from enumrCallE_map]
+  simp [isAVH, isAV, Value.className, classAncestors, objectTail, reservedClassNames, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf', hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]
   let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some y }
@@ -493,7 +497,8 @@ theorem enumr_wi_each_unfold {ms : Methods} {k a b : Nat} {fs : List (String × 
   have hcs17 : caseSelect c.mode (Value.sym "with_index") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 17 := by
     cases c.mode <;> rfl
   simp only [hcs17, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 17 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
+  rw [show (enumrKinds.map (enumrCallE false))[17]'_ = _ from enumrCallE_with_index_self]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_cons,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_ref _ _ (by decide) (by decide) (by decide)]
   simp only [blockM, methodKey]
@@ -737,11 +742,12 @@ theorem builtinEnumTarget_arrMap :
     builtinEnumTarget? "Array#map" = some ({ name := "Array#map", params := ["self"], body := arrMapBodyE }, false) := by
   with_unfolding_all rfl
 
-/-- `xs.map`（ブロックなし）は、ヒープの末尾に、配列の `map` を覚えた Enumerator を作る（位置 0）。 -/
-theorem arr_map_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) (hr : NoDef ms "Array#map") :
+/-- `arr_map_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem arr_map_enumr_sized {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) (hr : NoDef ms "Array#map") :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "map" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
-      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.ref "Array" b) (.sym "map") .nil 0 none := by
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.ref "Array" b) (.sym "map") .nil 0 none ∧
+      Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   simp [dispatch, dispatchO]
@@ -760,8 +766,16 @@ theorem arr_map_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : Enum
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
-    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+  refine ⟨⟨_, fieldsGet_append_self _ _, ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrUnsized, Value.truthy]
+
+/-- `xs.map`（ブロックなし）は、ヒープの末尾に、配列の `map` を覚えた Enumerator を作る（位置 0）。 -/
+theorem arr_map_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) (hr : NoDef ms "Array#map") :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "map" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.ref "Array" b) (.sym "map") .nil 0 none := by
+  obtain ⟨fs, h, hO, -⟩ := arr_map_enumr_sized hms hr
+  exact ⟨fs, h, hO⟩
 
 /-! ## 配列の `map` の Enumerator の当てはめ -/
 

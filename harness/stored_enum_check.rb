@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# 組み込みの値のブロックなしのメソッドが返す Enumerator の書き換え（harness/source_rewrite_stored_enums.rb）の、ランダムな差分テスト
-# （docs/decisions/2026-12-25-stored-enumerators.md）。
+# ブロックなしのメソッドが返す Enumerator の、ランダムな差分テスト（docs/decisions/2026-12-25-stored-enumerators.md・
+# 2026-12-29-blockless-enumerable.md）。
 #
 #   $CRUBY harness/stored_enum_check.rb [--seed N] [--count N] [--jobs N]
 #
@@ -9,15 +9,18 @@
 # プログラムを作り、CRuby と意味論の出力を比べる。
 
 require_relative "semantics_compare"
-require_relative "source_rewrite"
 
 class StoredEnumCase
   ARRAYS = ["[3, 1, 2]", "[1, 2, 3, 4]", "[]", "[\"b\", \"a\"]", "[[1, 2], [3, 4]]", "[nil, 1]"].freeze
   HASHES = ["{ a: 1, b: 2 }", "{}", "{ \"k\" => [1], \"l\" => [2, 3] }", "{ 1 => nil, 2 => 5 }"].freeze
   RANGES = ["(1..3)", "(1...1)", "(\"a\"..\"c\")"].freeze
   OWNS = ["Walk.new([5, 6, 7])", "Walk.new([])", "Walk.new([[1, 2], [3]])"].freeze
-  NAMES = { ARRAYS => SourceRewrite::StoredEnumPass::ARRAY + %i[map select each each_with_index], HASHES => SourceRewrite::StoredEnumPass::HASH + %i[each each_with_index],
-            RANGES => SourceRewrite::StoredEnumPass::RANGE + %i[map each_with_index], OWNS => SourceRewrite::StoredEnumPass::WALKS + %i[find sort_by map] }.freeze
+  SEARCHES = %i[find detect find_index take_while drop_while sort_by group_by minmax_by partition collect_concat map collect flat_map select filter find_all reject
+                filter_map each_with_index each_slice each_cons reverse_each each_entry min_by max_by].freeze
+  CHANGING = %i[select! filter! reject! keep_if delete_if].freeze
+  NAMES = { ARRAYS => SEARCHES + CHANGING + %i[each index rindex rfind bsearch bsearch_index map! collect! sort_by! each_index],
+            HASHES => SEARCHES + CHANGING + %i[each each_pair each_key each_value transform_values transform_values! transform_keys transform_keys!],
+            RANGES => SEARCHES + %i[each bsearch], OWNS => SEARCHES }.freeze
   BODIES = ["true", "false", "nil", "1", "0", "x", "[x, 1]", "x.nil?", "x == 1", "x.to_s", "x.to_s.size", "p(x)", "(p x; x == 2)", "(p x; true)", "(p x; 0 <=> 1)"].freeze
   PAIR_BODIES = [*BODIES, "i", "i > 0", "i.to_s", "(p [x, i]; i == 1)", "(p [x, i]; nil)"].freeze
 

@@ -1797,8 +1797,8 @@ theorem ConvE.bind {x : Except Error α} {k : α → Except Error β} (h : ConvE
 theorem ConvE.map {x : Except Error α} {k : α → β} (h : ConvE (x.map k)) : ConvE x := by
   rintro rfl; exact h rfl
 
-theorem Tame.mapM {f : Invoke → Value → Except Error α} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) :
-    ∀ xs : List Value, Tame ConvE (fun inv => xs.mapM (f inv))
+theorem Tame.mapM {β : Type} {f : Invoke → β → Except Error α} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) :
+    ∀ xs : List β, Tame ConvE (fun inv => xs.mapM (f inv))
   | [] => Tame.const _
   | x :: xs => by
     simp only [List.mapM_cons]
@@ -1808,6 +1808,14 @@ theorem Tame.mapM {f : Invoke → Value → Except Error α} (hf : ∀ v, Tame C
     | error e => exact Tame.const _
     | ok a => exact Tame.post (fun y : Except Error _ => y.bind fun b => .ok (a :: b)) (Tame.mapM hf xs) fun b h => ConvE.bind h
 
+theorem hashFormPair_tame {f : Invoke → Value → Except Error (List Value)} (hf : ∀ v, Tame ConvE (fun inv => f inv v)) (p : Value × Value) :
+    Tame ConvE (fun inv => do pure ((← f inv p.1), (← f inv p.2))) :=
+  Tame.comp (K := fun inv a => a.bind fun a => (f inv p.2).bind fun b => .ok (a, b)) (hf p.1)
+    (fun a => match a with
+      | .error _ => Tame.const _
+      | .ok a => Tame.post (fun y : Except Error _ => y.bind fun b => .ok (a, b)) (hf p.2) fun _ h => ConvE.bind h)
+    fun _ _ h => ConvE.bind h
+
 theorem hashFormO_tame (st : St) : ∀ (fuel : Nat) (v : Value), Tame ConvE (fun inv => hashFormO inv st fuel v)
   | 0, _ => Tame.const _
   | fuel + 1, v => by
@@ -1815,6 +1823,10 @@ theorem hashFormO_tame (st : St) : ∀ (fuel : Nat) (v : Value), Tame ConvE (fun
     repeat' split
     all_goals first
       | exact Tame.post (Except.map _) (Tame.mapM (hashFormO_tame st fuel) _) fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun x => hashFormO_tame st fuel (structField st.heap _ x)) _) fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun x => Tame.post (Except.map _) (hashFormO_tame st fuel x) fun _ h => ConvE.map h) _)
+          fun _ h => ConvE.map h
+      | exact Tame.post (Except.map _) (Tame.mapM (fun p => hashFormPair_tame (hashFormO_tame st fuel) p) _) fun _ h => ConvE.map h
       | exact Tame.post (cB := ConvE) (fun a => match a with | .ok r => hashResult st.heap.length r | .error e => .error e)
           (pureCallO_tame _ _ st) fun a h => by rintro rfl; exact h rfl
       | exact Tame.const _
@@ -2079,7 +2091,14 @@ theorem showO_eventually {inv : String → List Value → St → Outcome Value}
         simp only [hsm] at h ⊢
         by_cases hu : userObjClass st.heap c
         · simp only [hu, ite_true] at h ⊢; exact huser c (some a) [] stk h
-        · simp only [hu, Bool.false_eq_true, ite_false]; exact Eventually.of fun _ => by first | rfl | trivial
+        · simp only [hu, Bool.false_eq_true, ite_false] at h ⊢
+          cases ho : (if c = "Enumerator" && !(a ∈ stk) && (aseqShow? st.heap a).isNone then enumrShow? st.heap a else none) with
+          | some rfa =>
+            obtain ⟨r, f, args⟩ := rfa
+            simp only [ho] at h ⊢
+            exact bindO_eventually (hm _ _ _ _) (fun _ _ _ _ => Eventually.of fun _ => rfl) h
+          | none =>
+            simp only [ho]; exact Eventually.of fun _ => by first | rfl | trivial
     · -- 値オブジェクト
       rename_i c fs
       by_cases hu : userObjClass st.heap c

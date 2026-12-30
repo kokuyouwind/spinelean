@@ -46,6 +46,7 @@ module SpinelLocate
     SpinelAst.instance_variable_set(:@trace_id, 0)
     SpinelAst.instance_variable_set(:@trace_procs, !source.b.match?(/\.\s*(?:sort!?|min|max)\s*\([^()\n]*&/n) && !quiet_calls_proc?(rewritten))
     SpinelAst.instance_variable_set(:@trace_quiet, quiet_names(rewritten))
+    SpinelAst.instance_variable_set(:@trace_next, steps_enumerator?(source))
     SpinelAst.program(source, path)
   ensure
     SpinelAst.instance_variable_set(:@trace, false)
@@ -60,6 +61,33 @@ module SpinelLocate
     return false unless node.is_a?(Prism::CallNode) && node.block
 
     %i[sort sort!].include?(node.name) || (%i[min max].include?(node.name) && !node.arguments.nil?)
+  end
+
+  STEPS = %i[next peek].freeze
+
+  # Enumerator を `next` などで1つずつ進めるプログラムか。回し直す `each` やブロックが出力するときは意味論が止めるので、
+  # それらに印を入れない（docs/decisions/2026-12-29-blockless-enumerable.md）
+  def steps_enumerator?(source)
+    each_node(Prism.parse(source).value) { |n| return true if n.is_a?(Prism::CallNode) && n.receiver && STEPS.include?(n.name) }
+    false
+  end
+
+  # `Enumerator.new { |y| ... }` か
+  def generator_block?(node)
+    node.is_a?(Prism::CallNode) && node.block && node.name == :new && node.receiver.is_a?(Prism::ConstantReadNode) &&
+      node.receiver.name == :Enumerator
+  end
+
+  # `next` が回し直すメソッドの名前: `each` と、`to_enum(:m)` に渡したもの
+  def stepped_names(source)
+    names = [:each]
+    each_node(Prism.parse(source).value) do |n|
+      next unless n.is_a?(Prism::CallNode) && %i[to_enum enum_for].include?(n.name)
+
+      first = n.arguments&.arguments&.first
+      names << first.unescaped.to_sym if first.is_a?(Prism::SymbolNode)
+    end
+    names
   end
 
   # クラスの名前の見せ方を変える、文字列を返すだけの `def self.name` か
@@ -90,6 +118,7 @@ module SpinelLocate
       each_node(n) { |m| called << m.name if m.is_a?(Prism::CallNode) }
     end
     quiet = QUIET | (sorting & calls.keys)
+    quiet |= stepped_names(source) & calls.keys if steps_enumerator?(source)
     quiet.each { |name| quiet.concat((calls.fetch(name, []) & calls.keys) - quiet) }
   end
 
@@ -210,7 +239,7 @@ module SpinelLocate
     def block_mark(node) = SpinelLocate.mark(["b", node.location.start_line, @trace_owner].compact.join(" "))
 
     def expr(node)
-      return untraced { super } if @trace && SpinelLocate.quiet_block?(node)
+      return untraced { super } if @trace && (SpinelLocate.quiet_block?(node) || (@trace_next && SpinelLocate.generator_block?(node)))
       j = super
       return j unless @trace && (node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)) && user_code?(j)
       id = (@trace_id += 1)

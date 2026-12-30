@@ -65,7 +65,7 @@ def Struct__sr_base.«size» : MethodDef where
 def Struct__sr_base.«each» : MethodDef where
   name := "each"
   params := []
-  body := (.seq (.ite .blockGiven .nil (.send .nil "%oom:each without a block on a Struct" [])) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.yield [(.send .self "__sr_get" [(.var "i")])]) (.assign "i" (.binop .add (.var "i") (.int 1))))) .self)))
+  body := (.seq (.ite .blockGiven .nil (.ret (.send .nil "%conv" [(.str "%to_enum_core"), .self, (.sym "each"), (.send (.send .self "__sr_names" []) "size" [])]))) (.seq (.assign "i" (.int 0)) (.seq (.whileLoop (.binop .lt (.var "i") (.send (.send .self "__sr_names" []) "size" [])) (.seq (.yield [(.send .self "__sr_get" [(.var "i")])]) (.assign "i" (.binop .add (.var "i") (.int 1))))) .self)))
 
 /-- `class Struct__sr_base` の `def to_h()` -/
 def Struct__sr_base.«to_h» : MethodDef where
@@ -317,7 +317,7 @@ def Struct__sr_base.«each» (call : Callee) : RubyM Value := do
   let _ ← if (← blockGivenM).truthy then (do
       pure .nil
     ) else (do
-      dispatch call .nil "%oom:each without a block on a Struct" []
+      returnM (← dispatch call .nil "%conv" [← strLit "%to_enum_core", ← selfVal, ← symLit "each", ← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "size" []])
     )
   let _ ← assign "i" (← lit 0)
   let _ ← whileM (do binop .lt (← var "i") (← dispatch call (← dispatch call (← selfVal) "__sr_names" []) "size" [])) (do
