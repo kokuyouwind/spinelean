@@ -32,7 +32,7 @@ module SourceRewrite
 
     def plain_owner?(d)
       c = owner_class(d)
-      d.receiver.nil? && d.parameters.nil? && c && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) &&
+      d.receiver.nil? && (d.parameters.nil? || d.parameters.requireds.empty? && d.parameters.posts.empty? && d.parameters.keywords.empty? && d.parameters.optionals.empty? && d.parameters.block.nil?) && c && unconditional?(d) && !c.slice.match?(/\b(?:private|protected)\b/) &&
         (c.superclass.nil? || (c.superclass.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.superclass.name))) &&
         descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
     end
@@ -44,13 +44,13 @@ module SourceRewrite
       n.is_a?(Prism::StringNode) && c.is_a?(Prism::CallNode) && c.receiver.nil? && %i[puts p print].include?(c.name) && !method_names.include?(c.name) && (c.name != :p || @parent[@parent[c]].is_a?(Prism::ProgramNode))
     end
 
-    # どの to_proc も、書き出しと Proc を作ることのほかに何もしないか
+    # どの to_proc も、書き出しと Proc を作ることと、文字列の例外のほかに何もしないか
     def still?
       return @still unless @still.nil?
 
       @still = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_proc }.all? do |d|
         outside = descendants(d).reject { |x| enclosing(x, Prism::BlockNode, Prism::LambdaNode, Prism::DefNode) != d }
-        outside.all? { |x| !x.is_a?(Prism::CallNode) || x.receiver.nil? && %i[puts p proc lambda].include?(x.name) && !method_names.include?(x.name) && (x.arguments&.arguments || []).all? { |a| [Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode].any? { a.is_a?(_1) } } } &&
+        outside.all? { |x| !x.is_a?(Prism::CallNode) || x.receiver.nil? && %i[puts p proc lambda raise].include?(x.name) && !method_names.include?(x.name) && (x.arguments&.arguments || []).all? { |a| [Prism::StringNode, Prism::SymbolNode, Prism::IntegerNode].any? { a.is_a?(_1) } } } &&
           outside.none? { |x| x.class.name.match?(/Write|Target|Yield/) }
       end
     end
@@ -68,10 +68,8 @@ module SourceRewrite
         x = n.expression
         return if x.nil? || x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::LambdaNode) || x.is_a?(Prism::NilNode) || own_block?(n)
 
-        # `f(*a, &x)` と `f(**h, &x)` は、x.to_proc が a や h を書き換えると、書き換えた後の中身を渡すことがある
-        raise GiveUp if splat_beside?(n) && !still?
-
-        edit(n) { "&#{PREFIX}block_of(#{text(x)})" }
+        # `f(*a, &x)` と `f(**h, &x)` は、x.to_proc が a や h を書き換えると、書き換えた後の中身を渡すことがある。そこで to_proc が要れば止める
+        edit(n) { "&#{PREFIX}#{splat_beside?(n) && !still? ? "block_beside" : "block_of"}(#{text(x)})" }
       when Prism::CallNode
         return unless n.name == :to_proc
         raise GiveUp if n.arguments || n.block || n.safe_navigation?
@@ -97,6 +95,7 @@ module SourceRewrite
       error = "raise TypeError, \"no implicit conversion of \#{x.class} into Proc\" unless x.is_a?(Proc) || x.is_a?(Method) || x.is_a?(Symbol) || x.is_a?(Hash) || x.respond_to?(:#{NAME}); " unless core
       "def #{PREFIX}block_of(x); return x if x.nil?; #{error}return x unless #{own}; f = x.#{NAME}; " \
         "f.is_a?(Proc) ? f : raise(TypeError, \"can't convert \#{x.class} to Proc (\#{x.class}#to_proc gives \#{f.class})\"); end; " \
+        "def #{PREFIX}block_beside(x) = #{own} ? #{PREFIX}out_of_model(\"a block conversion beside a splat\") : #{PREFIX}block_of(x); " \
         "def #{PREFIX}proc_of(x) = #{own} ? x.#{NAME} : x.to_proc; "
     end
   end

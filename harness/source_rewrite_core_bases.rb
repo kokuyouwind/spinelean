@@ -128,12 +128,26 @@ module SourceRewrite
       elsif call.is_a?(Prism::CallNode) && call.receiver.equal?(n) && call.name == :=== && !heredocs_in?(call)
         either(call, call.arguments.arguments[0]) { |t| ["#{t}.is_a?(#{n.name})", "#{t}.is_a?(#{base(n.name)})"] }
       elsif call.is_a?(Prism::CallNode) && call.receiver.equal?(n) && call.name == :new && n.name == :Range then nil
-      elsif call.is_a?(Prism::CallNode) && %i[< <=].include?(call.name) && call.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |c| c.superclass.is_a?(Prism::ConstantReadNode) && c.superclass.name == n.name && c.name == call.receiver.name }
+      elsif call.is_a?(Prism::CallNode) && (%i[< <=].include?(call.name) ? under?(call.receiver, n.name) : call.name == :include? && listed?(call.receiver, n.name))
         @edits[call] = -> { "true" }
       elsif call.is_a?(Prism::CallNode) && call.name == :instance_of? then nil
+      elsif shown?(n) then nil
       else raise GiveUp
       end
     end
+
+    # `(Numeric).inspect` のように、名前を表示するだけか
+    def shown?(n)
+      up = @parent[n]
+      (n = @parent[up]) && up = @parent[n] while up.is_a?(Prism::StatementsNode) && up.body.size == 1 && @parent[up].is_a?(Prism::ParenthesesNode)
+      up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[inspect to_s name].include?(up.name) && up.arguments.nil?
+    end
+
+    # c が、name を継承すると書いたクラスの名前か
+    def under?(c, name) = c.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |k| k.superclass.is_a?(Prism::ConstantReadNode) && k.superclass.name == name && k.name == c.name }
+
+    # `C.ancestors` か
+    def listed?(r, name) = r.is_a?(Prism::CallNode) && r.name == :ancestors && r.arguments.nil? && r.block.nil? && !method_names.include?(:ancestors) && under?(r.receiver, name)
 
     def either(call, value)
       raise GiveUp if call.safe_navigation?

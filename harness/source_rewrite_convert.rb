@@ -157,7 +157,23 @@ module SourceRewrite
       c = home(d)
       c && !later?(d, c) && !(d.is_a?(Prism::DefNode) && (d.receiver && !d.receiver.is_a?(Prism::SelfNode) || needs_arguments?(d.parameters))) && @parent[@parent[d]].equal?(c) && !CORE_NAMES.include?(c.name) && !c.slice.match?(/\b(?:private|protected)\b/) &&
         (c.is_a?(Prism::ModuleNode) || c.superclass.nil? || (c.superclass.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(c.superclass.name))) &&
-        (converter(d) == :to_int || !equality?(c))
+        (converter(d) == :to_int || !equality?(c) && !(comparable?(c) && compares?))
+    end
+
+    # Comparable の `==` は、このクラスの `<=>` を呼ぶ
+    def comparable?(c) = code.match?(/\bComparable\b/n) && @nodes.grep(Prism::DefNode).any? { |d| d.name == :<=> } && (c.is_a?(Prism::ModuleNode) || !@nodes.grep(Prism::CallNode).select { |n| n.arguments&.arguments&.any? { |a| a.slice == "Comparable" } }.all? { |n| (k = home(n)).is_a?(Prism::ClassNode) && !line(c).include?(k.name) })
+
+    # 文字列と、変換を持つ値を `==` で比べうるか
+    COMPARING = %i[== != === include? member? index find_index rindex delete count - & | uniq assoc rassoc key value? has_value? key? any? all? none? one? grep grep_v difference union intersection intersect? eql? casecmp? start_with? end_with? delete_if].freeze
+    def compares?
+      @nodes.any? do |n|
+        case n
+        when Prism::CallNode then COMPARING.include?(n.name) && !(plain?(n.receiver) && n.arguments&.arguments&.all? { plain?(_1) })
+        when Prism::SymbolNode then COMPARING.include?(n.unescaped.to_sym)
+        when Prism::CaseNode then !(n.predicate.nil? || plain?(n.predicate)) && n.conditions.any? { |w| w.conditions.any? { |c| !c.is_a?(Prism::ConstantReadNode) } }
+        when Prism::InNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode then descendants(n.pattern).any? { |x| [Prism::StringNode, Prism::PinnedVariableNode, Prism::PinnedExpressionNode, Prism::InterpolatedStringNode].any? { |k| x.is_a?(k) } }
+        end
+      end
     end
 
     # クラスを開き直して足した変換か。足す前の呼び出しは、変換を見つけない
@@ -176,12 +192,14 @@ module SourceRewrite
     # 組み込みは、引数なしで呼ぶ
     def needs_arguments?(ps) = ps && (ps.requireds.any? || ps.posts.any? || ps.keywords.any?(Prism::RequiredKeywordParameterNode))
 
-    # `"a" == x` は、x が to_str を持つと x == "a" を呼ぶ。x のクラスの `==` は、ほかの段が読む形と違うことをする
+    # `"a" == x` は、x が to_str を持つと x == "a" を呼ぶ。x のクラスの `==` は、ほかの段が読む形と違うことをする（`===` は呼ばれない）
     def equality?(c)
-      owners = @nodes.grep(Prism::DefNode).select { |n| %i[== ===].include?(n.name) }.map { home(_1) }
-      line = lambda { |k| k.is_a?(Prism::ClassNode) && k.superclass ? [k.name, *@nodes.grep(Prism::ClassNode).select { |x| x.name == k.superclass.slice.to_sym && !x.equal?(k) }.first(1).flat_map(&line)] : [k&.name] }
-      owners.any? { |o| !o.is_a?(Prism::ClassNode) || !c.is_a?(Prism::ClassNode) || line.call(o).include?(c.name) || line.call(c).include?(o.name) }
+      owners = @nodes.grep(Prism::DefNode).select { |n| n.name == :== }.map { home(_1) }
+      owners.any? { |o| !o.is_a?(Prism::ClassNode) || !c.is_a?(Prism::ClassNode) || line(o).include?(c.name) || line(c).include?(o.name) }
     end
+
+    # クラス k と、その上のクラスの名前
+    def line(k) = k.is_a?(Prism::ClassNode) && k.superclass ? [k.name, *@nodes.grep(Prism::ClassNode).select { |x| x.name == k.superclass.slice.to_sym && !x.equal?(k) }.first(1).flat_map { line(_1) }] : [k&.name]
 
     # to_str などを書いた、いちばん外側のクラスかモジュール
     def home(d) = owner_class(d) || enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::BlockNode, Prism::DefNode).then { |m| m if m.is_a?(Prism::ModuleNode) }

@@ -163,6 +163,7 @@ check-multi: core-call-check
 check-multi: core-class-check
 check-multi: core-inheritance-check
 check-multi: core-reopen-check
+check-multi: core-stop-check
 check-multi: definition-check
 check-multi: definition-rest-check
 check-multi: directory-check
@@ -907,6 +908,11 @@ mark-stop-check: $(LEAN_DEP)
 .PHONY: class-stop-check
 class-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/class_stop_check.rb --count 400
+
+# 組み込みのクラスの開き直しと継承、変換・演算子の書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-core-and-conversion-stops.md）の、ランダムな差分テスト
+.PHONY: core-stop-check
+core-stop-check: $(LEAN_DEP)
+	$(CRUBY) harness/core_stop_check.rb --count 400
 
 # 引数・ブロック・列挙・ファイル・スレッドの書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-block-and-file-stops.md）の、ランダムな差分テスト
 .PHONY: block-stop-check

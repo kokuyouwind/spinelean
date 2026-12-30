@@ -151,7 +151,7 @@ module SpinelAst
           j = deep(j)
           return j if literal?(j[:rhs]) && !@hooks && !@defined.include?(j[:op]) || literal?(j[:lhs]) && literal?(j[:rhs])
 
-          im("send", sym(j[:op]), j[:lhs], j[:rhs])
+          same_first(j[:op], j[:lhs], j[:rhs]) || im("send", sym(j[:op]), j[:lhs], j[:rhs])
         when "call"
           j = deep(j)
           # `&v` の書き換え（BlockArgumentPass）が v を調べる関数。変換は意味論が先にする
@@ -229,6 +229,17 @@ module SpinelAst
           [{ t: "assign", name: v, value: e }, { t: "var", name: v }]
         end
         seq(*vars.map(&:first), im("send", sym("[]="), *vars.map(&:last)), vars.last[1])
+      end
+
+      # Comparable の `==` は、`<=>` の前に同じものかを見る。意味論が暗黙に呼ぶ `==` は見ないので、先に書き出す
+      def same_first(op, l, r)
+        return unless %w[== !=].include?(op) && (ks = @classes.select { _1[:includes]&.include?("Comparable") }.map { _1[:name] }.uniq).any? && ![l, r].any? { literal?(_1) }
+
+        a, b = Array.new(2) { "%im#{@temps += 1}" }
+        va, vb = [a, b].map { { t: "var", name: _1 } }
+        own = ks.map { |k| { t: "is_a", recv: va, class: k } }.reduce { |x, y| { t: "or", lhs: x, rhs: y } }
+        seq({ t: "assign", name: a, value: l }, { t: "assign", name: b, value: r },
+            { t: "if", cond: { t: "and", lhs: own, rhs: { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%same" }, va, vb] } }, then: { t: op == "==" ? "true" : "false" }, else: im("send", sym(op), va, vb) })
       end
 
       def passed(e) = !@proc || %w[proc sym nil].include?(e[:t]) ? e : im("proc", e)
