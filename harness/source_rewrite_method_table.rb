@@ -250,9 +250,13 @@ module SourceRewrite
       "def #{m}(*); raise NoMethodError, \"undefined method '#{m}' for main\"; end"
     end
 
+    # 上のクラスのものが見えるようになっても、書いた def と呼ばれ方の変わらない変換のメソッド
+    SHOWING_ABOVE = %i[to_proc to_hash to_str to_ary to_int to_a to_h to_path deconstruct].freeze
+
     def member(r, m)
-      raise GiveUp unless r.undef && ALWAYS.include?(m) && !CORE_NAMES.include?(r.space.name) || m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each)
-      raise GiveUp if hidden_after?(r) || @nodes.grep(Prism::CallNode).any? { |n| n.name == m && n.variable_call? && enclosing(n, Prism::ClassNode, Prism::ModuleNode) }
+      return nil if last_use?(r, m)
+      raise GiveUp unless r.undef && ALWAYS.include?(m) && !CORE_NAMES.include?(r.space.name) || m.match?(/\A[a-z_]\w*[?!=]?\z/) && (!UNWRITTEN.include?(m) || m == :each || !r.undef && !r.singleton && SHOWING_ABOVE.include?(m) && ups(r.space.name).any? { |k| (spaces[k] || []).any? { |c| before?(c, r.stmt) && body_of(c).any? { |d| defines?(d, m) } } })
+      raise GiveUp if hidden_after?(r) || @nodes.grep(Prism::CallNode).any? { |n| n.name == m && n.variable_call? && (c = enclosing(n, Prism::ClassNode, Prism::ModuleNode)) && !apart?(c, r.space) }
 
       own = definitions(r, m)
       above = above?(r, m)
@@ -261,6 +265,23 @@ module SourceRewrite
       raise GiveUp if own.empty? && !above || gone_already?(r, m, own)
       own.each { |d| @edits[d] = -> { blank(d) } } if replaceable?(r, m, own)
       gone(r, m)
+    end
+
+    # 後に、このファイルのメソッドを動かす文がない `undef` か。名前がなければ起きる NameError は、同じクラスに def があれば起きない
+    def last_use?(r, m)
+      top = r.singleton ? nil : tops.index { |s| s.equal?(r.space) }
+      return false if top.nil?
+      return false if definitions(r, m).empty? || @dead.any? { |_, x| x == m } || code.match?(/\b(?:at_exit|END|Thread|Fiber|ObjectSpace|TracePoint|finalizer|method_undefined|method_removed)\b/n)
+      return false if @nodes.any? { |n| before?(r.stmt, n) && !n.location.start_offset.between?(r.stmt.location.start_offset, r.stmt.location.end_offset) && (alias_of?(n, m) || marks?(n, m) || removal(n)&.names&.include?(m)) }
+
+      body_of(r.space).drop_while { !_1.equal?(r.stmt) }.drop(1).all? { quiet?(_1) } && tops[top + 1..].all? { |s| quiet?(s) || s.is_a?(Prism::CallNode) && s.receiver.nil? && %i[puts p print].include?(s.name) && s.block.nil? && !method_names.include?(s.name) && arguments(s).all? { constant?(_1) } }
+    end
+
+    # クラス c の中の self が、クラス k（か、その下のクラス）の値になりえないか
+    def apart?(c, k)
+      return false unless [c, k].all? { |x| x.is_a?(Prism::ClassNode) && spaces[x.name]&.any? { _1.equal?(x) } } && c.name != k.name
+
+      !ups(c.name).include?(k.name) && !ups(k.name).include?(c.name)
     end
 
     # 同じクラスか上のクラスで、もう取り消してあるか。もう一度取り消すと NameError
@@ -299,6 +320,7 @@ module SourceRewrite
       own.each { |d| @edits[d] = -> { blank(d) } } if same
       return gone(r, m) unless above
       return nil if same
+      return "def #{m} = super()" if SHOWING_ABOVE.include?(m)
 
       "def #{m}(*#{PREFIX}r, &#{PREFIX}b); super(*#{PREFIX}r, &#{PREFIX}b); end"
     end

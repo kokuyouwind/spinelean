@@ -31,6 +31,8 @@ module SourceRewrite
       # `x.superclass` は、ask が、モジュールの値を受け手にしたら止まる形にする
       shown = code.gsub(RespondPass::ADDED, "")
       shown = shown.gsub(/\.superclass\b/n, "") unless own_name?(:superclass)
+      # 自作の `method_defined?` を呼ぶところも、受け手がモジュールの値なら止まる
+      shown = shown.gsub(/(?:\.|\bdef )method_defined\?/n, "") if (@own_asked = own_name?(:method_defined?))
       raise GiveUp if shown.match?(SHOWN) || own_name?(:===)
 
       names = @nodes.grep(Prism::ConstantReadNode).select { |n| value?(n) }.map(&:name).uniq
@@ -120,7 +122,9 @@ module SourceRewrite
     def assigned = @assigned ||= @nodes.select { |x| x.class.name.match?(/::Constant(?!Path)\w*(?:Write|Target)Node/) }.map(&:name)
 
     # `C.include?(M)`。ast.rb がそのまま読む
-    def class_include?(c) = c.name == :include? && c.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { |k| k.name == c.receiver.name }
+    def class_include?(c) = c.name == :include? && c.receiver.is_a?(Prism::ConstantReadNode) && (@nodes.grep(Prism::ClassNode).any? { |k| k.name == c.receiver.name } || core_class?(c.receiver.name))
+
+    def core_class?(name) = CORE_NAMES.include?(name) && !assigned.include?(name) && Object.const_defined?(name) && Object.const_get(name).is_a?(Class)
 
     # `C < M`。両方が定数なら、ast.rb がそのまま読む
     def class_order?(c) = %i[< <= > >= <=>].include?(c.name) && [c.receiver, *arguments(c)].all?(Prism::ConstantReadNode)
@@ -154,8 +158,13 @@ module SourceRewrite
       case n.name
       when :class then class_of(n, r)
       when :include? then raise GiveUp if class_include?(n) && arguments(n).any? { |a| a.is_a?(Prism::ConstantReadNode) && @names.include?(a.name) }
-      when :new, :allocate then raise GiveUp if (made = made_constant(r)) && @names.include?(made.name) || !(r.nil? || made || r.is_a?(Prism::ConstantPathNode))
+      when :new, :allocate
+        made = made_constant(r)
+        raise GiveUp if made && @names.include?(made.name)
+
+        guard_class(r) unless r.nil? || made || r.is_a?(Prism::ConstantPathNode)
       when :superclass then class_only(n, r)
+      when :method_defined? then guard_class(r) if @own_asked && r
       when :respond_to?, :send, :public_send, :__send__ then raise GiveUp if arguments(n)[0].then { |a| (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && ASKS.include?(a.unescaped.to_sym) }
       when :<, :<=, :>, :>=, :<=> then ordered(n, r)
       end
@@ -193,7 +202,7 @@ module SourceRewrite
     # 継承の関係の比較 `x < y`。モジュールは Object の子ではないので、クラスの値を比べるときは対象外で止める
     def ordered(n, r)
       raise GiveUp if r.nil? || [r, *arguments(n)].any? { |x| x.is_a?(Prism::ConstantReadNode) && @names.include?(x.name) }
-      return if r.is_a?(Prism::ConstantReadNode) && arguments(n).all?(Prism::ConstantReadNode)
+      return if r.is_a?(Prism::ConstantReadNode) && arguments(n).all? { |x| x.is_a?(Prism::ConstantReadNode) || constant?(x) && !x.is_a?(Prism::SelfNode) }
       return if [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::ArrayNode].any? { |k| r.is_a?(k) } || (r.is_a?(Prism::CallNode) && %i[size length count + - * / %].include?(r.name) && !own_name?(r.name))
 
       @ordered << r
@@ -217,8 +226,12 @@ module SourceRewrite
     # クラスだけが持つメソッドの受け手。クラスにしたモジュールの値なら、対象外で止める（CRuby では NoMethodError）
     def class_only(n, r)
       raise GiveUp if r.nil? || n.arguments || n.block || n.safe_navigation?
-      return if r.is_a?(Prism::ConstantReadNode) && !@values.include?(r.name) && !BUILT_IN.include?(r.name)
 
+      guard_class(r) unless r.is_a?(Prism::ConstantReadNode) && !@values.include?(r.name) && !BUILT_IN.include?(r.name)
+    end
+
+    # クラスでなければ対象外で止める印を、式 r につける
+    def guard_class(r)
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| %i[class name].include?(d.name) }
       (@class_only ||= []) << r
     end
@@ -306,7 +319,7 @@ module SourceRewrite
     def messages(own)
       return if @nodes.none?(Prism::RescueNode) && @nodes.none?(Prism::RescueModifierNode)
 
-      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| n.is_a?(Prism::SymbolNode) && n.unescaped == "message" || n.is_a?(Prism::DefNode) && n.name == :message }
+      raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::DefNode).any? { |n| n.is_a?(Prism::SymbolNode) ? n.unescaped == "message" : n.name == :message && !added_class?(n) }
       asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :message && n.receiver && !n.safe_navigation? && n.arguments.nil? }
       # 自分で書いた文面は直さない。ほかの書き換えが足した関数の文面は、CRuby の文面と同じように直す
       raise GiveUp if own.any? && @nodes.grep(Prism::StringNode).any? { |n| !enclosing(n, Prism::DefNode)&.name.to_s.include?(PREFIX) && n.unescaped.b.match?(/for class|\bclass\s*\z|\bclass (?:#{own.join("|")})\b/n) }
@@ -315,10 +328,20 @@ module SourceRewrite
       return if asked.empty?
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}module_text(#{inner(n)})" } }
-      fix = own.map { |m| ".split(\"for class #{m}\", -1).join(\"for module #{m}\")" }.join
       stop = "t.include?(\"Class\") || t.end_with?(\"for class Comparable\") || t.end_with?(\"for class Enumerable\") || t.end_with?(\"for class Kernel\")"
-      prepend_definitions { "def #{PREFIX}module_text(t); return t unless t.is_a?(String); #{PREFIX}out_of_model(\"a message about a class or a module\") if #{stop}; t#{fix}; end;" }
-      raise GiveUp if own.any? { |m| @nodes.grep(Prism::ClassNode).any? { |c| c.name != m && c.name.to_s.start_with?(m.to_s) } }
+      prepend_definitions { "def #{PREFIX}module_text(t); return t unless t.is_a?(String); #{PREFIX}out_of_model(\"a message about a class or a module\") if #{stop}; t#{module_words(own)}; end;" }
+    end
+
+    # ほかの書き換えが足したクラスの `def message`。返すのは、ファイルに書いてある文面
+    def added_class?(d) = enclosing(d, Prism::ClassNode)&.name.to_s.include?(PREFIX)
+
+    # `for class M` を `for module M` に。M で始まる名前のクラスは、長い名前から先に分けて、そのままにする
+    def module_words(own)
+      longer = @nodes.grep(Prism::ClassNode).map { _1.name.to_s }.uniq.reject { own.include?(_1.to_sym) }.select { |c| own.any? { |m| c.start_with?(m.to_s) } }
+      words = own.map { |m| [m.to_s, "module"] } + longer.map { |c| [c, "class"] }
+      words.sort_by { |w, _| w.size }.inject(nil) do |inner, (w, kind)|
+        ".split(\"for class #{w}\", -1)#{".map { |s| s#{inner} }" if inner}.join(\"for #{kind} #{w}\")"
+      end
     end
 
     def shown_error?(n)
@@ -334,7 +357,7 @@ module SourceRewrite
     # 例外 n を、表示せずに中身を聞くだけか
     def asked_part?(n)
       up = @parent[n]
-      up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[inspect to_s].include?(up.name)
+      up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && !%i[inspect to_s].include?(up.name) || noted?(n)
     end
   end
 end

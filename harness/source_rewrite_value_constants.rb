@@ -177,7 +177,7 @@ module SourceRewrite
       raise GiveUp if written_elsewhere?(name) || n.is_a?(Prism::CallNode) && ConstLookupPass.unseen?(name.to_s) || asks && code.match?(/\b(?:require|require_relative|load)\b/n)
 
       arms = arms(n, name, d || asks)
-      raise GiveUp if arms.none? { |_, x| x } && !asks
+      raise GiveUp if arms.none? { |_, x| x } && !asks && core_constant?(name)
 
       r = n.is_a?(Prism::CallNode) ? n.receiver : n.parent
       held = held(r)
@@ -192,6 +192,11 @@ module SourceRewrite
       # 定数 `Class` を書くと、モジュールの値をクラスにする段（ModuleValuePass）が止まるので、名前で比べる
       cases[0] << "![\"Class\", \"Module\"].include?(#{t}.class.name) ? #{last}" if after.any?
       @edits[d || n] = -> { "(#{set.call}#{cases.flatten.join(" : ")} : #{last})" }
+    end
+
+    # 組み込みのクラスか、読み込むライブラリが持つ名前かもしれないか
+    def core_constant?(name)
+      code.match?(/\brequire\b/n) || ConstLookupPass.unseen?(name.to_s) || CORE_NAMES.any? { |k| Object.const_defined?(k) && (m = Object.const_get(k)).is_a?(Module) && m.const_defined?(name) }
     end
 
     # 数や文字列などの値 t で n を読んだときの例外

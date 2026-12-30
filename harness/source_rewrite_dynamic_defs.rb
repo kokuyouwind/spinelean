@@ -464,7 +464,7 @@ module SourceRewrite
       gone = maybe ? missing(key, ds) : nil
       params = ds.map { |d| d.parameters&.slice.to_s }.uniq
       # 定義がないときは、ここにある引数の並びと関係なく、NoMethodError が起きるか、上のメソッドが引数を受け取る
-      loose = gone&.match?(/\A(?:raise|super|alias)/) && !fitting?(key.name, ds) || gone == "init"
+      loose = gone&.match?(/\A(?:raise|super|alias|#{PREFIX}out_of_model)/) && !fitting?(key.name, ds) && !(gone == "super" && passes_all?(params, key.name)) && !(gone.start_with?("raise(") && params == ["..."]) || gone == "init"
       base = gone == "alias" ? "#{temp}_#{SourceRewrite.plain_name(key.name)}" : nil
       if params.size == 1 && !clash?(ds) && !loose && base.nil?
         chosen = branches(ds.map { |d| bare_body(d) }, flag, gone)
@@ -484,6 +484,11 @@ module SourceRewrite
       gone = gone.sub(/\Araise_by\((.*), (raise.*)\)\z/) { "(#{args[0].delete("*")}.empty? ? #{$1} : #{$2})" } if gone
       pass = args.empty? ? "" : "(#{args.join(", ")})"
       "#{"alias #{base} #{key.name}; " if base}#{versions.join("; ")}; def #{own}#{key.name}#{pass}; #{branches(names.map { |n| "#{n}#{pass.empty? ? "()" : pass}" }, flag, gone)}; end"
+    end
+
+    # どの def の引数も `(*a)` で、受け取ったものを、そのままの super が上のメソッドに全部渡せるか。キーワードは Hash になる
+    def passes_all?(params, m)
+      params.size == 1 && params[0].match?(/\A\*[a-z_]\w*\z/) && @nodes.grep(Prism::CallNode).none? { |n| n.name == m && (n.block.is_a?(Prism::BlockArgumentNode) || arguments(n).any?(Prism::KeywordHashNode)) }
     end
 
     # m を呼ぶところの引数の数が、どれも ds に合うか
@@ -550,6 +555,7 @@ module SourceRewrite
       return "super" if above_in_program?(key, ds)
       return "false" if answered?(key) && ds.all? { |d| fits_two?(d) }
       return "init" if m == :initialize && !key.single && !key.path.empty? && @nodes.grep(Prism::ModuleNode).none? { |n| path(n) == key.path }
+      return "super" if m == :new && built_in_new?(key)
       return object_method(key, ds) if Object.method_defined?(m) || Object.private_method_defined?(m) || (key.single && Class.method_defined?(m))
       raise GiveUp if m == :initialize || (key.single && busy_class_name?)
 
@@ -567,8 +573,25 @@ module SourceRewrite
       return name if calls.all?(&:variable_call?)
 
       # 変数のような書き方の呼び出しだけが、引数を渡さない
-      raise GiveUp if calls.any? { |c| !c.variable_call? && (arguments(c).empty? || arguments(c).any?(Prism::SplatNode)) }
+      return "#{PREFIX}out_of_model(\"a call of a method that is not defined yet\")" if calls.any? { |c| !c.variable_call? && (arguments(c).empty? || arguments(c).any?(Prism::SplatNode)) }
+
       "raise_by(#{name}, #{call})"
+    end
+
+    # このファイルのふつうのクラスだけを継承するクラスの `def self.new` か。まだどの def も動いていなければ、組み込みの new を呼ぶ
+    def built_in_new?(key)
+      return false unless key.single && key.path.size == 1 && !key.single.is_a?(Prism::DefNode)
+
+      line = [name = key.path[0]]
+      loop do
+        cs = @nodes.grep(Prism::ClassNode).select { |c| path(c) == [name] }
+        up = cs.filter_map(&:superclass)[0]
+        return false if cs.empty? || CORE_NAMES.include?(name) || up && !up.is_a?(Prism::ConstantReadNode)
+        return true if up.nil? || up.name == :Object
+        return false if line.include?(up.name)
+
+        line << name = up.name
+      end
     end
 
     # 引数2つで呼べるか
