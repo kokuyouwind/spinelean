@@ -12023,11 +12023,13 @@ def enumrRunE : Expr :=
      .assign enumI (.int 0), .assign enumF (.bool false), .assign enumR .nil, .assign "%held" .nil,
      .assign "%fin" (.bool false),
      .ensure (.seq (.assign enumrRes (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
-       (.ite (.binop .eq (.var enumI) (.var enumrK))
-         (enumSeqs [.assign "%held" (.send .nil "%conv" [.str "%run_held", .var "%run"]), .assign enumR (.var enumX), .assign enumF (.bool true), .brk .nil])
+       -- 値を渡して抜けるあいだに、`ensure` がまた値を渡した
+       (.ite (.var enumF) (outOfModelE "Enumerator#next on an object whose each has an ensure that yields") <|
+       .ite (.binop .eq (.var enumI) (.var enumrK))
+         (enumSeqs [.assign "%held" (.send .nil "%conv" [.str "%run_held", .var "%run", .var enumX]), .assign enumR (.var enumX), .assign enumF (.bool true), .brk .nil])
          (enumSeqs [.assign "%run" (.send .nil "%conv" [.str "%run_step", .var "%run", .var enumX]),
            .assign enumI (.binop .add (.var enumI) (.int 1)), .nil])))) (.assign "%fin" (.bool true)))
-       (.ite (.orOp (.var enumF) (.var "%fin")) .nil (.send .nil "%conv" [.str "%run_raised", .var "%run"])),
+       (.ite (.var "%fin") .nil (.send .nil "%conv" [.str "%run_raised", .var "%run", .var "%held"])),
      .ite (.var enumF)
        (enumSeqs [.assign enumR (.send .nil "%conv" [.str "%run_end", .self, .var "%run", .var "%held", .var enumR]), .ivarSet enumrPos (.var enumrK),
          .ivarSet enumrHasPeek (.bool true), .ivarSet enumrPeek (.var enumR)])
@@ -19976,8 +19978,9 @@ def runBeginO (a : Nat) (st : St) : Outcome Value :=
   | none, _ => (.error (frozenErr st.heap (.ref "Enumerator" a)), st)
   | _, none => (.error (.outOfModel "Enumerator#next on an object that holds too many values"), st)
 
-/-- 値を渡して止まった所で、`%run_begin` の後に回し始めた Hash（回している数だけ並べる）と、その時の出力の数・写し（`runAfter`）。 -/
-def runHeld (st : St) (run : Value) : Value :=
+/-- 値を渡して止まった所で、`%run_begin` の後に回し始めた Hash（回している数だけ並べる）と、その時の出力の数・写しと、渡す値
+`v` のうち回し直しが作ったものの写し（`runAfter`）。 -/
+def runHeld (st : St) (run v : Value) : Value :=
   let h := st.heap
   let now : Value := match run with
     | .obj _ rs => match rs.lookup "self" with | some (.ref _ a) => (liveImage? h a).getD .nil | _ => .nil
@@ -19987,15 +19990,16 @@ def runHeld (st : St) (run : Value) : Value :=
       | some (.obj _ is) => match is.lookup (toString i) with | some (.int n) => n.toNat | _ => 0
       | _ => 0
     | _ => 0
-  .obj "%held" (("", .obj "%at" [("out", .int st.out.length), ("image", now)]) :: (List.range h.length).flatMap fun (i : Nat) => match h[i]? with
+  .obj "%held" (("", .obj "%at" [("out", .int st.out.length), ("image", now), ("fresh", .obj "%fresh" ((freshImages? h (runBase run) v).getD []))]) :: (List.range h.length).flatMap fun (i : Nat) => match h[i]? with
     | some (HeapObj.hash _ _ n) => List.replicate (n - was i) ("", Value.int (Int.ofNat i))
     | _ => [])
 
-/-- 値を渡して止まった所（`held`）から抜けるあいだに、`ensure` などが出力した数と、受け手から届くものを変えたか。CRuby の止まった Fiber は、
+/-- 値を渡して止まった所（`held`）から抜けるあいだに、`ensure` などが出力した数と、受け手や渡した値から届くものを変えたか。CRuby の止まった Fiber は、
 まだそこへ進んでいない。 -/
 def runAfter (a : Nat) (held : Value) (st : St) : Nat × Bool :=
   match held with
-  | .obj _ ((_, .obj _ [(_, .int n), (_, was)]) :: _) => (st.out.length - n.toNat, (liveImage? st.heap a).getD .nil != was)
+  | .obj _ ((_, .obj _ [(_, .int n), (_, was), (_, .obj _ xs)]) :: _) =>
+    (st.out.length - n.toNat, (liveImage? st.heap a).getD .nil != was || imagesMoved st.heap xs)
   | _ => (0, false)
 
 /-- 値 `v` が見つかった後: 写しと、`v` のうち回し直しが作ったものを覚え（出力したら、もう回し直せない印）、止まった所で回していた Hash に、回している印を付ける。 -/
@@ -20068,12 +20072,15 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
   | "%conv", [.str "%vis", .ref _ a] => (.ok (.bool (enumrVisOn st.heap a)), st)
   | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
   | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
-  | "%conv", [.str "%run_held", r] => (.ok (runHeld st r), st)
+  | "%conv", [.str "%run_held", r, v] => (.ok (runHeld st r v), st)
   | "%conv", [.str "%run_step", r, v] => runStepO r v st
   | "%conv", [.str "%run_end", .ref _ a, r, held, v] => runEndO a r held v st
   -- 最後まで回った時（`v` は `StopIteration#result`）と、例外で抜ける時（例外が持つものは調べず、通り過ぎた値があれば止める）
   | "%conv", [.str "%run_done", .ref _ a, r, v] => if runStray a r v st then (.error strayErr, st) else (.ok ((runSame? r v).getD v), st)
-  | "%conv", [.str "%run_raised", r] => if (runPairs r "gone").isEmpty then (.ok .nil, st) else (.error strayErr, st)
+  -- 値を渡して抜けるあいだに `ensure` が例外を起こしたなら、CRuby ではまだ起きていない
+  | "%conv", [.str "%run_raised", r, held] => match held with
+    | .obj _ _ => (.error (.outOfModel "Enumerator#next on an object whose each has an ensure that raises"), { st with out := st.out.drop (runAfter 0 held st).1 })
+    | _ => if (runPairs r "gone").isEmpty then (.ok .nil, st) else (.error strayErr, st)
   | "%conv", [.str "%struct_len", v, .sym f] =>
     (.ok (if ["each", "each_pair", "select", "filter"].contains f then ((structMembersH st.heap v.className).map fun xs => .int xs.length).getD .nil else .nil), st)
   | "%conv", [.str "%enumr_none", v, .str f] =>

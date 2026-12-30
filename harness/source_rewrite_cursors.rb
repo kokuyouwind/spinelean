@@ -108,11 +108,11 @@ module SourceRewrite
       out << "def #{PREFIX}enum_stop(f) = f.is_a?(Fiber) ? f.kill : f.#{PREFIX}stop; " if @guarded
       out << made.("Index", "def initialize(f, i); @f = f; @i = i; @over = false; end; def #{PREFIX}go(v) = take(#{PREFIX}enum_go(@f, v)); #{kill}#{again}" \
                             "def take(got); unless #{PREFIX}enum_left(@f); @over = true; return got; end; i = @i; @i = i + 1; [#{packed}, i]; end; ")
-      # each_slice は、渡し終えてから次の配列に替える。ブロックが例外を起こしたときは、同じ配列に足し続ける
-      out << made.("Slice", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}" \
-                            "def #{PREFIX}go(v); unless #{PREFIX}enum_left(@f); @over = true; return @e; end; take(#{PREFIX}enum_go(@f, v)); end; " \
-                            "#{failed.("raise(e) unless #{PREFIX}enum_left(@f); take(#{PREFIX}enum_fail(@f, e))")}" \
-                            "def take(got); while #{PREFIX}enum_left(@f); @buf.push(#{packed}); if @buf.size == @n; b = @buf; @buf = []; return [b]; end; got = #{PREFIX}enum_go(@f, nil); end; " \
+      # each_slice は、渡し終えてから次の配列に替える（渡した配列の大きさは、受け取った側が変えていることがある）。ブロックが例外を起こしたときは、同じ配列に足し続ける
+      out << made.("Slice", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @full = false; @over = false; end; #{kill}" \
+                            "def #{PREFIX}go(v); if @full; @buf = []; @full = false; end; unless #{PREFIX}enum_left(@f); @over = true; return @e; end; take(#{PREFIX}enum_go(@f, v)); end; " \
+                            "#{failed.("raise(e) unless #{PREFIX}enum_left(@f); @full = false; take(#{PREFIX}enum_fail(@f, e))")}" \
+                            "def take(got); while #{PREFIX}enum_left(@f); @buf.push(#{packed}); if @buf.size == @n; @full = true; return [@buf]; end; got = #{PREFIX}enum_go(@f, nil); end; " \
                             "if @buf.empty?; @over = true; return @e; end; b = @buf; @buf = []; [b]; end; ")
       out << made.("Cons", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}def #{PREFIX}go(v) = take(#{PREFIX}enum_go(@f, v)); #{again}" \
                            "def take(got); while #{PREFIX}enum_left(@f); @buf.shift if @buf.size == @n; @buf.push(#{packed}); return [@buf.dup] if @buf.size == @n; got = #{PREFIX}enum_go(@f, nil); end; @over = true; @e; end; ")
