@@ -46,7 +46,6 @@ Spinel のテストのうち、例外の中身を読む形で 52 本、Range の
 例外の中身と Range の題材と、その近くの 107 本のうち、43 本が一致した。64 本は対象外で止まる。Spinel のテスト全体では、同じ main と比べて
 一致が 56 本増えた（`name` を理由に読むのをやめていたほかの書き換えの分を含む）。新しい違う値はない。残りの理由は1〜3本ずつ。
 
-
 - 端が数でない Range の `each` と `sort`、`Range#step` を引数もブロックもなしで呼ぶ形
 - `KeyError.new("m", key:, receiver:)`、`backtrace` の中身、`cause` を付け替える形、書き換えできる String の `message`、例外どうしの `==`
 - Spinel モードの、捕まえられない数・nil の札の文面（Spinel は札を書かない）

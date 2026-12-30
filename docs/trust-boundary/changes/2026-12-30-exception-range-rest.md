@@ -37,6 +37,7 @@ docs/decisions/2026-12-30-exception-range-rest.md
 - `harness/fresh_strings.rb`・`harness/exception_identity.rb`: 札の比較も、同一性を尋ねる呼び出しとして扱う
 - `harness/source_rewrite_error_fields.rb`: `name` を扱わない。書き換えなしで読めるときに、書き換えた文面を選ぶ条件（`better?`）を持つ
 - `harness/source_rewrite_core_bases.rb`: Numeric の子クラスがあるとき、数の Range の `===`・`cover?` の引数を調べる
+- `harness/source_rewrite_range_values.rb`: 作り直す Range がほかの値として渡りうるとき、`cover?` の引数を調べる
 - `harness/source_rewrite_visibility.rb`: 断る呼び出しの `&v` の値を、動かすときに調べる
 - 消したもの: `harness/source_rewrite_error_names.rb`（`ErrorNamePass`）
 - 検査: `exception-range-check`（`harness/exception_range_check.rb`）
