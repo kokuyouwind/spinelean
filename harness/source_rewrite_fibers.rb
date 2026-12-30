@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_added_methods"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_generators"
 require_relative "source_rewrite_fiber_control"
@@ -26,6 +27,7 @@ module SourceRewrite
   # ほかの所にある `Fiber.yield` は、動いたら対象外で止める。`resume` のほかの切り替え方は FiberControl（docs/decisions/2026-12-25-fiber-control.md）。
   class FiberPass < Pass
     include Prelude
+    include AddedMethods
     include FiberControl
 
     # 代わりのクラスにない、クラスの関数とメソッド
@@ -57,10 +59,10 @@ module SourceRewrite
       return if fibers.empty? && passed.empty?
       # ThreadPass が代わりのクラスにした後なら、Thread の本体はもう1本のプログラムの一部
       shown = code.include?("class Thread; def __sr_library") ? code.gsub(/\bThread\b/n, "") : code
-      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| !adds_methods?(n, ::Fiber, %i[resume alive?]) && (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
 
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
-      raise GiveUp unless shown.scan(HIDDEN).uniq.all? { |w| w == "$!" ? rescued_reads? : only_local?(w) }
+      raise GiveUp unless without_value_evals(shown).scan(HIDDEN).uniq.all? { |w| w == "$!" ? rescued_reads? : only_local?(w) }
 
       @loops = {}.compare_by_identity
       yields = @nodes.grep(Prism::CallNode).select { |n| fiber_yield?(n) }
@@ -113,6 +115,7 @@ module SourceRewrite
         break if @bodies.key?(b)
 
         call = @parent[b]
+        next @loops[b] = call if unthrown_catch?(b, call)
         raise GiveUp unless b.is_a?(Prism::BlockNode) && call.is_a?(Prism::CallNode) && LOOPS[call.name] == arguments(call).size && call.receiver.nil? == (call.name == :loop) && !call.safe_navigation?
         # 同じ名前のメソッドをこのファイルが定義していれば、組み込みのくり返しとは限らない
         raise GiveUp if defined_names.include?(call.name)
@@ -120,6 +123,18 @@ module SourceRewrite
 
         @loops[b] = call
       end
+    end
+
+    # `catch(:t) { … }` で、:t を投げる throw がファイルのどこにもないもの。ブロックの本体をそのまま動かすのと同じになる
+    def unthrown_catch?(b, call)
+      return false unless call.is_a?(Prism::CallNode) && call.name == :catch && call.receiver.nil? && b.is_a?(Prism::BlockNode) && b.parameters.nil?
+
+      tag = arguments(call)
+      return false unless tag.size == 1 && tag[0].is_a?(Prism::SymbolNode) && !defined_names.include?(:catch) && !defined_names.include?(:throw)
+
+      throws = @nodes.of(Prism::CallNode).select { |n| n.name == :throw }
+      @nodes.of(Prism::SymbolNode, Prism::StringNode).none? { |n| n.unescaped.b == "throw" } && !code.match?(/\b(?:send|__send__|public_send|method|eval)\b/n) &&
+        throws.all? { |n| (t = arguments(n)[0]).is_a?(Prism::SymbolNode) && t.unescaped != tag[0].unescaped }
     end
 
     # loop のブロックの中で、StopIteration が起こりえないか（loop はそれを受け取って終わる）
@@ -151,6 +166,7 @@ module SourceRewrite
     # Fiber の値を、別の名前で持ち回らないか（`F = Fiber; F.new { … }` は代わりのクラスの new になってしまう）
     def named_use?(n)
       up = @parent[n]
+      return true if up.is_a?(Prism::ClassNode) && up.constant_path.equal?(n)
       return true if up.is_a?(Prism::WhenNode) || ([Prism::CallNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode].any? { up.is_a?(_1) } && n.equal?(up.receiver))
 
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? === == p puts].include?(c.name)
@@ -609,7 +625,7 @@ module SourceRewrite
 
       list = as.map { |a| value(a) }
       # ループの next の値は、使われない
-      emit("#{j.dest} = #{list.size > 1 ? "[#{list.join(", ")}]" : list[0] || "nil"}") if j.dest && (stop || j.breaks.nil?)
+      emit("#{j.dest} = #{list.size > 1 ? "[#{list.join(", ")}]" : list[0] || "nil"}") if j.dest && (stop || j.breaks.nil? || j.breaks == j.nexts)
       go(to)
       start(label)
     end
@@ -617,6 +633,8 @@ module SourceRewrite
     # ブロックの中に Fiber.yield のある `n.times { … }`・`xs.each { … }` など
     def iterate(n, dest)
       b = n.block
+      return caught(b, dest) if n.name == :catch
+
       top, inside, again, done, after = label, label, label, label, label
       recv = n.receiver && held(n.receiver)
       limit = value(arguments(n)[0]) if arguments(n).any?
@@ -650,6 +668,16 @@ module SourceRewrite
       go(top)
       start(done)
       emit("#{dest} = #{recv || "nil"}") if dest
+      go(after)
+      start(after)
+    end
+
+    # だれも投げない catch のブロック。本体を1度動かす
+    def caught(b, dest)
+      after = label
+      @m.names.concat(b.locals.map { |x| fresh(b, x) })
+      b.locals.each { |x| emit("#{fresh(b, x)} = nil") }
+      within(Jump.new(b, after, after, dest)) { body(b.body, dest) }
       go(after)
       start(after)
     end

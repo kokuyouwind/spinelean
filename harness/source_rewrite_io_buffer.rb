@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_added_methods"
 require_relative "source_rewrite_core_bases"
 require_relative "source_rewrite_libraries"
 
@@ -11,6 +12,7 @@ module SourceRewrite
   #
   # 代わりのクラスは harness/library_sources/io_buffer.rb。使うメソッドだけを入れ、名前は NamespacePass が元に戻して見せる
   class IoBufferPass < Pass
+    include AddedMethods
     include Prelude
     include LibraryClass
 
@@ -50,7 +52,28 @@ module SourceRewrite
       @paths.each { |n| constant(@parent[n]) if @parent[n].is_a?(Prism::ConstantPathNode) }
       @paths.each { |n| rename_map(@parent[n]) if map?(@parent[n]) }
       @nodes.grep(Prism::CallNode).each { |n| duplicate(n) if %i[dup clone].include?(n.name) }
-      prepend_definitions { definitions }
+      keep = kept
+      # 代わりのクラスの中の呼び出しに割り込む定義。本物は、中から Ruby のメソッドを呼ばない
+      raise GiveUp if (@added || []).any? { |name| calls_inside?(name, keep) }
+
+      prepend_definitions { definitions(keep) }
+    end
+
+    # トップレベルに書いた `class IO::Buffer; def f = …; end`。足すか置き換えるのが、ふつうの名前のメソッドだけのもの
+    def adds_to_buffer?(n)
+      return false unless n.is_a?(Prism::ClassNode) && n.superclass.nil? && buffer?(n.constant_path) && whole_statement?(n)
+
+      ds = body_defs(n)
+      return false unless ds.all? { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name.match?(/\A[a-z]\w*[?!]?\z/) && !d.name.match?(AddedMethods::CALLED) && !Object.method_defined?(d.name) && !Object.private_method_defined?(d.name) }
+      return false if ds.any? { |d| descendants(d).drop(1).any? { |x| x.is_a?(Prism::DefNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || x.class.name.match?(/::(?:InstanceVariable|ClassVariable)/) } }
+
+      (@added ||= []).concat(ds.map(&:name))
+      true
+    end
+
+    # 代わりのクラスの定義の中で、バッファに呼ぶ名前か。library_sources/io_buffer.rb では、ほかのバッファを入れる変数の名前は b か c
+    def calls_inside?(name, keep)
+      IoBufferPass.library[2].any? { |k, d| keep[k] && k != [false, name] && descendants(d).any? { |x| x.is_a?(Prism::CallNode) && x.name == name && [nil, "self", "b", "c"].include?(x.receiver&.slice) } }
     end
 
     def buffer?(n) = n.is_a?(Prism::ConstantPathNode) && n.name == :Buffer && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :IO
@@ -90,6 +113,7 @@ module SourceRewrite
       @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::CallNode, Prism::SymbolNode).each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
+          next if adds_to_buffer?(n)
           raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:(?:IO|Object|Kernel)\b|(?:BasicObject|String|Integer|Float|Array|Comparable|Symbol)\z)/)
           raise GiveUp if n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\bBuffer\b/)
         when Prism::CallNode
@@ -145,10 +169,12 @@ module SourceRewrite
       !(up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.receiver.nil? && %i[p puts print].include?(c.name))
     end
 
-    def definitions
-      memory, file, defs = IoBufferPass.library
-      own = names_written | @nodes.grep(Prism::StringNode).map { |n| n.unescaped.b.to_sym } | %i[initialize __sr_library]
-      own |= %i[to_s inspect]
+    def own_names = names_written | @nodes.grep(Prism::StringNode).map { |n| n.unescaped.b.to_sym } | %i[initialize __sr_library to_s inspect]
+
+    # 代わりのクラスに入れるメソッド
+    def kept
+      _, _, defs = IoBufferPass.library
+      own = own_names
       called = @paths.filter_map { |n| (c = @parent[n]).is_a?(Prism::CallNode) && c.receiver.equal?(n) ? c.name : nil } & CLASS_METHODS
       queue = defs.keys.select { |k| k[0] ? (called | (own & CLASS_METHODS)).include?(k[1]) : own.include?(k[1]) }
       queue << [true, MAP] if @paths.any? { |n| map?(@parent[n]) }
@@ -165,6 +191,12 @@ module SourceRewrite
           end
         end
       end
+      keep
+    end
+
+    def definitions(keep)
+      memory, file, defs = IoBufferPass.library
+      own = own_names
       body = defs.filter_map { |k, d| LibraryPass.one_line(d.slice) if keep[k] }
       body += (MISSING & own).map { |m| "def #{m}(*xs) = #{PREFIX}out_of_model(\"IO::Buffer##{m}\")" }
       body.unshift("include Comparable") if compared?

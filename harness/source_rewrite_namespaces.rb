@@ -808,9 +808,22 @@ module SourceRewrite
     # `class String::Helper` の String のような、このファイルが開いていない組み込みのクラスか
     def core_home?(home) = home.size == 1 && !@table.key?(home) && CORE_NAMES.include?(home[0]) && Object.const_defined?(home[0]) && Object.const_get(home[0]).is_a?(Module)
 
+    # 組み込みのクラス home の中に `class IO::Buffer` と作る名前を、`IO::Buffer` と書くか、`class IO` の本体の中で読むだけか
+    def spelled_out?(home)
+      leaves = @table.each_value.select { |e| e.parent == home }.map(&:leaf)
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).select { |n| leaves.include?(n.name) }.all? do |n|
+        next n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == home[0] if n.is_a?(Prism::ConstantPathNode)
+
+        k = @parent[n]
+        k = @parent[k] while k && !((k.is_a?(Prism::ClassNode) || k.is_a?(Prism::ModuleNode)) && k.constant_path.slice == home[0].to_s)
+        !k.nil?
+      end
+    end
+
     # 組み込みのクラスに足した定数が、書いた `String::Helper` のほか（String を継承したクラスの中の `Helper` など）からも見えうるか
     def core_homes_open?
       homes = @table.each_value.map(&:parent).uniq.select { |h| h.size == 1 && CORE_NAMES.include?(h[0]) && Object.const_defined?(h[0]) && @homes.each_key.any? { |c| c.constant_path.is_a?(Prism::ConstantPathNode) && @homes[c].parent == h } }
+      homes = homes.reject { |h| spelled_out?(h) }
       return false if homes.empty?
 
       used = @table.keys.select { |path| path.size == 1 }.map(&:first)
