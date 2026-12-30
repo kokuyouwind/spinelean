@@ -503,6 +503,8 @@ pipes = Array.new(workers) do |k|
       next [:skip, i, lean.exc] if lean.exc == "LeanOutOfModel" && (cruby.stdout.b.start_with?(lean.stdout.b) || sources[i].match?(LOUD_ORDER))
       # 例外の表示そのものが、定義し直した組み込みのメソッドで壊れたもの
       next [:skip, i, "no exception shown"] if cruby.exc.nil? && cruby.status != 0
+      # CRuby の `require` は Ruby で書いてあるので、開き直した組み込みのクラスのメソッドで壊れることがある
+      next [:skip, i, "require broken by a reopened class"] if cruby.exc == "LoadError" && lean.stdout.b.start_with?(cruby.stdout.b) && sources[i].match?(/^class (?:Array|Hash|String|Symbol|Integer)\s*$/)
       # 例外で終わったスレッドの報告は標準エラー出力に出るが、プログラムは続く
       cruby.exc = nil if cruby.status == 0
       next [:same, i] if cruby.stdout == lean.stdout && cruby.status == lean.status && cruby.exc == lean.exc

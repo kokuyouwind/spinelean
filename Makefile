@@ -168,6 +168,7 @@ check-multi: definition-check
 check-multi: definition-rest-check
 check-multi: directory-check
 check-multi: enum-block-value-check
+check-multi: enum-maker-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
 check-multi: exit-check
@@ -497,8 +498,13 @@ late-call-check: $(LEAN_DEP)
 method-value-check: $(LEAN_DEP)
 	$(CRUBY) harness/method_value_check.rb --seed 1 --count 60
 
-# 組み込みの値のブロックなしのメソッドが返す Enumerator の書き換え（harness/source_rewrite_stored_enums.rb）の、CRuby と意味論の
-# ランダムな差分テスト（docs/decisions/2026-12-25-stored-enumerators.md）
+# Enumerator::Chain・Product・`to_enum`・`Enumerator.new` のランダムな差分テスト（docs/decisions/2026-12-29-blockless-enumerable.md）
+.PHONY: enum-maker-check
+enum-maker-check: $(LEAN_DEP)
+	$(CRUBY) harness/enum_maker_check.rb
+
+# ブロックなしのメソッドが返す Enumerator の、CRuby と意味論のランダムな差分テスト（docs/decisions/2026-12-25-stored-enumerators.md・
+# 2026-12-29-blockless-enumerable.md）
 .PHONY: stored-enum-check
 stored-enum-check: $(LEAN_DEP)
 	$(CRUBY) harness/stored_enum_check.rb

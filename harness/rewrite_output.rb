@@ -3,15 +3,42 @@
 # 書き換えの前後を比べるランダムな差分テスト（これを require_relative する *_check.rb）が、プログラムを動かす手続き
 
 require "etc"
+require "prism"
+require_relative "enum_makers_prelude"
 
 # 書き換えが足す、変数の順の控え（harness/source_rewrite_ivar_lists.rb）は、意味論と同じく表示に出さない
 IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end; "
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source) = ProgramServer.use { _1.output(module_values(source)) }
+def output(source) = ProgramServer.use { _1.output(cruby_text(source)) }
 
-# モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は、CRuby では M そのもの
-def module_values(text)
+# 書き換えが作る Enumerator（SourceRewrite::Pass#to_enum）の `Enumerator__sr_x.new(…).to_enum(:each, true)` の、`, true` と `{ nil }` の代わり。
+# 文字列の中の同じ文面は変えない
+def made_enums(text, sizes)
+  return text unless text.include?("Enumerator__sr_".b)
+
+  edits = []
+  todo = [Prism.parse(text).value]
+  while (n = todo.pop)
+    todo.concat(n.compact_child_nodes)
+    next unless n.is_a?(Prism::CallNode) && n.name == :to_enum && n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :new && n.arguments
+
+    made = n.receiver.receiver
+    name, mark, *rest = n.arguments.arguments
+    next unless made.is_a?(Prism::ConstantReadNode) && made.name.start_with?("Enumerator__sr_") && name.is_a?(Prism::SymbolNode) && %w[each each_with_index].include?(name.unescaped) && rest.empty?
+
+    edits << [name.location.end_offset, mark.location.end_offset, ""] if mark.is_a?(Prism::TrueNode)
+    edits << [n.location.end_offset, n.location.end_offset, made.name == :Enumerator__sr_Loop ? " { 1.0 / 0 }" : " { __sr_out_of_model(\"size\") }"] if sizes && n.block.nil?
+  end
+  edits.sort.reverse_each { |from, to, by| text[from...to] = by.b }
+  text
+end
+
+# 書き換えた文面を CRuby で動かすための文面。モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は M そのもの。
+# 作った Enumerator は、`each` が `yield` の値を使う印を外し、`size` を、終わらない `loop` なら無限大に、ほかは意味論と同じように対象外にする
+def cruby_text(text)
+  sizes = text.b.match?(/\bsize\b/n)
+  text = made_enums(text.b, sizes).force_encoding(text.encoding)
   code = text.b
   names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
   names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})__sr_v\b/n) { $1 }.force_encoding(text.encoding)

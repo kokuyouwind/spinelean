@@ -911,7 +911,8 @@ module SourceRewrite
 
     # 開いたクラスのメソッドの中の、レシーバのない呼び出し
     def own_call(m, x)
-      return if @late_lists&.key?(x)
+      # ほかの段が置いた補助の関数は、組み込みのクラスにもこのファイルにもない
+      return if @late_lists&.key?(x) || x.name.start_with?(PREFIX)
 
       k = core(m.klass)
       # Kernel の関数（puts・raise など）と、トップレベルのメソッド
@@ -1702,6 +1703,13 @@ module SourceRewrite
       return if @groups.key?(n.name)
 
       case n.name
+      when :[]=
+        # CRuby は、継承したクラスの値への `a[i] = v` では、`send` と同じく、凍結を添字の範囲より先に調べる
+        i = n.arguments&.arguments&.first
+        return if n.arguments&.arguments&.size != 2 || i.is_a?(Prism::SplatNode) || heredocs_in?(i) || @subs.none? { |_, k| k <= Array }
+
+        was = @edits[i]
+        @edits[i] = -> { sent_index(was ? instance_exec(&was) : inner(i)) }
       when :is_a?, :kind_of? then raise GiveUp unless n.arguments&.arguments&.all? { |a| a.is_a?(Prism::ConstantReadNode) || a.is_a?(Prism::ConstantPathNode) }
       when :-@, :dedup, :encode
         # 継承したクラスの値を返すことがある

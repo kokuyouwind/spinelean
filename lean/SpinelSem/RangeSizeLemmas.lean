@@ -40,7 +40,7 @@ theorem enumrRecvSizeE_range {ms : Methods} {k a : Nat} {fs : List (String × Va
     {c : Ctx} {st : St} (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x)
     (hfit : Fits c.mode (rangeSize lo up x)) :
     denote (table ms (k + 1)) enumrRecvSizeE c (enumrSizeSt a st) = (.ok (.int (rangeSize lo up x)), enumrSizeSt a st) := by
-  simp [enumrRecvSizeE, denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH,
+  simp [enumrRecvSizeE, classAncestorsH_range, denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH,
     isAV, Value.className, classAncestors, objectTail, reservedClassNames, denoteArgs_nil]
   exact dispatch_range_size _ lo up x c _ hfit
 
@@ -48,7 +48,7 @@ theorem enumrRecvSizeE_range {ms : Methods} {k a : Nat} {fs : List (String × Va
 theorem enumr_size_range {ms : Methods} {k a : Nat} {fs : List (String × Value)} {f : String} {lo up : Int} {x : Bool}
     {c : Ctx} {st : St} (hms : NoDef ms "Enumerator#size")
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x)
-    (hmeth : Env.lookup fs enumrMeth = .sym f) (hfa : f ≠ aseqName)
+    (hmeth : Env.lookup fs enumrMeth = .sym f) (hfa : f ≠ aseqName) (hu : Env.lookup fs enumrUnsized = .nil)
     (hsel : caseSelect c.mode (.sym f) enumrSizePats = .ok 9) (hfit : Fits c.mode (rangeSize lo up x)) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st = (.ok (.int (rangeSize lo up x)), st) := by
   have hb : denote (table ms (k + 1)) enumrPlainSizeE c (enumrSizeSt a st) =
@@ -59,7 +59,7 @@ theorem enumr_size_range {ms : Methods} {k a : Nat} {fs : List (String × Value)
     have hr' := enumrRecvSizeE_range (ms := ms) (k := k) hf hrecv hfit
     simp only [enumrSizeSt] at hr'
     exact hr'
-  rw [enumr_size_plain hms hf hmeth hfa hb]
+  rw [enumr_size_plain hms hf hmeth hfa hu hb]
   simp [enumrSizeSt]
 
 /-! ## ブロックなしの `(lo..up).each_slice(n)` が作る Enumerator -/
@@ -69,14 +69,13 @@ theorem builtinEnumTarget_rangeEachSlice : ∃ E, builtinEnumTarget? "Range#each
       (.ite .blockGiven E (enumrNewE "each_slice" (.var cmpA)))), false) ∧ E.hasProcRet = false :=
   ⟨_, by with_unfolding_all rfl, by with_unfolding_all decide⟩
 
-/-- **ブロックなしの `(lo..up).each_slice(n)`**（`0 < n < 2^62`）は、ヒープの末尾に、受け手の Range と `each_slice` と `n` を覚えた
-Enumerator を作る。 -/
-theorem range_each_slice_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} {n : Int}
+/-- `range_each_slice_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem range_each_slice_enumr_sized {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} {n : Int}
     (hms : EnumrFree ms) (hr : NoDef ms "Range#each_slice") (hn : 0 < n) (hn' : n < 2 ^ 62) :
     ∃ fs, dispatch (table ms (k + 2)) (.range lo up x) "each_slice" [.int n] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .range lo up x ∧
-      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n := by
+      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n ∧ Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨E, ht, hE⟩ := builtinEnumTarget_rangeEachSlice
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
@@ -101,7 +100,18 @@ theorem range_each_slice_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool}
                         ((Expr.ivarSet enumrArg (Expr.var enumE3)).seq (Expr.var ctorKey))))).hasProcRet = false := by decide
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
-    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, catchRetO]
+    enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, enumrUnsized, Env.lookup, catchRetO]
+
+/-- **ブロックなしの `(lo..up).each_slice(n)`**（`0 < n < 2^62`）は、ヒープの末尾に、受け手の Range と `each_slice` と `n` を覚えた
+Enumerator を作る。 -/
+theorem range_each_slice_enumr {ms : Methods} {k : Nat} {lo up : Int} {x : Bool} {c : Ctx} {st : St} {n : Int}
+    (hms : EnumrFree ms) (hr : NoDef ms "Range#each_slice") (hn : 0 < n) (hn' : n < 2 ^ 62) :
+    ∃ fs, dispatch (table ms (k + 2)) (.range lo up x) "each_slice" [.int n] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .range lo up x ∧
+      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n := by
+  obtain ⟨fs, h0, h1, h2, h3, h4, -⟩ := range_each_slice_enumr_sized hms hr hn hn'
+  exact ⟨fs, h0, h1, h2, h3, h4⟩
 
 /-- **Range を受け手にした `each_slice(n)` の Enumerator の `size`**: 要素の数を `n` で割って切り上げた数。Spinel モードでは途中の値が
 int64 に収まる前提。 -/
@@ -110,7 +120,8 @@ theorem enumr_slice_size_range {ms : Methods} {k a : Nat} {fs : List (String × 
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .range lo up x)
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n) (hn : 0 < n)
     (f0 : Fits c.mode (rangeSize lo up x)) (f1 : Fits c.mode (n - 1)) (f2 : Fits c.mode (rangeSize lo up x + (n - 1)))
-    (f3 : Fits c.mode ((rangeSize lo up x + (n - 1)).fdiv n)) :
+    (f3 : Fits c.mode ((rangeSize lo up x + (n - 1)).fdiv n))
+    (hu : Env.lookup fs enumrUnsized = .nil) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st =
       (.ok (.int ((rangeSize lo up x + (n - 1)).fdiv n)), st) := by
   have hsel : caseSelect c.mode (.sym "each_slice") enumrSizePats = .ok 5 := by cases c.mode <;> rfl
@@ -127,6 +138,6 @@ theorem enumr_slice_size_range {ms : Methods} {k a : Nat} {fs : List (String × 
       Value.className, classAncestors, objectTail, reservedClassNames, var, Env.set,
       evalBinOp_sub f1, evalBinOp_add f2, evalBinOp_div (Int.ne_of_gt hn) f3]
   obtain ⟨S, hb, ho, hh⟩ := hb
-  rw [enumr_size_plain hms hf hmeth (by decide) hb, ho, hh]
+  rw [enumr_size_plain hms hf hmeth (by decide) hu hb, ho, hh]
 
 end SpinelSem

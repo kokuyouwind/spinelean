@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.BlockBuiltinLemmas
 import SpinelSem.BuiltinLemmas
 import SpinelSem.EnumPeekLemmas
@@ -147,7 +148,8 @@ theorem times_packSeq {ms : Methods} {a : Nat} {n : Int} {fs : List (String × V
   refine seq_enum_pack_stops (j := 13) (nxt := timesNext n) (v := .int n) hms y st J Q hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (timesNext_eq n) hfuel hJ h0 hy
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
+  rw [show (enumrKinds.map (enumrCallE true))[13]'_ = _ from enumrCallE_times]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rfl
 
 theorem rangeNext_eq (a b : Int) (x : Bool) (i : Nat) (s : St) : rangeNext a b x i s = (rangeVals a b x)[i]? := by
@@ -166,7 +168,8 @@ theorem upto_packSeq {ms : Methods} {a : Nat} {n m : Int} {fs : List (String × 
   refine seq_enum_pack_stops (j := 14) (nxt := rangeNext n m false) (v := .int n) hms y st J Q hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (rangeNext_eq n m false) (by simpa using hfuel) hJ h0 hy
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[14]'_ = _ from enumrCallE_upto]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
     denoteArgs_cons, List.lookup]
   rfl
 
@@ -194,7 +197,8 @@ theorem downto_packSeq {ms : Methods} {a : Nat} {n m : Int} {fs : List (String �
   refine seq_enum_pack_stops (j := 15) (nxt := downNext n m) (v := .int n) hms y st J Q hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (downNext_eq n m) (by simpa using hfuel) hJ h0 hy
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[15]'_ = _ from enumrCallE_downto]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, harg, denoteArgs_nil,
     denoteArgs_cons, List.lookup]
   rfl
 
@@ -216,7 +220,8 @@ theorem char_packSeq {ms : Methods} {a : Nat} {str : String} {fs : List (String 
   refine seq_enum_pack_stops (j := 16) (nxt := charNext str) (v := .str str) hms y st J Q hf hmeth (by decide)
     (by cases c.mode <;> rfl) ?_ (charNext_eq str) (by simpa using hfuel) hJ h0 hy
   intro y'
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE true))[16]'_ = _ from enumrCallE_each_char]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
     List.lookup]
   rfl
 
@@ -227,8 +232,10 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = v)
     (i1 : isAV v "Enumerator" = false) (i2 : isAV v "Hash" = false) (i3 : isAV v "Array" = false)
     (i4 : isAV v "StringIO" = false)
-    (i5 : isAV v "String" = false ∨ ∃ s, v = .str s := by first | exact .inl rfl | exact .inr ⟨_, rfl⟩) :
+    (i5 : isAV v "String" = false ∨ ∃ s, v = .str s := by first | exact .inl rfl | exact .inr ⟨_, rfl⟩)
+    (i6 : (∀ c b, v ≠ .ref c b) ∧ ∀ c gs, v ≠ .obj c gs := by exact ⟨by simp, by simp⟩) :
     NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv i6.2 (fun c b hc => absurd hc (i6.1 c b)), ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)
@@ -243,8 +250,10 @@ theorem plain_nextOkNil {ms : Methods} {a : Nat} {v : Value} {fs : List (String 
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
   have r4 : ("StringIO" ∈ reservedClassNames) = True := by simp; decide
   have r5 : ("String" ∈ reservedClassNames) = True := by simp; decide
+  have ho := (PlainRoot.base hf hrecv i6.2 (fun c b hc => absurd hc (i6.1 c b))).ownRun
   rcases i5 with i5 | ⟨s, rfl⟩
-  · simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5]
+  · simp [r1, r2, r3, r4, r5, i1, i2, i3, i4, i5, denoteArgs_cons, denoteArgs_nil, denote, dispatch_ownRun, selfVal, evalSelf,
+      liftE, List.lookup, ho, Value.truthy, selfKey, rubym]
   · have i5 : isAV (.str s) "String" = true := by rfl
     have hmut : ∀ inv st1, primSendO c.mode inv (.str s) "%mut" [] st1 = (.ok (.bool false), st1) := by
       intro inv st1
@@ -257,12 +266,13 @@ theorem builtinEnumTarget_intTimes :
     builtinEnumTarget? "Integer#times" = some (enumrMakerM "Integer" ("times", "times", false), false) := by
   kernel_rfl
 
-/-- `n.times`（ブロックなし）は、ヒープの末尾に、`times` を覚えた Enumerator を作る（位置 0）。 -/
-theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
+/-- `times_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem times_enumr_sized {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
     (hr : NoDef ms "Integer#times") :
     ∃ fs, dispatch (table ms (k + 2)) (.int n) "times" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
-      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none := by
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none ∧
+      Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   have hb : isBuiltinMethod "Integer" "times" = false := by decide
@@ -282,9 +292,18 @@ theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms 
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym "times"), ("@%recv", Value.int n)], by simp [fieldsGet],
-    ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
-    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+  refine ⟨⟨[("@%arg", Value.nil), ("@%meth", Value.sym "times"), ("@%recv", Value.int n)], by simp [fieldsGet],
+    ?_, ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrArg, enumrPos, enumrDone, enumrHasPeek, enumrUnsized, Value.truthy]
+
+/-- `n.times`（ブロックなし）は、ヒープの末尾に、`times` を覚えた Enumerator を作る（位置 0）。 -/
+theorem times_enumr {ms : Methods} {k : Nat} {n : Int} {c : Ctx} {st : St} (hms : EnumrFree ms)
+    (hr : NoDef ms "Integer#times") :
+    ∃ fs, dispatch (table ms (k + 2)) (.int n) "times" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      EnumSt (st.heap ++ [.fields fs]) st.heap.length (.int n) (.sym "times") .nil 0 none := by
+  obtain ⟨fs, h, hO, -⟩ := times_enumr_sized hms hr
+  exact ⟨fs, h, hO⟩
 
 theorem builtinEnumTarget_intUpto :
     builtinEnumTarget? "Integer#upto" = some (enumrMakerM "Integer" ("upto", "upto", true), false) := by

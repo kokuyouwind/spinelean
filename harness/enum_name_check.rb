@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# 名前を渡す inject・reduce（harness/source_rewrite_inject.rb）と、ブロックなしの find・sort_by など（harness/source_rewrite_enum_blockless.rb）の
-# 書き換えで、値・評価の順・例外が変わらないかのランダムな差分テスト（docs/decisions/2026-12-24-inject-names.md）。
+# 名前を渡す inject・reduce の書き換え（harness/source_rewrite_inject.rb）と、ブロックなしの find・sort_by などの読み方で、値・評価の順・例外が変わらないかのランダムな差分テスト（docs/decisions/2026-12-24-inject-names.md）。
 #
 #   $CRUBY harness/enum_name_check.rb [--seed N] [--count N] [--semantics N]
 #

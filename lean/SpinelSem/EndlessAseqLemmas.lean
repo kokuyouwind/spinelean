@@ -360,6 +360,7 @@ theorem packSeqU_of_untilW {ms : Methods} {c : Ctx} {h : Heap} {a d N : Nat} {R 
 theorem aseq_nextOkNil {ms : Methods} {a w : Nat} {fs : List (String × Value)} {h : Heap}
     (hms : EnumrFree ms) (hf : fieldsGet h a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Array" w)
     (hmeth : Env.lookup fs enumrMeth = .sym aseqName) : NextOkNil ms h a := by
+  refine ⟨PlainRoot.base hf hrecv (by simp) (fun c b hc => ⟨by simp_all, _, hmeth, by decide, by decide⟩), ?_⟩
   intro k c st hh
   subst hh
   obtain ⟨h1, h2, h3⟩ := hms "Enumerator#%next_ok" (by decide)
@@ -375,7 +376,12 @@ theorem aseq_nextOkNil {ms : Methods} {a w : Nat} {fs : List (String × Value)} 
   have i2 : isAV (Value.ref "Array" w) "Hash" = false := by rfl
   have r3 : ("Array" ∈ reservedClassNames) = True := by simp; decide
   have i3 : isAV (Value.ref "Array" w) "Array" = true := by rfl
+  have pm2 : patsMatch c.mode (Value.sym "%aseq_y") (enumrChangeNames.map CasePat.sym) = .ok false := by
+    cases c.mode <;> rfl
   simp [r1, r2, r3, i1, i2, i3, aseqName, Except.map, pickM]
+  simp only [aseqName] at hmeth
+  simp [ivar, ivarO, curRef, ctorKey, selfKey, List.lookup, hf, hmeth, caseM, caseO, pm2, Except.map, Except.bind, pickM, rubym,
+    catchRetO]
 
 /-- 終わりのない ArithmeticSequence の Enumerator の `%each_pack` は、`i` 番目までに止まる形 `PackSeqU`（深さ 2、値 `infR`）を満たす。 -/
 theorem aseq_inf_packSeqU {ms : Methods} {a w N : Nat} {fs : List (String × Value)} {a' s : Int} {c : Ctx} {h : Heap}

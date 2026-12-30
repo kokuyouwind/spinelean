@@ -64,8 +64,12 @@ module SpinelAst
     @pass_id += 1
     v = { t: "var", name: "%bt#{@pass_id}v" }
     is_a = ->(c) { { t: "is_a", recv: v, class: c } }
+    # Enumerator は、配列に入れて表示したものの中身
+    shown = conv_call("%inspect", { t: "array", elems: [v] })
+    inner = { t: "send", recv: shown, name: "[]", args: [{ t: "range", lo: { t: "int", v: "1" }, hi: { t: "int", v: "-2" }, excl: false }] }
     { t: "seq", first: { t: "assign", name: v[:name], value: recv },
-      second: { t: "if", cond: { t: "or", lhs: is_a["Array"], rhs: is_a["Hash"] }, then: conv_call("%inspect", v), else: same[v] } }
+      second: { t: "if", cond: { t: "or", lhs: is_a["Array"], rhs: is_a["Hash"] }, then: conv_call("%inspect", v),
+                else: name == "inspect" ? { t: "if", cond: is_a["Enumerator"], then: inner, else: same[v] } : same[v] } }
   end
 
   # `v.sort_by.with_index(off) { |x, i| … }`・`each_with_index`。読める形でなければ nil

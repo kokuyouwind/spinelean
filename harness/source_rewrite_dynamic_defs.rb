@@ -324,6 +324,8 @@ module SourceRewrite
     def methods(key, ds)
       raise GiveUp if key.single.is_a?(Prism::DefNode) || ds.any? { |d| heredocs_in?(d) }
       raise GiveUp if key.path.size == 1 && CORE_NAMES.include?(key.path[0]) && !@cores&.include?(key.path[0]) && !new_core_method?(key, ds)
+      # もとのメソッドを、足した def の中から呼ぶ形になるので、呼び出し元の `$~` に残らない
+      raise GiveUp if core?(key) && GeneratorPass::MATCHING.include?(key.name) && code.match?(/\$[~&`'+1-9]|\$LAST_MATCH_INFO|\blast_match\b/n)
       raise GiveUp if @nodes.of(Prism::AliasMethodNode, Prism::CallNode).any? { |n| other_definition?(n, key.name) && !elsewhere?(n, key) }
 
       maybe = @dynamic.include?(ds[0])

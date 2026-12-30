@@ -18,8 +18,6 @@ module SourceRewrite
     include Prelude
 
     CLASS = "Enumerator#{PREFIX}"
-    # `y << v` の値になる Enumerator::Yielder。名前が見えるときは書き換えない（yielder_seen?）
-    YIELDER = "Enumerator#{PREFIX}Yielder"
 
     # `next` は続きから回す。`zip` は引数の Enumerator を `next` で回す
     EXTERNAL = %i[next peek next_values peek_values zip].freeze
@@ -32,7 +30,7 @@ module SourceRewrite
     PROCS = %i[proc lambda define_method].freeze
     # 本体を別のメソッドに移すと意味が変わるもの
     BOUND = %i[binding block_given? __method__ local_variables eval instance_eval instance_exec class_eval caller caller_locations].freeze
-    REFLECT = /\b(?:method_added|method_missing|instance_methods|public_methods|methods|respond_to_missing\?|ObjectSpace|set_trace_func|TracePoint|feed)(?!\w)/n
+    REFLECT = /\b(?:method_added|method_missing|instance_methods|public_methods|methods|respond_to_missing\?|ObjectSpace|set_trace_func|TracePoint|(?<=[.:])feed)(?!\w)/n
     # 何度呼んでも同じ値になり、受け手も引数も変えない組み込みのメソッド
     PURE = %i[+ - * / % ** == != < <= > >= <=> ! -@ +@ & | ^ ~ >> [] to_s to_i to_f to_a to_sym size length count even? odd? zero? positive? negative?
               nil? empty? include? first last abs succ pred divmod fdiv floor ceil round min max sum reverse sort uniq keys values key? chars bytes
@@ -55,8 +53,7 @@ module SourceRewrite
       defs = news.filter_map { |g| rewrite_one(g) }
       return if defs.empty?
 
-      yielder = @yielder && !@src.include?("class #{YIELDER};") ? "class #{YIELDER}; attr_writer :#{PREFIX}w; def inspect = #{PREFIX}out_of_model(\"an Enumerator::Yielder shown as a String\"); def to_s = inspect; end; " : ""
-      prepend_definitions { yielder + defs.join }
+      prepend_definitions { defs.join }
     end
 
     # `$~` は、書いたブロックを作ったメソッドの変数。本体をクラスのメソッドに移すと、外から見えなくなる
@@ -92,14 +89,15 @@ module SourceRewrite
       @nodes.grep(Prism::CallNode).any? do |n|
         next false unless n.is_a?(Prism::CallNode) && n.receiver && n.arguments && !@src.byteslice(n.receiver.location.start_offset, 6).start_with?("@#{PREFIX}")
 
+        # このファイルのクラスの関数 `K.each(1)`
+        next false if n.receiver.is_a?(Prism::ConstantReadNode) && @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.name == n.receiver.name }
+
         n.name == :each || (%i[send __send__ public_send].include?(n.name) && arguments(n).size > 1 && names?(arguments(n)[0], [:each]))
       end
     end
 
     # gen を書き換え、足すクラスの文面を返す。書き換えられなければ nil
     def rewrite_one(gen)
-      return if @external && !replayable?(gen)
-
       caps = captures(gen.block)
       owner, function = self_owner(gen.node)
       form = arity(gen)
@@ -119,7 +117,9 @@ module SourceRewrite
       cls = "#{CLASS}#{n}"
       # 意味論は、覚えたメソッドの名前で、ブロックに渡る値の数を決める
       name = pair ? "each_with_index" : "each"
-      @edits[gen.node] = -> { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name)}" }
+      # `y.yield(v)` の値を本体が使うか
+      answered = gen.pushes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :yield && !returned?(n, gen.block) } && !walked?(gen.node) && collects?
+      @edits[gen.node] = -> { "#{cls}.new#{"(#{args.join(", ")})" unless args.empty?}.#{to_enum(name, answered:)}" }
       init = names.empty? ? "" : "def initialize(#{names.join(", ")}); #{names.map { |x| "@#{x} = #{x}" }.join("; ")}; end; "
       "class #{cls}; #{init}def #{name}; ".b + each + "; end; end; ".b
     rescue GiveUp
@@ -244,17 +244,10 @@ module SourceRewrite
       raise GiveUp if descendants(block).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::RedoNode) }
       return "nil" if block.body.nil?
 
-      # 意味論の Enumerator は、`to_a` などでは、`y.yield` に CRuby と違う値を返す
-      raise GiveUp if gen.pushes.any? { |n| n.is_a?(Prism::CallNode) && n.name == :yield && !returned?(n, block) } && !walked?(gen.node) && collects?
-
       jumps(block.body)
       gen.pushes.each { |n| @edits[n] = -> { push_text(gen, n, form) } }
-      return one_line(inner(block.body)) if gen.pushes.none? { yields_self?(gen, _1) }
-
-      raise GiveUp if yielder_seen? || gen.pushes.any? { |n| yields_self?(gen, n) && !returned?(n, block) }
-
-      @yielder = true
-      "#{PREFIX}y = #{YIELDER}.new; ".b + one_line(inner(block.body))
+      # `y << v` の値は Enumerator::Yielder
+      gen.pushes.any? { yields_self?(gen, _1) } ? "#{PREFIX}y = #{PREFIX}yielder; ".b + one_line(inner(block.body)) : one_line(inner(block.body))
     end
 
     # --- next で回し直してよいか ---
@@ -462,50 +455,6 @@ module SourceRewrite
 
     # 値が y（Enumerator::Yielder）になる `y << v`
     def yields_self?(gen, n) = n.is_a?(Prism::CallNode) && n.name == :<< && !discarded?(n, gen.block)
-
-    # Enumerator の本体の値を返す、ブロックつきの呼び出し
-    RETURNS = %i[each with_index each_with_index].freeze
-
-    # Enumerator の本体の値になった Yielder の、クラスを見るところがありうるか。表示するところは、意味論の対象外で止まる
-    def yielder_seen?
-      used = @nodes.grep(Prism::CallNode).any? { |n| (n.name == :result || (RETURNS.include?(n.name) && n.block && !dropped?(n))) }
-      return false unless used || @nodes.of(Prism::YieldNode).any? { |n| passed_on?(n) }
-      return true if code.match?(/\b(?:is_a\?|kind_of\?|instance_of\?|===|when|message|full_message)(?!\w)|\bcase\b.*\bin\b/n)
-
-      @nodes.grep(Prism::CallNode).any? { |n| n.name == :class && !n.receiver.nil? && !classed?(n.receiver) }
-    end
-
-    # `yield` の値を、引数にするか、変数に入れるか
-    def passed_on?(n)
-      while (n = @parent[n]) && !LATER.include?(n.class)
-        return true if n.is_a?(Prism::ArgumentsNode) || n.class.name.match?(/Write/)
-      end
-      false
-    end
-
-    LATER = [Prism::DefNode, Prism::BlockNode, Prism::LambdaNode].freeze
-
-    # 値を捨てるか、表示するだけか
-    def dropped?(n)
-      up = @parent[n]
-      up = @parent[up] while up.is_a?(Prism::ParenthesesNode) || (up.is_a?(Prism::StatementsNode) && @parent[up].is_a?(Prism::ParenthesesNode) && up.body.size == 1)
-      return %i[p puts print].include?(@parent[up].name) && @parent[up].receiver.nil? if up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode)
-
-      up.is_a?(Prism::StatementsNode) && (@parent[up].is_a?(Prism::ProgramNode) || discarded?(n, nil))
-    end
-
-    # 値が Yielder でないと言い切れる式か
-    def classed?(v)
-      case v
-      when Prism::LocalVariableReadNode
-        writes = @nodes.select { |n| n.respond_to?(:name) && n.name == v.name && !n.is_a?(Prism::LocalVariableReadNode) && !n.is_a?(Prism::CallNode) }
-        !writes.empty? && writes.all? { |w| (w.is_a?(Prism::LocalVariableWriteNode) && classed?(w.value)) || @parent[w].is_a?(Prism::RescueNode) }
-      when Prism::CallNode then generator?(v) || (v.block.nil? && v.name != :result && !v.receiver.nil? && classed?(v.receiver))
-      when Prism::SelfNode then true
-      when Prism::GlobalVariableReadNode then v.name == :$!
-      else constant?(v)
-      end
-    end
 
     def push_text(gen, n, form)
       return "{ |#{PREFIX}x| yield(#{PREFIX}x) }" if n.is_a?(Prism::BlockArgumentNode)

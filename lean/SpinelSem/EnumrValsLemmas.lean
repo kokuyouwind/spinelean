@@ -14,17 +14,19 @@ namespace SpinelSem
 
 /-- 値を2つ渡すか、受けた値をそのまま渡すメソッドの名前（`enumrValsE` が名前で分けるもの）。 -/
 def enumrValsKinds : List String :=
-  ["each_with_index", "with_index", "each_with_object", "%lazy_y2", "map", "collect", "flat_map", "filter_map"]
+  ["each_with_index", "with_index", "each_with_object", "%lazy_y2", "map", "collect", "flat_map", "filter_map",
+    "collect_concat", "take_while", "find_index", "%each_enum"] ++ hashPairMeths.map (·.1) ++ ["%each2_vis"]
 
 theorem caseSelect_enumrVals_other (mode : IntMode) {m : String} (hm : m ∉ enumrValsKinds) :
     caseSelect mode (.sym m)
       [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object",
-        CasePat.sym "%lazy_y2"],
+        CasePat.sym "%lazy_y2"] ++ hashPairKinds,
        enumrFwdNames.map CasePat.sym] = .ok 2 := by
-  simp only [enumrValsKinds, List.mem_cons, List.not_mem_nil, or_false, not_or] at hm
-  obtain ⟨h1, h2, h3, h8, h4, h5, h6, h7⟩ := hm
-  simp [caseSelect, patsMatch, enumrFwdNames, CasePat.eval, caseEq, evalBinOp_eq_sym, Value.truthy, Ne.symm h1, Ne.symm h2, Ne.symm h3,
-    Ne.symm h4, Ne.symm h5, Ne.symm h6, Ne.symm h7, Ne.symm h8, Except.map]
+  have hne : ∀ f ∈ enumrValsKinds, ¬ f = m := fun f hf h => hm (h ▸ hf)
+  simp only [enumrValsKinds, hashPairMeths, List.map, List.cons_append, List.nil_append, List.forall_mem_cons,
+    List.not_mem_nil, false_imp_iff, implies_true, and_true] at hne
+  simp [caseSelect, patsMatch, enumrFwdNames, hashPairKinds, hashPairMeths, CasePat.eval, caseEq, evalBinOp_eq_sym, Value.truthy,
+    Except.map, hne]
 
 /-- **`enumrValsE` の今までの枝**: self の Enumerator が覚えたメソッドの名前 `m` が `enumrValsKinds` になければ、本体 `body` と同じ。 -/
 theorem enumrValsE_other (call : Callee) (body : Expr) (c : Ctx) (st : St) {a : Nat} {fs : List (String × Value)} {m : String}
@@ -34,7 +36,9 @@ theorem enumrValsE_other (call : Callee) (body : Expr) (c : Ctx) (st : St) {a : 
   have hiv : ivar enumrMeth c st = (.ok (.sym m), st) := by simp [ivar, ivarO, hcur, hf, hmeth]
   simp only [enumrValsE, denote]
   rw [RubyM.bind_run_ok hiv]
-  simp [caseM, caseO, caseSelect_enumrVals_other c.mode hm, denoteList, pickM]
+  have hcs := caseSelect_enumrVals_other c.mode hm
+  simp only [List.cons_append, List.nil_append] at hcs
+  simp [caseM, caseO, hcs, denoteList, pickM]
 
 /-- self の Enumerator（番地 `a`）が、ヒープ `h` で、`enumrValsKinds` にない名前のメソッドを覚えている。 -/
 def ValsOther (h : Heap) (a : Nat) : Prop :=
@@ -61,7 +65,7 @@ def ValsTwo (h : Heap) (a : Nat) : Prop :=
 theorem caseSelect_enumrVals_two (mode : IntMode) {m : String} (hm : m ∈ ["each_with_index", "with_index", "each_with_object"]) :
     caseSelect mode (.sym m)
       [[CasePat.sym "each_with_index", CasePat.sym "with_index", CasePat.sym "each_with_object",
-        CasePat.sym "%lazy_y2"],
+        CasePat.sym "%lazy_y2"] ++ hashPairKinds,
        enumrFwdNames.map CasePat.sym] = .ok 0 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
   rcases hm with rfl | rfl | rfl <;>
@@ -76,7 +80,9 @@ theorem ValsTwo.denote_eq {h : Heap} {a : Nat} (hv : ValsTwo h a) :
   have hiv : ivar enumrMeth c s = (.ok (.sym m), s) := by simp [ivar, ivarO, hcur, hh ▸ hf, hmeth]
   simp only [enumrValsE, denote]
   rw [RubyM.bind_run_ok hiv]
-  simp [caseM, caseO, caseSelect_enumrVals_two c.mode hm, denoteList, pickM]
+  have hcs := caseSelect_enumrVals_two c.mode hm
+  simp only [List.cons_append, List.nil_append] at hcs
+  simp [caseM, caseO, hcs, denoteList, pickM]
 
 theorem ValsTwo.of_meth {h : Heap} {a : Nat} {fs : List (String × Value)} {m : String}
     (hf : fieldsGet h a = some fs) (hmeth : Env.lookup fs enumrMeth = .sym m)

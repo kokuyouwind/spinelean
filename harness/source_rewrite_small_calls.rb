@@ -57,7 +57,6 @@ module SourceRewrite
       case n.name
       when *CALLS.keys then use(n, CALLS[n.name]) { "#{PREFIX}#{CALLS[n.name]}(#{[text(n.receiver), *("[#{as.map { text(_1) }.join(", ")}]" if n.name == :bytesplice)].join(", ")})" } if n.block.nil? && (n.name == :bytesplice || as.empty?)
       when :each_grapheme_cluster then use(n, :clusters) { "#{PREFIX}clusters(#{text(n.receiver)})" } if as.empty? && n.block.nil? && walked?(n)
-      when :chain then use(n, :chain) { "#{PREFIX}chain(#{text(n.receiver)}, [#{as.map { text(_1) }.join(", ")}])" } if n.block.nil? && (up = walker(n)) && %i[to_a force entries].include?(up.name)
       when :each_pair then pairs(n) if as.empty?
       end
     end

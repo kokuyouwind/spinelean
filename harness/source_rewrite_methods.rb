@@ -277,7 +277,7 @@ module SourceRewrite
       return f == :! ? "(!#{o})" : "#{o}.#{f}" if UNARY.include?(f)
       return "#{o}[#{as.join(", ")}]" if f == :[]
       # 代入の式にすると、値がメソッドの返した値でなく、代入した値になる
-      return "#{o}.[]=(#{as.join(", ")})" if f == :[]=
+      return "#{o}.[]=(#{[as.size == 2 ? sent_index(as[0]) : as[0], *as.drop(1)].join(", ")})" if f == :[]=
 
       "#{o}.#{f}(#{as.join(", ")})"
     end
@@ -793,7 +793,7 @@ module SourceRewrite
         return hash_comparison(n, r, as[0]) if [r, as[0]].all? { |x| hash_call?(x) }
 
         @edits[n] = -> { "#{"!" if n.name == :!=}#{PREFIX}#{n.name == :eql? ? "eql" : "equal"}_of(#{text(r)}, #{text(as[0])})" }
-      elsif %i[>> <<].include?(n.name) && operands?(n)
+      elsif %i[>> <<].include?(n.name) && operands?(n) && !yielder?(r)
         as = n.arguments.arguments
         @edits[n] = -> { "#{PREFIX}#{n.name == :>> ? "after" : "before"}_of(#{text(r)}, #{text(as[0])})" }
       elsif hash_call?(n) && value?(r) && compares?
@@ -957,6 +957,19 @@ module SourceRewrite
       return out unless @nodes.grep(Prism::CallNode).any? { |n| hash_call?(n) }
 
       out + " def #{PREFIX}hash_of(x); x.is_a?(#{BOUND}) || x.is_a?(#{UNBOUND}) ? #{oom("the value of Method#hash")} : x.hash; end; def #{PREFIX}same_hash(x, y); #{test["x.hash == #{PREFIX}hash_of(y)"]}; end;"
+    end
+
+    # `Enumerator.new { |y| y << a << b }` の y。Method でも Proc でもない
+    def yielder?(r)
+      r = r.receiver while r.is_a?(Prism::CallNode) && r.name == :<<
+      return false unless r.is_a?(Prism::LocalVariableReadNode)
+
+      up = r
+      nil while (up = @parent[up]) && !(up.is_a?(Prism::BlockNode) && up.locals.include?(r.name))
+      maker = up && @parent[up]
+      maker.is_a?(Prism::CallNode) && maker.name == :new && maker.receiver&.slice == "Enumerator" && up.parameters.is_a?(Prism::BlockParametersNode) &&
+        up.parameters.parameters&.requireds&.first.then { |x| x.is_a?(Prism::RequiredParameterNode) && x.name == r.name } &&
+        @nodes.grep(Prism::LocalVariableWriteNode).none? { |w| w.name == r.name }
     end
 
     # `f >> g`・`f << g`。後に呼ぶほうは、値を1つ受け取る

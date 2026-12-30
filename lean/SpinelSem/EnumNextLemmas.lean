@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EnumerableLemmas
 import SpinelSem.KernelRfl
 import SpinelSem.NumMixLemmas
@@ -88,10 +89,13 @@ theorem arr_enum_pack_stops_v {ms : Methods} {k a b : Nat} {fs : List (String ×
                       (List.map (enumrCallE true) enumrKinds ++ [outOfModelE "Enumerator of this method"]))
                     Expr.self).hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, enumrKinds, enumrCallE, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth]
   have hcs : caseSelect c.mode (Value.sym "each") ([CasePat.sym "each"] :: List.map (fun k => [CasePat.sym k.fst]) (enumrKinds.tail)) = .ok 0 := by
     cases c.mode <;> rfl
-  simp only [enumrKinds, List.map, List.tail] at hcs
+  rw [show enumrKinds = ("each", false, false) :: enumrKinds.tail from rfl]
+  simp only [List.map_cons, List.cons_append, enumrCallE_each]
+  generalize List.map (enumrCallE true) enumrKinds.tail ++ _ = rest
+  generalize List.map (fun k : String × Bool × Bool => [CasePat.sym k.fst]) enumrKinds.tail = pats at hcs ⊢
+  simp [denote, blockGivenM, selfKey, blockMarker, List.lookup, rubym, ivar, ivarO, curRef, ctorKey, hf, hmeth, hcs]
   simp only [denoteList, pickM]
   simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil, List.lookup]
   rw [sendBlock_array]
@@ -169,10 +173,10 @@ theorem arr_enum_nextOk {ms : Methods} {k a b : Nat} {fs : List (String × Value
   have i1 : isAV (Value.ref "Array" b) "Enumerator" = false := by rfl
   have i2 : isAV (Value.ref "Array" b) "Hash" = false := by rfl
   have i3 : isAV (Value.ref "Array" b) "Array" = true := by rfl
-  have pm : patsMatch c.mode (Value.sym "each") [CasePat.sym "each_slice", CasePat.sym "each_cons"] = .ok false := by
+  have pm : patsMatch c.mode (Value.sym "each") (enumrChangeNames.map CasePat.sym) = .ok false := by
     cases c.mode <;> rfl
-  simp [r1, r2, r3, i1, i2, i3]
-  done
+  simp [r1, r2, r3, i1, i2, i3, pm, catchRetO]
+  rfl
 
 theorem lookup_set_ite (env : Env) (x y : String) (v : Value) :
     List.lookup y (env.set x v) = if y = x then some v else List.lookup y env := by
@@ -468,11 +472,12 @@ theorem convO_enumr_as (mode : IntMode) (inv : String → List Value → St → 
 theorem isAVH_int_nilClass (h : Heap) (n : Int) : isAVH h (.int n) "NilClass" = false := by
   rw [isAVH_reserved h _ (by decide)]; rfl
 
-/-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
-theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
+/-- `arr_each_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem arr_each_enumr_sized {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "each" [] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
-      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 := by
+      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 ∧
+      Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hms "Array#each" (by decide)
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
   simp [dispatch, dispatchO]
@@ -491,9 +496,17 @@ theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : Enu
   simp only [hpr2, withHomeO_false]
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup]
-  refine ⟨[("@%arg", Value.nil), ("@%meth", Value.sym "each"), ("@%recv", Value.ref "Array" b)], by simp [fieldsGet],
-    ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩ <;>
-    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrPos, enumrDone, enumrHasPeek, Value.truthy]
+  refine ⟨⟨[("@%arg", Value.nil), ("@%meth", Value.sym "each"), ("@%recv", Value.ref "Array" b)], by simp [fieldsGet],
+    ?_, ?_, .inr ⟨rfl, ?_⟩, ?_, ?_⟩, ?_⟩ <;>
+    simp [Env.lookup, List.lookup, enumrRecv, enumrMeth, enumrPos, enumrDone, enumrHasPeek, enumrUnsized, Value.truthy]
+
+/-- `xs.each`（ブロックなし）は、ヒープの末尾に、配列の `each` を覚えた Enumerator を作る（位置 0）。 -/
+theorem arr_each_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} (hms : EnumrFree ms) :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Array" b) "each" [] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      ArrEnumAt (st.heap ++ [.fields fs]) st.heap.length b 0 := by
+  obtain ⟨fs, h, hO, -⟩ := arr_each_enumr_sized hms
+  exact ⟨fs, h, hO⟩
 
 /-- `rescue StopIteration` は StopIteration を捕まえる（ヒープによらない）。 -/
 theorem stopIter_catches (heap : Heap) :

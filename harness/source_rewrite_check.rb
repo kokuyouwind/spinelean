@@ -57,6 +57,8 @@ end
 
 # 標準入力と ENV の書き換え（harness/source_rewrite_input.rb）が読む、起動したときの入力。意味論では harness/ast.rb が定数に置く
 INPUT_PRELUDE = File.join(__dir__, "source_rewrite_input_prelude.rb")
+# Enumerator の仲間を作る呼び出しの定義
+ENUM_PRELUDE = File.join(__dir__, "enum_makers_prelude.rb")
 # 時計と乱数の値を記録する。書いたファイルは、後を動かすときに INPUT_PRELUDE が読む
 RECORD_PRELUDE = File.join(__dir__, "random_record.rb")
 READS_CLOCK = /\bTime\.(?:now|new)\b|\bclock_get(?:time|res)\b|\b(?:File|FileTest)\b.*\b(?:l?stat|[mac]time|birthtime|umask|world_\w+\?)|\.(?:l?stat|[mac]time|umask)\b/
@@ -132,7 +134,7 @@ def preludes(dir, src)
   sync = code.include?("class Thread__sr_") ? ["-r", File.join(dir, "sync_prelude.rb")] : []
   tms = code.include?("class Tms < Struct.new(") ? ["-r", File.join(dir, "tms_prelude.rb")] : []
   lambdas = code.include?("def #{SourceRewrite::PREFIX}as_proc(") ? ["-r", File.join(dir, "lambda_prelude.rb")] : []
-  ["-r", INPUT_PRELUDE, *thread, *stream, *file, *errno, *sync, *tms, *lambdas, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
+  ["-r", INPUT_PRELUDE, "-r", ENUM_PRELUDE, *thread, *stream, *file, *errno, *sync, *tms, *lambdas, *(["-r", File.join(dir, "pattern_prelude.rb")] if code.include?("#{SourceRewrite::PREFIX}case_eq") && Prism.parse(src).value.breadth_first_search { |n| PATTERNS.any? { n.is_a?(_1) } })]
 end
 
 # record は、時計を読むプログラムの記録のファイル。書き換えの前（recording）なら書き、後なら読む
@@ -177,8 +179,6 @@ def outside?(a, b)
   return true if (b[2] + b[0]).include?("undefined method '#{SourceRewrite::PREFIX}out_of_model'")
   # 値にするためにクラスにしたモジュールを、値にしたクラスの `include?` に渡した。意味論のクラスの値に `include?` はない
   return true if b[2].start_with?("wrong argument type Class (expected Module)")
-  # Enumerator の代わりのクラス（harness/source_rewrite_stored_enums.rb）にないメソッド。意味論も、定義のないメソッドは対象外にする
-  return true if b[2].match?(/\Aundefined method '.*' for an instance of Stored(?:__sr_|::)v\b/)
   # 代わりの Time（harness/source_rewrite_time.rb）を端に持つ範囲。意味論は、そういう範囲を対象外にする
   return true if b[2].include?("can't iterate from Time::v")
 
@@ -218,7 +218,7 @@ def check(dir, f, skip, how, warm: true)
   drawn = SourceRewrite::ProcessPass.drawn(new)
   drawn = "#{drawn} nohandles" unless new.include?("class FileData__sr")
   # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）
-  new = module_values(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
+  new = cruby_text(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, drawn:, warm:)

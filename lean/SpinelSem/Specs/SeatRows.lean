@@ -33,10 +33,13 @@ theorem program_output (m : IntMode) :
 - `seats_string`: String を渡すと TypeError
 -/
 
+theorem nilConvO_array_new (m : IntMode) (v : Value) (st : St) :
+    nilConvO m "%conv" [.str "%array_new", v] st = arrayNew1O v st := rfl
+
 /-- `Array.new(v)`（`nil.%conv("%array_new", v)`）は `arrayNew1O`。 -/
 theorem array_new_run (call : Callee) (v : Value) (c : Ctx) (st : St) :
     dispatch call .nil "%conv" [.str "%array_new", v] c st = arrayNew1O v st := by
-  simp [dispatch, dispatchO, convO, convKind, convToARecv, nilConvO, nilClassConvO]
+  simp [dispatch, dispatchO, convO, convKind, convToARecv, nilConvO_array_new]
 
 /-- `seats(v)` は `Array.new(v)`。 -/
 theorem seats_body (call : Callee) (v : Value) (c : Ctx) (st : St) :

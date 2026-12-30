@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EwiEnumLemmas
 import SpinelSem.ChunkEachLemmas
 
@@ -76,7 +77,8 @@ theorem ewi_each_stopsE {W : Nat → Prop} {ms : Methods} {k a : Nat} {rv g : Va
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE false)) _ 9 (by decide)]
   have han : ("each_with_index" = aseqName) = False := by simp [aseqName]
-  simp [enumrKinds, enumrCallE, han, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
+  rw [show (enumrKinds.map (enumrCallE false))[9]'_ = _ from enumrCallE_each_with_index_self]
+  simp [han, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv, denoteArgs_nil,
     List.lookup]
   rw [hsb]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Enumerator" a)]

@@ -34,6 +34,11 @@ def annotation(src, key)
   File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*#{key}:\s*(\S+)/, 1] }.first
 end
 
+# `# lean-out-of-model:` の後の、対象外で止まるモード（cruby・spinel。両方なら空白で区切る）
+def stopped_modes(src)
+  File.foreach(src, encoding: "UTF-8").first(10).filter_map { |l| l[/\A#\s*lean-out-of-model:\s*(.+)/, 1] }.first.to_s.split.take_while { %w[cruby spinel].include?(_1) }
+end
+
 FileUtils.mkdir_p(BUILD)
 files = ARGV.empty? ? Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort : ARGV
 counts = Hash.new(0)
@@ -48,7 +53,7 @@ def check_one(src, prog, input)
   lc = run_lean_input(prog, input, "cruby", timeout: LEAN_TIMEOUT)
   ls = run_lean_input(prog, input, "spinel", timeout: LEAN_TIMEOUT)
   known = annotation(src, "known-diff")
-  out_of_model = annotation(src, "lean-out-of-model")
+  out_of_model = stopped_modes(src)
   bug = annotation(src, "spinel-bug")
   refuses = annotation(src, "spinel-refuses")
   # 断る = コンパイルの失敗、または実行時に NoMethodError（Enumerator に生えていない reverse_each・uniq など）か
@@ -65,12 +70,12 @@ def check_one(src, prog, input)
 
   checks = []
   checks << ["cruby=lean",
-             if out_of_model == "cruby" then stopped.("cruby", c)
+             if out_of_model.include?("cruby") then stopped.("cruby", c)
              else lc.to_h == c.to_h ? "OK" : "MISMATCH"
              end]
   checks << ["spinel=lean",
              if refuses then refused ? "REFUSED" : "STALE"
-             elsif out_of_model == "spinel" then stopped.("spinel", s)
+             elsif out_of_model.include?("spinel") then stopped.("spinel", s)
              elsif bug then ls.to_h == s.to_h ? "STALE" : "SPINEL-BUG"
              else ls.to_h == s.to_h ? "OK" : "MISMATCH"
              end]
@@ -85,7 +90,7 @@ def check_one(src, prog, input)
              end]
 
   bad = checks.any? { |_, t| %w[MISMATCH STALE].include?(t) }
-  notes = [known && "known-diff: #{known}", out_of_model && "lean-out-of-model: #{out_of_model}", bug && "spinel-bug: #{bug}",
+  notes = [known && "known-diff: #{known}", (out_of_model.any? && "lean-out-of-model: #{out_of_model.join(" ")}"), bug && "spinel-bug: #{bug}",
            refuses && "spinel-refuses: #{refuses}"].select(&:itself)
   out = +format("%-11s %-28s %s%s\n", bad ? "FAIL" : "PASS", name, checks.map { |p, t| "#{p}:#{t}" }.join(" "),
                 notes.empty? ? "" : "  (#{notes.join(', ')})")

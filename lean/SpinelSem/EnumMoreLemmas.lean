@@ -67,7 +67,8 @@ theorem enum_find_call {ms : Methods} {k : Nat} {C : String} {fs : List (String 
   rw [table_succ]
   simp only [invokeO, hn, ht, invokeBlockO, hf]
   simp [enumFindM, enumMethod, MethodDef.optOk, MethodDef.withDefaults, withHomeO, catchRetO, enumFoldE, enumEachE,
-    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, outOfModelE, enumOptU, enumNeedBlockE]
+    defaultsPrefix, Expr.hasProcRet, Expr.hasProcRetList, enumOptU, enumNeedBlockE,
+    show (enumNoBlockE "find").hasProcRet = false from rfl]
   generalize hB : Expr.seq _ _ = B
   have key : ∃ S, denote (table ms (k+1)) B c { env := [(blockMarker, Value.bool true), (selfKey, Value.obj C fs)], out := st.out, heap := st.heap, frames := st.frames } = (.ok ((xs.find? (fun x => (q x).truthy)).getD .nil), S) ∧ S.out = st.out ∧ S.heap = st.heap ∧ S.frames = st.frames := by
     subst hB

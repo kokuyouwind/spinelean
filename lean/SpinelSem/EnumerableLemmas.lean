@@ -18,6 +18,23 @@ docs/decisions/2026-12-02-enumerable.md。`include Enumerable` を書いたク�
 
 namespace SpinelSem
 
+/-- ブロックなしの呼び出しの式は、proc の `return` を持たない。 -/
+@[simp] theorem enumNoBlockE_hasProcRet (f : String) : (enumNoBlockE f).hasProcRet = false := by
+  unfold enumNoBlockE
+  split
+  · rfl
+  · split
+    · rfl
+    · split <;> rfl
+
+@[simp] theorem enumNoBlockE_assocEach_hasProcRet (f : String) : (enumNoBlockE f).assocEach.hasProcRet = false := by
+  unfold enumNoBlockE
+  split
+  · rfl
+  · split
+    · rfl
+    · split <;> rfl
+
 
 /-- **`each` の高階の仕様**: クラス `C` の `each` を値 `v` について呼ぶと、要素 `xs` を順に1回ずつブロックに渡す。
 ブロック `y` が、`i` 回目の要素で呼ばれるたびに不変条件 `J i` を `J (i + 1)` に進め、ローカル変数とヒープを変えないなら、

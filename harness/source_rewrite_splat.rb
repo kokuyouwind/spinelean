@@ -324,6 +324,9 @@ module SourceRewrite
         # 要素の並びが文面で決まる
         return if miscounted?(n) && !called(n).all? { |d| takes(d).then { |min, max| as.size >= min && (max.nil? || as.size <= max) } }
 
+        if n.is_a?(Prism::CallNode) && n.name == :[]= && as.size == 2 && kw.nil?
+          return @edits[n.arguments] = -> { [sent_index(text(as[0])), text(as[1])].join(", ") }
+        end
         return @edits[n.arguments] = -> { [*as, kw].compact.map { text(_1) }.join(", ") } unless as.empty? && kw.nil?
 
         @edits[n] = -> { "(#{bare_call(n, receiver_text(n), as.map { text(_1) }, kw, (text(n.block) if !n.is_a?(Prism::YieldNode) && n.block))})" }

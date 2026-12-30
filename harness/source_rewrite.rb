@@ -628,7 +628,9 @@ module SourceRewrite
 
     # 書き換えが作るクラスのオブジェクトを Enumerator にする呼び出し。CRuby の Enumerator の `size` が nil なら、`size` を呼ぶファイルでは印の
     # `{ nil }`（`size` を計算するブロック。CRuby でも `size` は nil のまま）を付ける。`harness/ast.rb` の `generator?` が読む
-    def to_enum(name) = "to_enum(:#{name})#{" { nil }" if code.match?(/\bsize\b/n)}"
+    # answered は、`each` が `yield` の値を使うか（使う値は回すメソッドで決まり、意味論が動かすときに見分ける）
+    # sized は、もとの呼び出しに `size` を計算するブロックがあるか（印がなければ、意味論は `size` を対象外で止める）
+    def to_enum(name, answered: false, sized: false) = "to_enum(:#{name}#{", true" if answered})#{" { nil }" if !sized && code.match?(/\bsize\b/n)}"
 
     # 文面からは決まらない名前を渡しているか。前の段が置いた関数の中のものは、その段が渡すものを調べている
     def takes_text?(n)
@@ -663,6 +665,15 @@ module SourceRewrite
     end
 
     def temp = "#{PREFIX}#{@counter.n += 1}"
+
+    # `a.send(:[]=, i, v)`・`a.[]=(*[i, v])` の添字 i を、`a[i] = v` に直すときの文面。凍結した配列への範囲の外の負の添字は、
+    # `a[i] = v` では IndexError、`send` や、継承したクラスの値では FrozenError になる
+    def sent_index(i)
+      return i if i.match?(/\A(?:\d+|(["'])[^"'#\\]*\1|:\w+)\z/n) || !code.match?(/\bfreeze\b|\bmake_shareable\b/n)
+
+      t = temp
+      "(#{t} = (".b + i + "); Integer === #{t} && #{t} < 0 ? #{PREFIX}out_of_model(\"Array#[]= of a negative index that may be on a frozen Array\") : #{t})".b
+    end
 
     # NoMethodError・NameError の文面での、値 r の呼び方（文字列の中に書く）。最後の `#{""}` は、main かもしれない値の目印で、
     # MainSelfPass が main のときの "main" を足す
@@ -2173,7 +2184,7 @@ require_relative "source_rewrite_define_method"
 require_relative "source_rewrite_defined"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_dynamic_defs"
-require_relative "source_rewrite_enum_blockless"
+require_relative "source_rewrite_enum_classes"
 require_relative "source_rewrite_enum_each"
 require_relative "source_rewrite_enum_for"
 require_relative "source_rewrite_enum_methods"
@@ -2285,7 +2296,6 @@ require_relative "source_rewrite_slices"
 require_relative "source_rewrite_small_calls"
 require_relative "source_rewrite_splat"
 require_relative "source_rewrite_splat_forms"
-require_relative "source_rewrite_stored_enums"
 require_relative "source_rewrite_streams"
 require_relative "source_rewrite_strings"
 require_relative "source_rewrite_struct_bases"
@@ -2472,6 +2482,7 @@ module SourceRewrite
     LazyPass,            # 変数に入れた `xs.lazy.map { … }`（source_rewrite_lazy.rb）
     ThreadPass,          # 順によらない `Thread.new { … }`（source_rewrite_threads.rb）
     CursorPass,          # GeneratorPass が読めない `Enumerator.new { |y| … }`（source_rewrite_cursors.rb）
+    EnumClassPass,       # `Enumerator::Chain.new(…)`・`Enumerator.product(…)`・ブロックなしの `loop`（source_rewrite_enum_classes.rb）
     FiberInlinePass,     # Fiber の本体から呼ぶ、自分のメソッドの中の `Fiber.yield`（source_rewrite_fiber_inline.rb）
     FiberPass,           # `Fiber.new { … Fiber.yield … }`（source_rewrite_fibers.rb）
     SuperPass,           # `super`。次のメソッドの直接の呼び出しにする（source_rewrite_super.rb）
@@ -2544,8 +2555,6 @@ module SourceRewrite
     SplatPass,           # 呼び出しの引数の `*xs`（source_rewrite_splat.rb）
     CountedBlockPass,    # （2回目。`inject(*as) { … }` を引数の数で分けた後）
     BlockPass,           # 受け取った `&b` を組み込みのメソッドに渡す形（source_rewrite_splat.rb）
-    BlocklessPass,       # ブロックなしの `xs.find`・`xs.sort_by` など（source_rewrite_enum_blockless.rb）
-    StoredEnumPass,      # 意味論も BlocklessPass も読まない、組み込みの値のブロックなしの `h.map` など（source_rewrite_stored_enums.rb）
     ExplicitBlockPass,   # クラスの関数の `&b` を、Proc を渡すふつうの引数に（source_rewrite_params.rb）
     ClassBlockPass,      # 同じ名前のインスタンスメソッドがある、クラスの関数の `&b`（source_rewrite_class_blocks.rb）
     OperatorPass,        # クラスが定義する演算子と to_s（source_rewrite_operators.rb）

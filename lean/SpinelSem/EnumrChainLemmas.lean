@@ -12,12 +12,12 @@ namespace SpinelSem
 /-! ## ブロックなしの `e.each_slice(n)`・`e.each_cons(n)` が作る Enumerator -/
 
 theorem builtinEnumTarget_enumrEachSliceNB : ∃ E, builtinEnumTarget? "Enumerator#each_slice" =
-    some (enumMethod "Enumerator" "each_slice" [cmpA] [] (enumSizeArgE "each_slice" "invalid slice size"
-      (.ite .blockGiven E (enumrNewE "each_slice" (.var cmpA)))), false) ∧ E.hasProcRet = false :=
+    some (enumMethod "Enumerator" "each_slice" [cmpA] [] (.seq (.assign "%mixed" .nil) (enumSizeArgE "each_slice" "invalid slice size"
+      (.ite .blockGiven E (enumrNewE "each_slice" (.var cmpA))))), false) ∧ E.hasProcRet = false :=
   ⟨_, by with_unfolding_all rfl, by with_unfolding_all decide⟩
 theorem builtinEnumTarget_enumrEachConsNB : ∃ E, builtinEnumTarget? "Enumerator#each_cons" =
-    some (enumMethod "Enumerator" "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size"
-      (.ite .blockGiven E (enumrNewE "each_cons" (.var cmpA)))), false) ∧ E.hasProcRet = false :=
+    some (enumMethod "Enumerator" "each_cons" [cmpA] [] (.seq (.assign "%mixed" .nil) (enumSizeArgE "each_cons" "invalid size"
+      (.ite .blockGiven E (enumrNewE "each_cons" (.var cmpA))))), false) ∧ E.hasProcRet = false :=
   ⟨_, by with_unfolding_all rfl, by with_unfolding_all decide⟩
 
 /-- **ブロックなしの `e.each_slice(n)`・`e.each_cons(n)`**（`e` は Enumerator、`0 < n < 2^62`）は、ヒープの末尾に、受け手 `e` と
@@ -25,16 +25,16 @@ theorem builtinEnumTarget_enumrEachConsNB : ∃ E, builtinEnumTarget? "Enumerato
 theorem enumr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f msg : String} {E : Expr} {n : Int}
     (hms : EnumrFree ms) (hr : NoDef ms (methodKey "Enumerator" f))
     (ht : builtinEnumTarget? (methodKey "Enumerator" f) =
-      some (enumMethod "Enumerator" f [cmpA] [] (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA)))), false))
+      some (enumMethod "Enumerator" f [cmpA] [] (.seq (.assign "%mixed" .nil) (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA))))), false))
     (hE : E.hasProcRet = false) (hn : 0 < n) (hn' : n < 2 ^ 62) (hf : f ∈ ["each_slice", "each_cons"]) :
     ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) f [.int n] c st =
       (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
       Env.lookup fs enumrMeth = .sym f ∧ Env.lookup fs enumrArg = .int n ∧
-      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil ∧ Env.lookup fs enumrUnsized = .nil := by
   obtain ⟨h1, h2, h3⟩ := hr
   obtain ⟨h4, h5, h6⟩ := hms "Enumerator#initialize" (by decide)
-  have hpr : (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA)))).hasProcRet = false := by
+  have hpr : (Expr.seq (.assign "%mixed" .nil) (enumSizeArgE f msg (.ite .blockGiven E (enumrNewE f (.var cmpA))))).hasProcRet = false := by
     simp [enumSizeArgE, numNotIntE, outOfModelE, Expr.hasProcRet, Expr.hasProcRetList, hE, enumrNewE, argErrE]
   have hlt : ¬ (4611686018427387904 : Int) ≤ n := by omega
   have hle : ¬ n ≤ 0 := by omega
@@ -43,7 +43,7 @@ theorem enumr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f m
   rw [table_succ] <;>
   simp [invokeO, h1, h2, h3, procCallName, ht, invokeBuiltinO, invokeDefO, enumMethod] <;>
   simp only [hpr, withHomeO_false] <;>
-  simp [hlt, hle, enumSizeArgE, numNotIntE, argErrE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
+  simp [hlt, hle, assign, Env.set, enumSizeArgE, numNotIntE, argErrE, enumrNewE, denote, rubym, blockGivenM, blockMarker, selfVal, evalSelf, liftE, List.lookup, selfKey,
     denoteArgs_cons, denoteArgs_nil, newObj, ctorName, methodKey, symLit, cmpA, var, isAVH, isAV, Value.className,
     classAncestors, objectTail, reservedClassNames, evalBinOp_le, Env.lookup] <;>
   simp only [table_succ] <;>
@@ -55,7 +55,18 @@ theorem enumr_size_arg_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {f m
    simp only [hpr2, withHomeO_false]) <;>
   simp [denote, rubym, dispatch, dispatchO, allocName, allocO, ivarSet, ivarSetO, curRef, List.lookup, ctorKey, cmpA, cmpB,
     enumE3, Env.set, List.filter, fieldsGet, St.setHeap, denoteArgs_nil, enumrArg, enumrMeth, enumrRecv, Env.lookup, catchRetO,
-    enumrPos, enumrDone, enumrHasPeek]
+    enumrPos, enumrDone, enumrHasPeek, enumrUnsized]
+
+/-- `enumr_each_slice_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem enumr_each_slice_enumr_sized {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n : Int}
+    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_slice") (hn : 0 < n) (hn' : n < 2 ^ 62) :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_slice" [.int n] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
+      Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil ∧ Env.lookup fs enumrUnsized = .nil := by
+  obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachSliceNB
+  exact enumr_size_arg_enumr hms hr ht hE hn hn' (by simp)
 
 theorem enumr_each_slice_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n : Int}
     (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_slice") (hn : 0 < n) (hn' : n < 2 ^ 62) :
@@ -64,7 +75,18 @@ theorem enumr_each_slice_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
       Env.lookup fs enumrMeth = .sym "each_slice" ∧ Env.lookup fs enumrArg = .int n ∧
       Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
-  obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachSliceNB
+  obtain ⟨fs, h0, h1, h2, h3, h4, h5, h6, h7, -⟩ := enumr_each_slice_enumr_sized hms hr hn hn'
+  exact ⟨fs, h0, h1, h2, h3, h4, h5, h6, h7⟩
+
+/-- `enumr_each_cons_enumr` に、作った Enumerator には `to_enum` の大きさの印がないことを足した形。 -/
+theorem enumr_each_cons_enumr_sized {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n : Int}
+    (hms : EnumrFree ms) (hr : NoDef ms "Enumerator#each_cons") (hn : 0 < n) (hn' : n < 2 ^ 62) :
+    ∃ fs, dispatch (table ms (k + 2)) (.ref "Enumerator" b) "each_cons" [.int n] c st =
+      (.ok (.ref "Enumerator" st.heap.length), { st with heap := st.heap ++ [.fields fs] }) ∧
+      fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
+      Env.lookup fs enumrMeth = .sym "each_cons" ∧ Env.lookup fs enumrArg = .int n ∧
+      Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil ∧ Env.lookup fs enumrUnsized = .nil := by
+  obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachConsNB
   exact enumr_size_arg_enumr hms hr ht hE hn hn' (by simp)
 
 theorem enumr_each_cons_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n : Int}
@@ -74,8 +96,8 @@ theorem enumr_each_cons_enumr {ms : Methods} {k b : Nat} {c : Ctx} {st : St} {n 
       fieldsGet (st.heap ++ [.fields fs]) st.heap.length = some fs ∧ Env.lookup fs enumrRecv = .ref "Enumerator" b ∧
       Env.lookup fs enumrMeth = .sym "each_cons" ∧ Env.lookup fs enumrArg = .int n ∧
       Env.lookup fs enumrPos = .nil ∧ Env.lookup fs enumrDone = .nil ∧ Env.lookup fs enumrHasPeek = .nil := by
-  obtain ⟨E, ht, hE⟩ := builtinEnumTarget_enumrEachConsNB
-  exact enumr_size_arg_enumr hms hr ht hE hn hn' (by simp)
+  obtain ⟨fs, h0, h1, h2, h3, h4, h5, h6, h7, -⟩ := enumr_each_cons_enumr_sized hms hr hn hn'
+  exact ⟨fs, h0, h1, h2, h3, h4, h5, h6, h7⟩
 
 /-! ## Enumerator を受け手にした `each_slice(n)`・`each_cons(n)` の Enumerator の `size` -/
 
@@ -84,7 +106,7 @@ theorem enumrRecvSizeE_enumr {ms : Methods} {k a r : Nat} {fs : List (String × 
     (hf : fieldsGet st.heap a = some fs) (hrecv : Env.lookup fs enumrRecv = .ref "Enumerator" r) :
     denote (table ms (k + 1)) enumrRecvSizeE c (enumrSizeSt a st) =
       table ms (k + 1) "Enumerator#size" [.ref "Enumerator" r] c (enumrSizeSt a st) := by
-  simp [enumrRecvSizeE, denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH,
+  simp [enumrRecvSizeE, classAncestorsH_enumerator, denote, rubym, ivar, ivarO, curRef, enumrSizeSt, selfKey, ctorKey, List.lookup, hf, hrecv, isAVH,
     isAV, Value.className, classAncestors, objectTail, reservedClassNames, denoteArgs_nil, dispatch, dispatchO, methodKey,
     allocName]
 
@@ -96,7 +118,8 @@ theorem enumr_slice_size_enumr {ms : Methods} {k a r : Nat} {fs : List (String �
     (hmeth : Env.lookup fs enumrMeth = .sym "each_slice") (harg : Env.lookup fs enumrArg = .int n)
     (hrs : table ms (k + 1) "Enumerator#size" [.ref "Enumerator" r] c (enumrSizeSt a st) =
       (.ok (.int m), enumrSizeSt a st)) (hn : 0 < n)
-    (f1 : Fits c.mode (n - 1)) (f2 : Fits c.mode (m + (n - 1))) (f3 : Fits c.mode ((m + (n - 1)).fdiv n)) :
+    (f1 : Fits c.mode (n - 1)) (f2 : Fits c.mode (m + (n - 1))) (f3 : Fits c.mode ((m + (n - 1)).fdiv n))
+    (hu : Env.lookup fs enumrUnsized = .nil) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st = (.ok (.int ((m + (n - 1)).fdiv n)), st) := by
   have hsel : caseSelect c.mode (.sym "each_slice") enumrSizePats = .ok 5 := by cases c.mode <;> rfl
   have hb : ∃ S, denote (table ms (k + 1)) enumrPlainSizeE c (enumrSizeSt a st) =
@@ -112,7 +135,7 @@ theorem enumr_slice_size_enumr {ms : Methods} {k a r : Nat} {fs : List (String �
       Value.className, classAncestors, objectTail, reservedClassNames, var, Env.set,
       evalBinOp_sub f1, evalBinOp_add f2, evalBinOp_div (Int.ne_of_gt hn) f3]
   obtain ⟨S, hb, ho, hh⟩ := hb
-  rw [enumr_size_plain hms hf hmeth (by decide) hb, ho, hh]
+  rw [enumr_size_plain hms hf hmeth (by decide) hu hb, ho, hh]
 
 /-- **Enumerator を受け手にした `each_cons(n)` の Enumerator の `size`**: 受け手の Enumerator の `size` が `m` なら、`m + 1 - n` を
 0 で押さえた数。 -/
@@ -122,7 +145,8 @@ theorem enumr_cons_size_enumr {ms : Methods} {k a r : Nat} {fs : List (String ×
     (hmeth : Env.lookup fs enumrMeth = .sym "each_cons") (harg : Env.lookup fs enumrArg = .int n)
     (hrs : table ms (k + 1) "Enumerator#size" [.ref "Enumerator" r] c (enumrSizeSt a st) =
       (.ok (.int m), enumrSizeSt a st))
-    (f1 : Fits c.mode (1 - n)) (f2 : Fits c.mode (m + (1 - n))) :
+    (f1 : Fits c.mode (1 - n)) (f2 : Fits c.mode (m + (1 - n)))
+    (hu : Env.lookup fs enumrUnsized = .nil) :
     table ms (k + 2) "Enumerator#size" [.ref "Enumerator" a] c st = (.ok (.int (max (m + (1 - n)) 0)), st) := by
   have hsel : caseSelect c.mode (.sym "each_cons") enumrSizePats = .ok 6 := by cases c.mode <;> rfl
   have hb : ∃ S, denote (table ms (k + 1)) enumrPlainSizeE c (enumrSizeSt a st) =
@@ -141,6 +165,6 @@ theorem enumr_cons_size_enumr {ms : Methods} {k a r : Nat} {fs : List (String ×
     · simp [h]; exact ⟨_, ⟨by omega, rfl⟩, rfl, rfl⟩
     · simp [h]; exact ⟨_, ⟨by omega, rfl⟩, rfl, rfl⟩
   obtain ⟨S, hb, ho, hh⟩ := hb
-  rw [enumr_size_plain hms hf hmeth (by decide) hb, ho, hh]
+  rw [enumr_size_plain hms hf hmeth (by decide) hu hb, ho, hh]
 
 end SpinelSem

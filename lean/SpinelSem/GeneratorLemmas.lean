@@ -1,3 +1,4 @@
+import SpinelSem.EnumrCallLemmas
 import SpinelSem.EndlessAseqLemmas
 import SpinelSem.BlockCtlLemmas
 import SpinelSem.YieldLemmas
@@ -40,7 +41,8 @@ theorem enumr_obj_pack_unfold {ms : Methods} {k a : Nat} {cls : String} {gs fs :
   have hcs : caseSelect c.mode (Value.sym "each") (enumrKinds.map (fun k => [CasePat.sym k.fst])) = .ok 0 := by
     cases c.mode <;> rfl
   simp only [hcs, caseO, pickM_denoteList_append _ (enumrKinds.map (enumrCallE true)) _ 0 (by decide)]
-  simp [enumrKinds, enumrCallE, denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
+  rw [show (enumrKinds.map (enumrCallE true))[0]'_ = _ from enumrCallE_each]
+  simp [denote, rubym, ivar, ivarO, curRef, ctorKey, selfKey, hf, hrecv,
     denoteArgs_nil, List.lookup]
   rw [sendBlock_obj _ _ _ (by decide)]
   rfl
