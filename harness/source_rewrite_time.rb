@@ -202,8 +202,16 @@ module SourceRewrite
     # 代わりのクラスの中の計算が使うメソッドを、ファイルが組み込みのクラスで定義し直しているか（`class Integer; def +(o) = …`）
     def library_changed?
       cores = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && INSIDE.include?(n.constant_path.slice.delete_prefix("::")) }
-      names = cores.flat_map { |c| descendants(c) }.filter_map { |n| n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped.valid_encoding?) }
+      names = cores.flat_map { |c| descendants(c) }.filter_map { |n| n.is_a?(Prism::DefNode) ? n.name : (n.unescaped.to_sym if n.is_a?(Prism::SymbolNode) && n.unescaped.valid_encoding? && !old_name?(n)) }
       names.intersect?(TimePass.library_calls)
+    end
+
+    # 定義する名前ではない Symbol。`alias_method :f, :empty?`・`alias f empty?` の写す元と、`respond_to?(:empty?)`
+    def old_name?(n)
+      up = @parent[n]
+      return up.old_name.equal?(n) if up.is_a?(Prism::AliasMethodNode)
+
+      up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && (c.name == :respond_to? || c.name == :alias_method && up.arguments.size == 2 && up.arguments[1].equal?(n))
     end
 
     def check(times)

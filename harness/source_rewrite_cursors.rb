@@ -167,12 +167,18 @@ module SourceRewrite
       y = block.parameters.parameters.requireds[0].name
       uses = ds.select { |x| variable?(x) && x.name == y && scope_of(x).equal?(block) }.map { |r| use_of(r) }.uniq { |_, u| u.__id__ }
       pushes = uses.filter_map { |k, u| u if k == :push && !discarded?(u, block) }
-      raise GiveUp if pushes.any? { |u| !returned?(u, block) }
+      raise GiveUp if pushes.any? { |u| !returned?(u, block) } && !(pushes.size == 1 && held?(pushes[0], block))
 
       @answers ||= !walked?(n) && collects? && uses.any? { |k, u| k == :yield && !returned?(u, block) }
       @many ||= uses.any? { |k, u| k == :yield && !(arguments(u).size == 1 && !arguments(u)[0].is_a?(Prism::SplatNode)) }
       uses.each { |k, u| @edits[u] = -> { step_text(k, u, pushes.any? { |x| x.equal?(u) }) } }
       @edits[n] = -> { "#{BODY}.new(-> { Fiber.new { ".b + (block.body ? inner(block.body) : "nil".b) + " } }, ".b + (arguments(n).empty? ? "nil".b : text(arguments(n)[0])) + ").to_enum(:each)".b }
+    end
+
+    # `y << v` の値（Yielder）が、本体の値になる配列 `[…, y << v]` の要素か。2つあると、同じ Yielder かどうかを比べられる
+    def held?(u, block)
+      list = @parent[u]
+      list.is_a?(Prism::ArrayNode) && returned?(list, block)
     end
 
     # y の使い方と、書き換えるノード

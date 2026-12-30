@@ -66,7 +66,7 @@ module SourceRewrite
       @subs = {}
       @opens = @nodes.of(Prism::ClassNode, Prism::ModuleNode).select { |n| open?(n) || sub?(n) }
       return if @opens.empty? || @opens.all? { |n| natural?(n) } && !spread_natural?
-      raise GiveUp if reflects? || code.match?(PREPEND) || (code.match?(/\.prepend\b/n) && code.include?("Module.new")) || code.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { |n| HOOKS.include?(n.name) }
+      raise GiveUp if reflects? || code.gsub(/\bdef prepend\b/n, "").match?(PREPEND) || (code.match?(/\.prepend\b/n) && code.include?("Module.new")) || code.include?("BasicObject") || @nodes.grep(Prism::DefNode).any? { |n| HOOKS.include?(n.name) }
 
       @aliases = []
       @mixed = []
@@ -113,13 +113,16 @@ module SourceRewrite
       words.reject! { |w| spoken.include?(w) && w.match?(/\A[a-z_]+\??\z/) && !%w[undef __method__].include?(w) && @nodes.none? { |n| n.is_a?(Prism::DefNode) ? n.name.to_s == w : mentioned_names(n).include?(w.to_sym) } }
       # Object で定義し直したら、ふつうの名前と同じに扱える
       words.reject! { |w| %w[methods singleton_methods public_methods].include?(w) && OBJECTS.any? { |k| @opens.any? { |o| o.name == k && (o.body&.body || []).any? { |d| d.is_a?(Prism::DefNode) && d.name.to_s == w } } } && @nodes.none? { |n| !n.is_a?(Prism::CallNode) && mentioned_names(n).include?(w.to_sym) } }
-      words -= EVALS if (words & EVALS).any? && evals_apart?
+      words -= EVALS if (words & EVALS).any? && (evals_apart? || handed_evals_apart?)
+      # 書き換えても、def のある行は変わらない。足した名前を渡す `method` は check_names が断る
+      words -= %w[source_location]
       words.any?
     end
 
     EVALS = %w[instance_eval instance_exec].freeze
 
-    # self を変えるブロックが、その self に、足した名前を呼ばず、インスタンス変数にも触らないか
+    # self を変えるブロックが、その self に、足した名前をレシーバなしで呼ばず、インスタンス変数にも触らないか（`self.f` は、動くときの self を見て
+    # 呼び分けるので、そのままでよい）
     def evals_apart?
       added = @opens.flat_map { |o| descendants(o).flat_map { |d| d.is_a?(Prism::DefNode) ? [d.name] : d.is_a?(Prism::CallNode) ? (d.arguments&.arguments.to_a.grep(Prism::SymbolNode).map { _1.unescaped.to_sym }) : called_names(d) } }
       return false if @subs.any? || @opens.any? { |o| descendants(o).any? { |d| EVALS.include?((d.name if d.is_a?(Prism::CallNode)).to_s) || d.is_a?(Prism::CallNode) && %i[include extend].include?(d.name) } }
@@ -130,7 +133,34 @@ module SourceRewrite
 
         descendants(n.block).any? do |x|
           x.class.name.include?("InstanceVariable") || x.is_a?(Prism::DefNode) || x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) ||
-            (x.is_a?(Prism::CallNode) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && added.include?(x.name)) || (x.is_a?(Prism::BlockArgumentNode) && added.any?)
+            (x.is_a?(Prism::CallNode) && x.receiver.nil? && added.include?(x.name)) || (x.is_a?(Prism::BlockArgumentNode) && added.any?)
+        end
+      end
+    end
+
+    # `class String; def ev(&b) = instance_eval(&b); end` のように、受け取ったブロックをそのまま渡すだけで、そこに届きうるブロックが、
+    # どれも足した名前をレシーバなしで呼ばず、インスタンス変数にも触らないか
+    def handed_evals_apart?
+      sites = @nodes.select { |n| mentioned_names(n).any? { |w| EVALS.include?(w.to_s) } }
+      return false unless @subs.empty? && sites.all? { |c| c.is_a?(Prism::CallNode) && c.block.is_a?(Prism::BlockArgumentNode) && c.block.expression && block_parameter?(c.block) }
+
+      # 受け取ったブロックの self を変えうるメソッドの名前。同じ名前のものは区別しない
+      names = sites.map { |c| enclosing(c, Prism::DefNode).name }
+      passes = @nodes.grep(Prism::CallNode).select { |c| c.block.is_a?(Prism::BlockArgumentNode) }
+      loop do
+        more = passes.select { |c| names.include?(c.name) && block_parameter?(c.block) }.filter_map { |c| enclosing(c, Prism::DefNode)&.name } - names
+        break if more.empty?
+
+        names |= more
+      end
+      return false if @nodes.any? { |n| !n.is_a?(Prism::CallNode) && !n.is_a?(Prism::DefNode) && mentioned_names(n).intersect?(names) || n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) }
+      # 変数に入れた Proc を渡すと、どのブロックが届くかわからない
+      return false unless passes.all? { |c| !names.include?(c.name) || c.block.expression.is_a?(Prism::SymbolNode) || block_parameter?(c.block) }
+
+      added = @opens.flat_map { |o| (o.body&.body || []).map { |d| d.is_a?(Prism::DefNode) ? d.name : raise(GiveUp) } }
+      @nodes.grep(Prism::CallNode).select { |c| names.include?(c.name) && c.block.is_a?(Prism::BlockNode) }.all? do |c|
+        @opens.none? { |o| descendants(o).include?(c) } && descendants(c.block).none? do |x|
+          x.class.name.match?(/InstanceVariable|Super|DefNode|ClassNode|ModuleNode|YieldNode/) || x.is_a?(Prism::BlockArgumentNode) || (x.is_a?(Prism::CallNode) && x.receiver.nil? && added.include?(x.name))
         end
       end
     end
@@ -157,15 +187,33 @@ module SourceRewrite
     def class_methods_known?(n)
       names = (n.body&.body || []).map { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? ? d.name : raise(GiveUp) }
       @on_classes = true
-      names.none? { |name| Module.method_defined?(name) || Class.method_defined?(name) || Module.private_method_defined?(name) } && !code.match?(/\bextend\b/n) && (method_names & %i[class to_s include? ==]).empty? &&
-        @nodes.of(Prism::DefNode, Prism::CallNode).none? do |x|
-          next names.include?(x.name) && !x.receiver.nil? if x.is_a?(Prism::DefNode)
-          next false unless names.include?(x.name) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
+      return false if names.any? { |name| Module.private_method_defined?(name) || !OVERRIDDEN.include?(name) && (Module.method_defined?(name) || Class.method_defined?(name)) }
+      return false if code.match?(/\bextend\b/n) || (method_names & %i[class include? ==]).any? || !class_text_kept?
 
-          d = enclosing(x, Prism::DefNode)
-          k = enclosing(x, Prism::ClassNode, Prism::ModuleNode)
-          k.nil? || d.nil? || !d.receiver.nil? || enclosing(x, Prism::SingletonClassNode)
-        end
+      @nodes.of(Prism::DefNode, Prism::CallNode).none? do |x|
+        next names.include?(x.name) && (!x.receiver.nil? || enclosing(x, Prism::ClassNode, Prism::SingletonClassNode).is_a?(Prism::SingletonClassNode)) if x.is_a?(Prism::DefNode)
+        next false unless names.include?(x.name) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode))
+
+        d = enclosing(x, Prism::DefNode)
+        k = enclosing(x, Prism::ClassNode, Prism::ModuleNode)
+        # `self.f` は、動くときの self を見て呼び分ける。`f` だけの形も、Object に足した同じ名前があれば `self.f` と同じに書く
+        next false if d && (x.receiver || @nodes.grep(Prism::DefNode).any? { |y| y.name == x.name && y.receiver.nil? && OBJECTS.include?(@parent[@parent[y]].then { |c| c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode) ? c.name : nil }) })
+
+        k.nil? || d.nil? || !d.receiver.nil? || enclosing(x, Prism::SingletonClassNode)
+      end
+    end
+
+    # クラスがもう持つ名前のうち、`class Class`・`class Module` での置き換えを読むもの
+    OVERRIDDEN = %i[respond_to? ===].freeze
+
+    # 値がクラスかどうかを見る `r.class.to_s` が、組み込みの to_s のままか
+    def class_text_kept?
+      return true unless method_names.include?(:to_s)
+
+      ds = @nodes.grep(Prism::DefNode).select { |d| d.name == :to_s }
+      # def のほかの書き方（attr_reader・Struct のメンバー・alias など）で作った to_s は、だれのものかを見ない
+      ds.any? && @nodes.none? { |n| n.is_a?(Prism::AliasMethodNode) ? n.new_name.slice.delete_prefix(":") == "to_s" : n.is_a?(Prism::SymbolNode) && n.unescaped == "to_s" && !@parent[n].is_a?(Prism::BlockArgumentNode) } &&
+        ds.all? { |d| d.receiver.nil? && (c = @parent[@parent[d]]).is_a?(Prism::ClassNode) && !%i[Object BasicObject Module Class].include?(c.name) }
     end
 
     # 組み込みのクラス。それを継承したこのファイルのクラスは、中身のない子クラスで代わりにする（親と、持っているメソッドを調べるため）
@@ -305,7 +353,8 @@ module SourceRewrite
       raise GiveUp unless OPERATORS.include?(name) || name.match?(@subs.key?(n.name) ? /\A[a-z_]\w*[?!=]?\z/ : /\A[a-z_]\w*[?!=]?\z/)
       # 継承したクラスの値を写す書き換え（sub_call）が、別に扱う名前
       raise GiveUp if @subs.key?(n.name) && %i[is_a? kind_of?].include?(name)
-      raise GiveUp if @subs.any? && %i[dup clone].include?(name)
+      # 継承したクラスが自分で定義した dup は、ほかのクラスの値の写し（own_copies）と呼び分ける
+      raise GiveUp if @subs.any? && %i[dup clone].include?(name) && !@subs.key?(n.name)
       # 継承したクラスの each を呼ぶ組み込みは、CoreSubclass が見分ける
       # 組み込みの操作は、String の値の to_str を呼ばず、そのまま使う
       itself = { to_str: String, to_ary: Array, to_hash: Hash }[name]
@@ -466,10 +515,17 @@ module SourceRewrite
       @known.select { |m| m.name == name && @subs.key?(m.klass) && core(n.name) < core(m.klass) }.reverse.max_by { core(_1.klass).ancestors.size }
     end
 
-    # このファイルに1度だけ書き、ここでしか使わない、中身のないモジュールの名前か
+    # このファイルに1度だけ書き、ここでしか使わない、中身のないモジュールの名前か。どこからも呼ばないふつうのメソッドは、あってもなくても同じ
+    # （前の段が、本体から呼ぶ `loosen` を、その中身に書き直した後に残る）
     def empty_module?(n, a)
       ms = @nodes.grep(Prism::ModuleNode).select { |m| a.is_a?(Prism::ConstantReadNode) && m.name == a.name }
-      ms.size == 1 && ms[0].body.nil? && ms[0].location.start_offset < n.location.start_offset && @nodes.grep(Prism::ConstantReadNode).none? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(ms[0].constant_path) }
+      ms.size == 1 && (ms[0].body.nil? || ms[0].body.is_a?(Prism::StatementsNode) && ms[0].body.body.all? { |d| idle?(d) }) && ms[0].location.start_offset < n.location.start_offset && @nodes.grep(Prism::ConstantReadNode).none? { |c| c.name == a.name && !c.equal?(a) && !c.equal?(ms[0].constant_path) }
+    end
+
+    # どこからも名前を呼ばれない、Ruby も自分からは呼ばない def か
+    def idle?(d)
+      d.is_a?(Prism::DefNode) && d.receiver.nil? && !CoreFacts::UNWRITTEN.include?(d.name) && !HOOKS.include?(d.name) && !BUILTIN[d.name] && !IMPLICIT_CALLERS.key?(d.name.to_s) && !code.match?(/\bmethod_missing\b/n) &&
+        @nodes.none? { |n| !n.is_a?(Prism::DefNode) && mentioned_names(n).include?(d.name) || BY_NAME.include?((n.name if n.is_a?(Prism::CallNode))) && !name_literal?(n.arguments&.arguments&.first) }
     end
 
     # `class Array; include M; end` の M のメソッド。M は、ここで1度だけ include する、def だけのモジュール
@@ -638,8 +694,18 @@ module SourceRewrite
       @nodes.none? do |n|
         next false unless called_names(n).include?(d.name)
 
-        !n.is_a?(Prism::CallNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.nil? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?
+        !n.is_a?(Prism::CallNode) || n.receiver.is_a?(Prism::SelfNode) || n.receiver.nil? && !settled?(n, d.name)
       end
+    end
+
+    # レシーバのない呼び出し n の相手が、書いた場所だけで決まるか。クラスの外と、同じ名前のメソッドを持つクラスと上下の関係がない、開いたクラスの中
+    def settled?(n, name)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode)
+      return true if c.nil?
+      return false unless c.is_a?(Prism::ClassNode) && c.constant_path.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(c.name) && core(c.name).is_a?(Class) && !general_class?(core(c.name)) && enclosing(n, Prism::DefNode)&.receiver.nil?
+
+      ks = @groups[name].map(&:klass).uniq
+      ks.include?(c.name) ? ks.size == 1 : ks.none? { |k| core(k) <= core(c.name) || core(c.name) <= core(k) }
     end
 
     # Symbol かもしれない値の `to_proc` があるか。前の段が作った `t.is_a?(Symbol) ? … : t.to_proc` の t は Symbol でない
@@ -752,6 +818,9 @@ module SourceRewrite
         next if @opens.include?(c)
 
         s = c.is_a?(Prism::ClassNode) ? c.superclass : c.is_a?(Prism::ConstantWriteNode) ? c.value : nil
+        # `Target = String` は別名。それを継承するクラスがなければ、String の値だけになる
+        next if s.is_a?(Prism::ConstantReadNode) && c.is_a?(Prism::ConstantWriteNode) && @nodes.grep(Prism::ClassNode).none? { |k| k.superclass.respond_to?(:name) && k.superclass.name == c.name }
+
         s = s.receiver if s.is_a?(Prism::CallNode)
         core(s.name) if s.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(s.name)
       end.grep(Class).uniq

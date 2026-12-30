@@ -215,7 +215,7 @@ module SourceRewrite
       raise GiveUp if defs.empty? || defs.any? { |d| hidden?(d) }
       answered = defs.any? { |d| answers_seen?(d) } && !answered?(t) && collects?
 
-      count ||= defs.flat_map { |d| yields(d) }.uniq.then { |cs| cs.size > 1 ? raise(GiveUp) : cs[0] || 1 }
+      count ||= count_of(defs) or return unwalked(t, recv, inside)
       raise GiveUp if count != 1 && count != 2 && !packs_same?
 
       # yield に直せない `&b` のメソッドには、受け取ったブロックをそのまま渡す（ブロックが Proc になり、その中からは yield できない）
@@ -233,6 +233,26 @@ module SourceRewrite
       else @edits[t.node] = -> { make.([*recv, *values(t)]) }
       end
       "class #{cls}; #{init}def #{name}#{"(&b)" if forward}; #{"#{held}." if held}#{t.name}(#{[*list, *("&b" if forward)].join(", ")})#{" #{block}" unless forward}; end; end; ".b
+    end
+
+    # defs がブロックに渡す値の数。文面から決まらなければ nil
+    def count_of(defs)
+      counts = defs.flat_map { |d| yields(d) }.uniq
+      counts.size > 1 ? nil : counts[0] || 1
+    rescue GiveUp
+      nil
+    end
+
+    # 渡す値の数がわからない Enumerator。クラスを聞くだけなら回さないので、回したときに止める
+    def unwalked(t, recv, inside)
+      cls = "#{CLASS}#{@counter.n += 1}"
+      made = "#{cls}.new.#{to_enum("each")}"
+      if inside then @made = made
+      else
+        # 引数を計算する順は変えない
+        @edits[t.node] = -> { (args = [*recv, *values(t)]).empty? ? made : "([#{args.join(", ")}]; #{made})" }
+      end
+      "class #{cls}; def each = #{PREFIX}out_of_model(\"an Enumerator of a method that passes its block on\"); end; ".b
     end
 
     # `&b` を受け取るメソッド name を、`yield` で渡すメソッドに直す。直せたか、もともと `&b` がなければ true

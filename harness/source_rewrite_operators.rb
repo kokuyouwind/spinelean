@@ -72,14 +72,18 @@ module SourceRewrite
       # `__sr_public` は、public_send で呼べない名前を並べた関数（source_rewrite_dispatch.rb）
       shown = code.gsub("instance_method(#{PREFIX}own = ", "(").sub(/def #{PREFIX}public\(n\); %w\[[^\]]*\]/n, "")
       # 引数のラベル（`undef: :replace`）と、名前を Symbol で書いた `method_defined?(:f)`（check_symbols が見る）は、呼び出しを見せない
-      shown = shown.gsub(/\b(?:undef|binding|eval|refine|caller):(?=\s)/n, "").gsub(/\bmethod_defined\?\(:\w+[?!=]?(?=[),])/n, "(")
+      shown = shown.gsub(/\b(?:undef|binding|eval|refine|caller):(?=\s)/n, "").gsub(/\b(?:public_|private_|protected_)?method_defined\?\(:\w+[?!=]?(?=[),])/n, "(")
+      # `def method_defined?` と、`o.send(:method_defined?, :f)`。このファイルのメソッドに付けた、組み込みと同じ名前
+      shown = shown.gsub(/\bdef (?:public_|private_|protected_)?(?:method_defined\?|instance_methods|public_methods|singleton_methods)(?!\w)/n, "def ").gsub(/:(?:public_|private_|protected_)?method_defined\?, :\w+[?!=]?(?=[),])/n, ":x")
+      # 同じ名前の変数。メソッドとして呼ぶところが1つでもあれば残す
+      %w[instance_methods public_methods singleton_methods caller backtrace undef].each { |w| shown = shown.gsub(/(?<![.\w@$:])#{w}\b(?![?!(:])/n, "x") if variable_only?(w.to_sym) }
       raise GiveUp if shown.match?(REFLECTION) || code.match?(/:coerce\b/n)
       raise GiveUp if handed_equality?(@nodes.grep(Prism::DefNode).select { %i[respond_to? respond_to_missing?].include?(_1.name) })
       # `!~` は `=~` の否定として読む。自分で定義した `!~` は別のメソッド
       raise GiveUp if @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| (n.is_a?(Prism::DefNode) && n.name == :!~) || (n.is_a?(Prism::SymbolNode) && n.unescaped == "!~") }
 
       # 読み込んだライブラリや、別名をつけた組み込みのクラスの中の呼び出しは見えない
-      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) }
+      raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| %i[require require_relative load autoload].include?(n.name) && !harmless_require?(n) && !own_load?(n) }
       raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| @nodes.grep(Prism::ClassNode).any? { |c| c.name == n.name } }
 
       raise GiveUp if defs.any? { |d| defined_operator(d) == :to_s && of_class?(d) }
@@ -190,6 +194,15 @@ module SourceRewrite
       n.name == :require && a.is_a?(Prism::StringNode) && %w[set stringio].include?(a.unescaped)
     end
 
+    # `Loader.new.load`。Ruby のファイルを読むのは、受け手のない load か `Kernel.load` だけ
+    def own_load?(n) = !n.receiver.nil? && !n.receiver.is_a?(Prism::SelfNode) && !(n.receiver.is_a?(Prism::ConstantReadNode) || n.receiver.is_a?(Prism::ConstantPathNode)) && n.name == :load
+
+    # name が、変数の名前としてしか出てこないか
+    def variable_only?(name)
+      @nodes.any? { |n| n.class.name.include?("LocalVariable") && n.name == name } &&
+        @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode, Prism::DefNode).none? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) ? n.unescaped : n.name.to_s) == name.to_s }
+    end
+
     # 演算子を持つクラス・モジュールの、トップレベルの文
     def owner(d)
       c = @parent[@parent[d]]
@@ -204,10 +217,13 @@ module SourceRewrite
       raise GiveUp if c.is_a?(Prism::ClassNode) && c.superclass && !own_superclass?(c.superclass)
       raise GiveUp if c.is_a?(Prism::ModuleNode) && mixed_into_core?(name)
       # 本体の中で動く式は、関数がこのクラスを見る前に動く
-      raise GiveUp if descendants(c).any? { |x| x.is_a?(Prism::CallNode) && NAMES.key?(x.name) && enclosing(x, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).equal?(c) && !literal?(x.receiver) }
+      raise GiveUp if descendants(c).any? { |x| x.is_a?(Prism::CallNode) && NAMES.key?(x.name) && !untouched?(x.name) && enclosing(x, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode).equal?(c) && !literal?(x.receiver) }
 
       stmt
     end
+
+    # このファイルのどこにも定義がなく、書き換えない演算子
+    def untouched?(op) = !%i[!= !~].include?(op) && @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::SymbolNode).none? { |d| (d.is_a?(Prism::DefNode) ? d.name.to_s : d.is_a?(Prism::SymbolNode) ? d.unescaped : d.new_name.slice.delete_prefix(":")) == op.to_s }
 
     # 組み込みのクラスを継承していれば、元の演算子は組み込みのクラスのもの
     def own_superclass?(s)
@@ -342,7 +358,52 @@ module SourceRewrite
     # Symbol n が、`x.__send__(:f, …)` の f か
     def sent_name?(n) = (c = passed_to(n)).is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(c.name) && c.arguments&.arguments&.first.equal?(n) && @nodes.grep(Prism::DefNode).none? { |d| d.name == c.name }
 
-    def range_step? = @nodes.grep(Prism::RangeNode).any? { |n| !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::StringNode)) && !generated?(n) }
+    # 端が数でない Range が、`%` の受け手にならないか。どれも、書いた場所で Range でない値を返すメソッドの受け手か、組み込みの添字になる
+    AWAY = %i[map flat_map select filter reject sum to_a each_with_object inject reduce filter_map include? cover? any? all? none? count min max size first last find].freeze
+    def ranges_used_up?
+      @nodes.grep(Prism::RangeNode).all? do |r|
+        next true if literal?(r.left) && literal?(r.right)
+
+        c = r
+        c = @parent[c] while @parent[c].is_a?(Prism::ParenthesesNode) || @parent[c].is_a?(Prism::StatementsNode) && @parent[@parent[c]].is_a?(Prism::ParenthesesNode) && @parent[c].body.size == 1
+        up = @parent[c]
+        next true if up.is_a?(Prism::WhenNode)
+        next false unless up.is_a?(Prism::CallNode) && up.receiver.equal?(c) && !method_names.include?(up.name)
+
+        AWAY.include?(up.name) || %i[each each_with_index reverse_each].include?(up.name) && up.block && thrown_away?(up)
+      end && @nodes.grep(Prism::ConstantReadNode).none? { |k| k.name == :Range && !asked_kind?(k) }
+    end
+
+    # `x.is_a?(Range)` の Range
+    def asked_kind?(k) = (up = @parent[k]).is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of?].include?(c.name)
+
+    def thrown_away?(n) = (up = @parent[n]).is_a?(Prism::StatementsNode) && (!up.body.last.equal?(n) || @parent[up].is_a?(Prism::ProgramNode))
+
+    def range_step? = !ranges_used_up? && @nodes.grep(Prism::RangeNode).any? { |n| !(literal?(n.left) && literal?(n.right)) } && @nodes.any? { |n| (n.is_a?(Prism::CallNode) && n.name == :% || n.respond_to?(:binary_operator) && n.binary_operator == :%) && !(n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::StringNode)) && !generated?(n) }
+
+    INDEX_WRITES = [Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode].freeze
+
+    # `K[i] ||= v`・`K[i] += v` の K が、クラスの関数の `[]` か `[]=` を持つか
+    def of_single?(n) = n.receiver.is_a?(Prism::ConstantReadNode) && @single.key?(n.receiver.name) && module_constant?(n.receiver)
+
+    # `K[i] ||= v` を `K[i] || (K[i] = v)` に。添字は1度だけ求め、値は `[]=` が返した値でなく v
+    def single_write(n)
+      as = n.arguments&.arguments.to_a
+      raise GiveUp unless as.size == 1 && simple_index?(as[0]) && !n.safe_navigation? && n.block.nil? && %i[[] []=].all? { @single[n.receiver.name].include?(_1) }
+
+      op = n.binary_operator if n.is_a?(Prism::IndexOperatorWriteNode)
+      helper(op, 1) if op && @owners.key?(op)
+      @edits[n] = lambda do
+        i, v = temp, temp
+        k = text(n.receiver)
+        read = "#{k}.#{op_name(:[])}(#{i})"
+        value = op ? apply(op, [read, "(#{text(n.value)})"]) { "#{read} #{op} (#{text(n.value)})" } : "(#{text(n.value)})"
+        write = "#{v} = #{value}; #{k}.#{op_name(:[]=)}(#{i}, #{v}); #{v}"
+        "(#{i} = (#{text(as[0])}); #{op ? write : "#{read} #{n.is_a?(Prism::IndexOrWriteNode) ? "||" : "&&"} (#{write})"})"
+      end
+    end
+
+    def simple_index?(a) = !(a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::BlockArgumentNode))
 
     # `def self.[]` を持つクラスの値を、名前で書いた受け手のほかに使うなら、関数 `__sr_aref` などがクラスの値も見分ける
     def check_class_values
@@ -357,7 +418,7 @@ module SourceRewrite
       end
       # クラスの本体の `self` と、`self[…]`・`self.class[…]`
       @boxed ||= @nodes.of(Prism::CallNode, Prism::SelfNode).any? { |n| (n.is_a?(Prism::CallNode) && NAMES.key?(n.name) && class_self?(n.receiver)) || (n.is_a?(Prism::SelfNode) && class_self?(n) && !@parent[n].is_a?(Prism::DefNode)) }
-      raise GiveUp if @nodes.of(Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode).any? { |n| (n.is_a?(Prism::IndexOrWriteNode) || n.is_a?(Prism::IndexAndWriteNode) || n.is_a?(Prism::IndexOperatorWriteNode)) && (@boxed || n.receiver.is_a?(Prism::ConstantReadNode) && @single.key?(n.receiver.name)) }
+      raise GiveUp if @boxed && @nodes.of(*INDEX_WRITES).any? { |n| INDEX_WRITES.any? { _1 === n } && !of_single?(n) }
       return unless @boxed
 
       # 開き直したクラス・モジュールの中のクラスは、関数から値で見分けられない
@@ -462,7 +523,7 @@ module SourceRewrite
         elsif up.is_a?(Prism::CallNode) && %i[send __send__ public_send method respond_to? method_defined? public_method_defined? inject reduce to_proc].include?(up.name)
           raise GiveUp
         elsif n.is_a?(Prism::SymbolNode)
-          raise GiveUp if @parent[n].is_a?(Prism::BlockArgumentNode) || !symbol_value?
+          raise GiveUp if @parent[n].is_a?(Prism::BlockArgumentNode) || !symbol_value? && !unread?(n)
         end
       end
     end
@@ -478,6 +539,13 @@ module SourceRewrite
         else true
         end
       end
+    end
+
+    # `OPS = %i[<< push]` の `:<<` で、OPS がこのファイルのどこからも読まれないか
+    def unread?(n)
+      c = @parent[n]
+      c = @parent[c] if c.is_a?(Prism::ArrayNode)
+      c.is_a?(Prism::ConstantWriteNode) && !code.match?(/\b(?:const_get|const_source_location|constants|binding|eval)\b/n) && @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).none? { _1.name == c.name }
     end
 
     # Symbol n を引数かブロックとして受け取る呼び出し
@@ -716,6 +784,7 @@ module SourceRewrite
 
     def call(n)
       return if @edits[n]
+      return single_write(n) if INDEX_WRITES.any? { _1 === n } && of_single?(n)
 
       case n
       when Prism::CallNode

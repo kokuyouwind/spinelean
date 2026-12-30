@@ -44,10 +44,11 @@ module SourceRewrite
       return if @defs.empty?
 
       # 前の段が足した `respond_to?(:__sr_…)` は、この段が名前を変えるメソッドを調べない
+      @strings = strings_only?
       raise GiveUp if code.gsub(/\brespond_to\?\(:#{PREFIX}/n, "").match?(REFLECTION) || helpers_redefined? || first_statement.nil? || core_opened?
       raise GiveUp unless @defs.all? { |d| plain_owner?(d) }
       # `puts` と `join` は、String を継承したクラスの値の to_ary を呼ばない
-      raise GiveUp if @defs.any? { |d| core_child?(owner_class(d), %i[String]) }
+      raise GiveUp if @defs.any? { |d| core_child?(owner_class(d), %i[String]) && !(@strings && owner_class(d).name == :String) }
       # join の要素は、to_ary より先に to_str を見る
       raise GiveUp if code.match?(/\bto_str\b/n) && @nodes.grep(Prism::CallNode).any? { |n| %i[join *].include?(n.name) }
 
@@ -60,8 +61,32 @@ module SourceRewrite
 
     # `Array` などを開いたか。継承したクラスの値は `is_a?(Array)` で見分けるので読める
     def core_opened?
-      @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| ((n.is_a?(Prism::ClassNode) && n.superclass.nil?) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) }
+      @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| ((n.is_a?(Prism::ClassNode) && n.superclass.nil?) || n.is_a?(Prism::ModuleNode)) && CORE_NAMES.include?(n.name) && !(APART.include?(n.name) && untouched?(n)) && !(@strings && n.name == :String) }
     end
+
+    # 値が配列への変換に関わらない組み込みのクラス
+    APART = %i[Integer Float Symbol NilClass TrueClass FalseClass].freeze
+
+    # 足した関数が使う名前を定義していないか
+    def untouched?(n) = descendants(n).none? { |d| d.is_a?(Prism::DefNode) && (ARGUMENTS.key?(d.name) || ELEMENTS.include?(d.name) || %i[to_ary * % [] []= == ! nil? class inspect to_s is_a? respond_to? equal? raise < <= > >=].include?(d.name)) || d.is_a?(Prism::AliasMethodNode) || d.is_a?(Prism::CallNode) && d.receiver.nil? && %i[include prepend alias_method define_method].include?(d.name) }
+
+    # String にも to_ary を定義していて、値を配列に変換しうる操作が `a, b = v` だけのファイルか。`puts` などは、文字列なら to_ary を呼ばない
+    def strings_only?
+      return false unless @defs.any? { |d| owner_class(d)&.name == :String }
+
+      others = ARGUMENTS.keys + ELEMENTS + HIDDEN + %i[puts Array * % sum zip send warn]
+      @nodes.none? do |n|
+        case n
+        when Prism::CallNode then others.include?(n.name) && !(n.name == :puts && literals?(n)) || n.name == :[]= && n.arguments&.arguments.to_a.size != 2 || n.receiver.is_a?(Prism::ConstantReadNode) && %i[Array Hash].include?(n.receiver.name)
+        when Prism::RangeNode, Prism::SplatNode then n.is_a?(Prism::RangeNode) || !@parent[n].then { |up| up.is_a?(Prism::MultiWriteNode) || up.is_a?(Prism::MultiTargetNode) }
+        when Prism::BlockParametersNode then (q = n.parameters) && !@parent[n].is_a?(Prism::LambdaNode) && (q.requireds.size + q.posts.size + q.optionals.size > 1 || q.rest || q.requireds.any?(Prism::MultiTargetNode))
+        when Prism::NumberedParametersNode then n.maximum > 1
+        else n.respond_to?(:binary_operator) && ARGUMENTS.key?(n.binary_operator) && !n.value.is_a?(Prism::IntegerNode)
+        end
+      end
+    end
+
+    def literals?(n) = (n.arguments&.arguments || []).all? { |a| a.is_a?(Prism::StringNode) || a.is_a?(Prism::InterpolatedStringNode) || a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::IntegerNode) }
 
     # to_ary を書いたクラス。途中で凍結する to_ary は、変換の前後で調べる順が変わる。`==` も書いたクラスは、配列との比較（`[1] == w` は `w == [1]`）が変わるので読まない
     def plain_owner?(d)
@@ -118,6 +143,8 @@ module SourceRewrite
 
     # to_ary を持つ値にも、それを含む配列にもならないとわかる式
     def plain?(n)
+      return n.is_a?(Prism::IntegerNode) || n.is_a?(Prism::NilNode) || n.is_a?(Prism::SymbolNode) if @strings
+
       case n
       when Prism::ParenthesesNode then n.body.is_a?(Prism::StatementsNode) && plain?(n.body.body.last)
       when Prism::ArrayNode then n.elements.all? { plain?(_1) }
@@ -172,7 +199,7 @@ module SourceRewrite
     end
 
     def output(n, as)
-      return if as.all? { plain?(_1) }
+      return if @strings || as.all? { plain?(_1) }
       raise GiveUp if !simple?(as) || n.block || n.safe_navigation?
 
       @used[n.name] = true
@@ -285,7 +312,7 @@ module SourceRewrite
       raise GiveUp if c.is_a?(Prism::CallNode) && paired_enumerator?(c.receiver) && method_names.include?(c.receiver.name)
 
       # 値をいつも2つ以上渡すか、要素が文面でわかる配列なら、そのまま分かれる
-      split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || pairs?(c.receiver) && !VALUES.include?(c.name)))
+      split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || hash_default?(c) || pairs?(c.receiver) && !VALUES.include?(c.name)))
       return if !split && all.none?(Prism::MultiTargetNode)
 
       raise GiveUp unless !split || c.is_a?(Prism::CallNode) && c.receiver && ONE.include?(c.name) && !method_names.include?(c.name) && !method_names.include?(:each)
@@ -327,6 +354,9 @@ module SourceRewrite
     end
 
     def blank_lines(n) = "\n" * n.slice.b.count("\n")
+
+    # `Hash.new { |h, k| … }` のブロックは、いつも引数を2つ受け取る
+    def hash_default?(c) = c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :Hash
 
     # 要素が文面でわかるもの
     def pairs?(r)

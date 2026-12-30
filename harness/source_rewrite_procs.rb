@@ -310,6 +310,7 @@ module SourceRewrite
 
     CALLS = %i[call () yield [] ===].freeze
     INFOS = %i[arity lambda? parameters].freeze
+    METHOD_VALUES = %i[method public_method singleton_method instance_method public_instance_method].freeze
     # 組み込みのメソッドが、ブロックに渡す値の数
     HASH_TWO = %i[select filter reject select! filter! reject! keep_if delete_if to_h].freeze
     COUNTS = { 0 => %i[loop],
@@ -436,10 +437,11 @@ module SourceRewrite
     end
 
     def follow
-      @odd = odd = code.match?(/\b(?:send|__send__|public_send|method|instance_method|alias|alias_method|method_missing|super)\b/n)
+      @valued = valued_methods
       @odd_receivers = odd_receivers?
       @defs.each_value do |ds|
         ds.each do |d|
+          odd = @valued.nil? || @valued.include?(d.name)
           f = blk_flow(d)
           values = [d.body.is_a?(Prism::StatementsNode) ? d.body.body.last : d.body, *descendants(d).grep(Prism::ReturnNode).map { |x| x.arguments&.arguments&.first }]
           flow(:return, d.__id__).open = true unless values.compact.all? { known?(_1) }
@@ -459,6 +461,22 @@ module SourceRewrite
         (params ? descendants(params) : []).each { |p| flow(:local, n.__id__, p.name).open = true if PARAMETERS.any? { p.is_a?(_1) } && p.name && scope_of(p).equal?(n) }
       end
       @nodes.each { |n| visit(n) }
+    end
+
+    # `method(:f)` のように、名前を書いて Method の値にするメソッド。文面に見えないところでも呼ばれうる。
+    # 送る名前が動くまでわからない呼び出し（`send` など）があって、どのメソッドかわからなければ nil
+    def valued_methods
+      return nil if code.match?(/\b(?:send|__send__|public_send|alias|alias_method|method_missing|super)\b/n)
+
+      calls = @nodes.grep(Prism::CallNode).select { |n| METHOD_VALUES.include?(n.name) }
+      return nil if calls.size != code.scan(/\b(?:#{METHOD_VALUES.join("|")})\b/n).size
+
+      calls.map do |n|
+        a = n.arguments&.arguments || []
+        return nil unless a.size == 1 && (a[0].is_a?(Prism::SymbolNode) || a[0].is_a?(Prism::StringNode))
+
+        a[0].unescaped.to_sym
+      end
     end
 
     # 値を2つ以上渡すかもしれない Enumerator があるか。配列などから作った `xs.each`・`xs.lazy` は、値を1つずつ渡す
@@ -595,7 +613,7 @@ module SourceRewrite
 
     # メソッド d の値になる。d の名前の呼び出しが、全部そのままの形で文面にあるときだけたどる
     def returned(d, f)
-      return join(flow(:return, d.__id__), f) unless @odd || BUILTIN[d.name] || d.name.end_with?("=")
+      return join(flow(:return, d.__id__), f) unless @valued.nil? || @valued.include?(d.name) || BUILTIN[d.name] || d.name.end_with?("=")
 
       f.lost = true
       flow(:return, d.__id__).open = true
@@ -721,6 +739,7 @@ module SourceRewrite
       # Hash のメソッドは、渡された lambda の引数の数を見て、値の渡し方を変える
       raise GiveUp if f.lits.any?(&:lambda) && f.sites.any? { |s| s.kind == :core && kind_of(s.node.receiver) != :array }
       return hash_sites(f) if f.sites.any? { _1.kind == :hash }
+      return uncalled(f) if f.sites.empty? && f.lits.any? { |l| l.shape && twice?(l) }
 
       blocks = blocks_mode(f)
       mode = keywords_mode(f)
@@ -743,6 +762,20 @@ module SourceRewrite
         f.lits.each { |l| gather(l, blocks, f, mode) }
         f.sites.each { |s| @edits[s.node] = -> { site_text(s, blocks, mode, true) } }
       end
+    end
+
+    # 同じ名前の引数（`_`）が2つあるか
+    def twice?(l) = own_names(l, l.shape).then { |ns| ns.uniq.size != ns.size }
+
+    # どこからも呼ばない Proc。`f.parameters` などは書いた引数の形で決まり、中身は動かない
+    def uncalled(f)
+      raise GiveUp if f.open || f.lits.any? { |l| heredocs_in?(l.node) }
+
+      l = f.lits.size == 1 ? f.lits[0] : raise(GiveUp)
+      raise GiveUp if l.node.parameters.locals.any? || l.shape.keyword_rest.is_a?(Prism::ForwardingParameterNode) || f.infos.any?(&:safe_navigation?)
+
+      f.infos.each { |c| @edits[c] = -> { info_text(l, c.name, l.shape) } }
+      @edits[l.node] = -> { l.node.is_a?(Prism::LambdaNode) ? refused_text(l.node, [], "#{PREFIX}out_of_model(\"a Proc whose parameters share a name\")") : "{ #{PREFIX}out_of_model(\"a Proc whose parameters share a name\")#{"\n" * l.node.slice.b.count("\n")} }" }
     end
 
     # 渡すキーワードの扱い。:none は渡すところがない、:value は Hash に書いて最後の値にする（受け取る Proc がなく、組が必ずある）、
@@ -778,7 +811,7 @@ module SourceRewrite
 
       raise GiveUp if f.open || f.sites.any? { _1.kind != :call } || given.any? do |s|
         b = s.node.block
-        b.is_a?(Prism::BlockNode) ? jumps?(b.body, Prism::BreakNode, Prism::RedoNode) || complex?(b) : b.expression.nil? || b.expression.is_a?(Prism::SymbolNode)
+        b.is_a?(Prism::BlockNode) ? jumps?(b.body, Prism::BreakNode, Prism::RedoNode) || complex?(b) : b.expression.nil?
       end
 
       :pass
@@ -793,10 +826,10 @@ module SourceRewrite
       f.infos.each { |c| raise GiveUp if c.safe_navigation?; @edits[c] = -> { info_text(l, c.name) } }
     end
 
-    def info_text(l, name)
+    def info_text(l, name, p = nil)
       return l.lambda.to_s if name == :lambda?
 
-      p = checked(l)
+      p ||= checked(l)
       if name == :arity
         return "0" if p.nil?
 
@@ -824,7 +857,7 @@ module SourceRewrite
       p = ps.parameters or return nil
       raise GiveUp if jumps?(l.node.body, Prism::RedoNode) || p.keywords.any? { KeywordPass::RESERVED.include?(_1.name) } || p.keyword_rest.is_a?(Prism::ForwardingParameterNode)
 
-      names = descendants(p).select { |x| PARAMETERS.any? { x.is_a?(_1) } && scope_of(x).equal?(l.node) }.map(&:name).compact
+      names = own_names(l, p)
       # 既定値の中の `b` が、後ろの引数の名前と同じメソッドの呼び出し
       defaults = p.optionals + p.keywords.grep(Prism::OptionalKeywordParameterNode)
       raise GiveUp if names.uniq.size != names.size || defaults.any? { |o| descendants(o.value).any? { |x| x.is_a?(Prism::CallNode) && x.variable_call? && names.include?(x.name) } }
@@ -835,6 +868,8 @@ module SourceRewrite
 
       p
     end
+
+    def own_names(l, p) = descendants(p).select { |x| PARAMETERS.any? { x.is_a?(_1) } && scope_of(x).equal?(l.node) }.map(&:name).compact
 
     # 本体の先頭で代入する名前
     def assigned(l, name) = visible_outside?(l.node, name) ? rename(l.node, name) : name.to_s
@@ -1061,7 +1096,7 @@ module SourceRewrite
       return "#{"#{text(c.receiver)}#{c.call_operator}" if c.receiver}instance_exec(#{[*values, *(text(c.block) if c.block.is_a?(Prism::BlockArgumentNode))].join(", ")})#{" #{text(c.block)}" if c.block.is_a?(Prism::BlockNode)}" if s.kind == :exec
 
       raise GiveUp if blocks == :ignored && c.block.is_a?(Prism::BlockArgumentNode)
-      values << (c.block.nil? ? "nil" : c.block.is_a?(Prism::BlockNode) ? "proc #{text(c.block)}" : text(c.block.expression)) if blocks == :pass
+      values << (c.block.nil? ? "nil" : c.block.is_a?(Prism::BlockNode) ? "proc #{text(c.block)}" : c.block.expression.is_a?(Prism::SymbolNode) ? "(#{text(c.block.expression)}).to_proc" : text(c.block.expression)) if blocks == :pass
       "#{text(c.receiver)}#{c.call_operator || "."}call(#{values.join(", ")})"
     end
 

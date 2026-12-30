@@ -165,6 +165,9 @@ module SourceRewrite
 
     # 開き直した本体が private などを付ける前に、そのクラスのメソッドを呼びうるか。上のクラスの公開のメソッドが、そこまでは呼べる
     def hidden_later?
+      # 組み込みのクラスの new は、初めて開く前から呼べる
+      return true if spaces.any? { |k, (first, *)| CORE_NAMES.include?(k) && @singles[:new].any? { _1.owner == k } && moving_between?(nil, first) }
+
       spaces.any? do |_, (first, *again)|
         again.any? do |c|
           inside = descendants(c)
@@ -198,7 +201,7 @@ module SourceRewrite
 
     # トップレベルの a と b の間に、何かを動かす文があるか
     def moving_between?(a, b)
-      @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(a.location.end_offset, b.location.start_offset - 1) && !still_statement?(s) }
+      @nodes.of(Prism::ProgramNode).first.statements.body.any? { |s| s.location.start_offset.between?(a&.location&.end_offset || 0, b.location.start_offset - 1) && !still_statement?(s) }
     end
 
     def still_statement?(s) = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode].include?(s.class) || quiet?(s)
@@ -361,6 +364,12 @@ module SourceRewrite
 
     def hidden?(m) = @entries.key?(m) || @singles.key?(m)
 
+    # `private_class_method :new` だけを足した組み込みのクラスか。リテラルも組み込みのメソッドも、`new` を名前では呼ばない
+    def maker_only?(k)
+      @entries.each_value.none? { |es| es.any? { _1.owner == k } } && @singles.all? { |m, es| m == :new || es.none? { _1.owner == k } } &&
+        @nodes.grep(Prism::ClassNode).none? { |c| c.superclass&.slice&.delete_prefix("::") == k.to_s } && @nodes.grep(Prism::DefNode).none? { |d| d.name.start_with?(PREFIX) && descendants(d).any? { |x| x.is_a?(Prism::CallNode) && x.name == :new && x.receiver&.slice == k.to_s } }
+    end
+
     def check_names
       names = @entries.keys + @singles.keys
       names -= CONVERSIONS if @nodes.grep(Prism::DefNode).none? { %i[== <=>].include?(_1.name) } && !code.match?(/\b(?:alias|alias_method|define_method|def_delegators?|delegate)\b[^;\n]*(?:==|<=>)/n)
@@ -370,7 +379,7 @@ module SourceRewrite
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }
       # 組み込みのクラスに足した private は、リテラルからの呼び出しも断られる。モジュールから入ることもある
       owners = (@entries.values + @singles.values).flatten.map(&:owner)
-      raise GiveUp if owners.any? { CORE_NAMES.include?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && owners.any? { spaces[_1][0].is_a?(Prism::ModuleNode) }
+      raise GiveUp if owners.any? { CORE_NAMES.include?(_1) && !maker_only?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && owners.any? { spaces[_1][0].is_a?(Prism::ModuleNode) }
       # extend は、クラスの値にモジュールのメソッドを持たせる
       raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend }
       raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }

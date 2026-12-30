@@ -38,7 +38,7 @@ module SourceRewrite
       return if reads.empty?
       raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
-      raise GiveUp if !code.include?("class FileData__sr") && (code.gsub(PLACED, "").match?(REAL) || code.match?(/\.reopen\b/n))
+      raise GiveUp if !code.include?("class FileData__sr") && (code.gsub(PLACED, "").scan(REAL).uniq.any? { |w| !only_scope?(w) } || code.match?(/\.reopen\b/n))
 
       reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
       used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }
@@ -47,6 +47,23 @@ module SourceRewrite
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}errno(#{text(n.receiver)})" } }
       prepend_definitions { definitions(used, asked.any?) }
+    end
+
+    # REAL の語 w を、モジュールの名前と `w::X` の w にだけ使っているか。定数を読むだけなら、システムコールの例外は起きない
+    def only_scope?(w)
+      return false unless w.match?(/\A[A-Z]/)
+
+      name = w.to_sym
+      @nodes.all? do |n|
+        next n.unescaped != w if n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)
+        next true unless n.respond_to?(:name) && n.name == name && !n.is_a?(Prism::ModuleNode) && !n.is_a?(Prism::ClassNode)
+        next false unless n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)
+
+        up = @parent[n]
+        next n.equal?(up.constant_path) if up.is_a?(Prism::ModuleNode) || up.is_a?(Prism::ClassNode)
+
+        up.is_a?(Prism::ConstantPathNode) && n.equal?(up.parent) && !(@parent[up].is_a?(Prism::CallNode) && up.equal?(@parent[up].receiver))
+      end
     end
 
     # トップレベルで開いた `module Errno` に、このファイルが足した定数の名前

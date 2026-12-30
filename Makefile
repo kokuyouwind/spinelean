@@ -145,6 +145,7 @@ check-multi: block-argument-check
 check-multi: block-delivery-check
 check-multi: block-form-check
 check-multi: block-shape-check
+check-multi: block-stop-check
 check-multi: boundary-int-check
 check-multi: builtin-block-check
 check-multi: case-eq-check
@@ -218,6 +219,7 @@ check-multi: spinelean-add-check
 check-multi: spinelean-smoke-ro
 check-multi: splat-check
 check-multi: splat-super-check
+check-multi: stop-condition-check
 check-multi: stored-enum-check
 check-multi: stream-check
 check-multi: string-form-check
@@ -905,6 +907,16 @@ definition-rest-check: $(LEAN_DEP)
 .PHONY: mark-stop-check
 mark-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/mark_stop_check.rb --count 400
+
+# 引数・ブロック・列挙・ファイル・スレッドの書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-block-and-file-stops.md）の、ランダムな差分テスト
+.PHONY: block-stop-check
+block-stop-check: $(LEAN_DEP)
+	$(CRUBY) harness/block_stop_check.rb --count 400
+
+# 書き換えをやめる条件の境目の両側（組み込みのクラスの開き直し・String の to_ary・クラスの `[]` への `||=`・`method_defined?` の表など。harness/source_rewrite_core.rb・source_rewrite_to_ary.rb・source_rewrite_operators.rb・source_rewrite_lists.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-30-reopen-and-conversion-stops.md）
+.PHONY: stop-condition-check
+stop-condition-check: $(LEAN_DEP)
+	$(CRUBY) harness/stop_condition_check.rb --count 400
 
 # 小さな書き方（値の変わる定数・initialize の途中の return・`$_`・`$VERBOSE`・オブジェクトの extend・後に書いた def の呼び出しなど。harness/source_rewrite_short_forms.rb・source_rewrite_interpreter_globals.rb など）の、ランダムな差分テスト（docs/decisions/2026-12-29-short-forms.md）
 .PHONY: short-form-check

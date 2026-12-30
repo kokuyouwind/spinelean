@@ -114,10 +114,59 @@ module SourceRewrite
         @taken << k.name
 
         own = @classes[k.name].flat_map { |x| descendants(x).grep(Prism::DefNode).select { |f| f.name == :initialize && f.receiver.nil? } }
-        raise GiveUp if own.any? { |f| f.location.start_offset < c.location.start_offset && !within?(f, k) || descendants(f).any? { |n| n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode) } }
+        raise GiveUp if own.any? { |f| f.location.start_offset < c.location.start_offset && !within?(f, k) }
+
+        calls = own.flat_map { |f| supers(f) }
+        if calls.any?
+          @added[c] << called_apart(d, line, m, k)
+          calls.each { |s| @edits[s] = -> { "#{apart(m)}(#{super_arguments(s)})" } }
+        end
         @added[c] << line if own.none? { within?(_1, k) }
       end
       @edits[d] = -> { "\n" * d.slice.b.count("\n") }
+    end
+
+    def supers(n) = descendants(n).select { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+
+    # 自分の initialize の super が呼ぶ、モジュール m の initialize の名前
+    def apart(m) = "#{PREFIX}initialize_#{m.name}"
+
+    # モジュールの initialize を、名前を変えて写す文面。中の super は、上のクラスのない k では Object の initialize を呼ぶ
+    def called_apart(d, line, m, k)
+      raise GiveUp if d.parameters&.block || descendants(d).any? { |x| x.is_a?(Prism::YieldNode) || (x.is_a?(Prism::CallNode) && x.receiver.nil? && %i[block_given? __method__ binding proc lambda].include?(x.name) && x.block.nil?) }
+
+      out = line.dup
+      copy = Prism.parse(line.dup.force_encoding(@enc)).value.statements.body[0]
+      inner = []
+      copy.breadth_first_search { |x| inner << x if x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode); false }
+      raise GiveUp if inner.any? && (k.superclass || @nodes.grep(Prism::ModuleNode).count { |x| x.name == m.name } != 1 || includes_of(k) != 1)
+
+      inner.sort_by { |x| -x.location.start_offset }.each { |x| out[x.location.start_offset, x.location.length] = root_call(x, copy) }
+      out.sub(/\Adef\s+initialize/n, "def #{apart(m)}".b)
+    end
+
+    def includes_of(k) = @classes[k.name].sum { |x| descendants(x).count { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[include prepend].include?(n.name) } }
+
+    # Object の initialize を呼ぶ super
+    def root_call(x, d)
+      raise GiveUp if x.is_a?(Prism::SuperNode) && x.arguments || x.block
+
+      ps = d.parameters
+      return "(nil)".b if x.is_a?(Prism::SuperNode) || ps.nil?
+      raise GiveUp unless ps.compact_child_nodes == [ps.rest] && ps.rest.is_a?(Prism::RestParameterNode)
+
+      "([*#{ps.rest.name}].empty? ? nil : raise(ArgumentError, \"wrong number of arguments (given \#{[*#{ps.rest.name}].size}, expected 0)\"))".b
+    end
+
+    # super が渡す引数の文面
+    def super_arguments(s)
+      raise GiveUp if s.block || heredocs_in?(s)
+      return (s.arguments&.arguments || []).map { |a| a.is_a?(Prism::ForwardingArgumentsNode) ? raise(GiveUp) : text(a) }.join(", ") if s.is_a?(Prism::SuperNode)
+
+      d = enclosing(s, Prism::DefNode)
+      raise GiveUp unless enclosing(s, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode).equal?(d)
+
+      (passed_on(d) || raise(GiveUp)).join(", ")
     end
 
     def within?(n, k) = n.location.start_offset.between?(k.location.start_offset, k.location.end_offset)

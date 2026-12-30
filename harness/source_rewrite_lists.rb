@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_list_values"
 
@@ -17,12 +18,13 @@ module SourceRewrite
   class ListPass < Pass
     include Prelude
     include ListValues
+    include CoreFacts
 
     WORDS = /\b(?:#{(LISTS + ASKS.map { _1.to_s.chomp("?") }).join("|")})\b/n
     # メソッドの表を変える呼び出し
     CHANGING = %i[attr attr_reader attr_writer attr_accessor define_method define_singleton_method alias_method remove_method undef_method include extend prepend public private protected
                   module_function private_class_method public_class_method class_eval instance_eval class_exec module_eval module_exec instance_exec eval const_set remove_const refine using
-                  singleton_class def_delegator def_delegators def_instance_delegator def_instance_delegators instance_variable_get append_features extend_object
+                  singleton_class def_delegator def_delegators def_instance_delegator def_instance_delegators append_features extend_object
                   prepend_features include_all load autoload].freeze
     MAKERS = { Class: :new, Module: :new, Struct: :new, Data: :define }.freeze
     # 写しに尋ねるときに使う名前。クラスが自分で定義していたら追えない
@@ -57,7 +59,7 @@ module SourceRewrite
       @seen = {}.compare_by_identity
       @root.statements.body.each.with_index(1) { |s, i| statement(s, Object, []) if @at = i }
       # `defined?(private :f)` の中は動かない
-      raise GiveUp if @nodes.any? { |n| changes?(n) && !@seen[n] && enclosing(n, Prism::DefinedNode).nil? }
+      raise GiveUp if @nodes.any? { |n| changes?(n) && !@seen[n] && enclosing(n, Prism::DefinedNode).nil? && !never_run?(n) }
 
       @queries.each { |q| answer(q) }
       prepend_definitions { @list_helpers.join.b } if @list_helpers
@@ -74,7 +76,28 @@ module SourceRewrite
     end
 
     # `x.send(…)` が、表を変えるメソッドを呼びうるか
-    def unknown_send?(n) = %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym))
+    def unknown_send?(n) = %i[send __send__ public_send].include?(n.name) && (as = arguments(n)).any? && !(as[0].is_a?(Prism::SymbolNode) && !CHANGING.include?(as[0].unescaped.to_sym)) && !writer_name?(as[0])
+
+    # `"#{name}="`。表を変えるメソッドの名前は `=` で終わらない
+    def writer_name?(n) = n.is_a?(Prism::InterpolatedStringNode) && (l = n.parts.last).is_a?(Prism::StringNode) && l.unescaped.end_with?("=")
+
+    # どこからも呼ばないメソッドの中か。名前がほかに出てこず、名前を計算する呼び出しも、そういうメソッドの中にしかない
+    def never_run?(n)
+      d = enclosing(n, Prism::DefNode) or return false
+      @idle ||= idle_defs
+      @idle.include?(d)
+    end
+
+    def idle_defs
+      return [] if code.match?(/\b(?:method_missing|to_sym|intern|methods)\b|:"/n)
+
+      ds = @nodes.grep(Prism::DefNode).select { |d| enclosing(d, Prism::DefNode).nil? && !BUILTIN[d.name] && !d.name.end_with?("=") && !CoreFacts::UNWRITTEN.include?(d.name) && !HOOKS.include?(d.name) }
+      inside = Set.new.compare_by_identity
+      ds.each { |d| descendants(d).each { inside << _1 } }
+      rest = @nodes.reject { inside.include?(_1) }
+      return [] if rest.any? { |n| n.is_a?(Prism::CallNode) && (BY_NAME + %i[eval class_eval module_eval instance_eval]).include?(n.name) && !(n.arguments.nil? || literal(arguments(n)[0]) || writer_name?(arguments(n)[0])) }
+      ds.select { |d| own = descendants(d); @nodes.none? { |n| !n.equal?(d) && !own.include?(n) && mentioned_names(n).include?(d.name) } }
+    end
 
     def maker?(n) = n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode) && MAKERS[n.receiver.name] == n.name
 

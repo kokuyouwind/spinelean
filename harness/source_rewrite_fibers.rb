@@ -57,9 +57,11 @@ module SourceRewrite
       return if fibers.empty? && passed.empty?
       # ThreadPass が代わりのクラスにした後なら、Thread の本体はもう1本のプログラムの一部
       shown = code.include?("class Thread; def __sr_library") ? code.gsub(/\bThread\b/n, "") : code
-      raise GiveUp if shown.match?(HIDDEN) || @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
+      raise GiveUp if @nodes.of(Prism::ClassNode, Prism::ModuleNode).any? { |n| (n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)) && %w[Fiber Object Kernel Array Integer Range Proc].include?(n.constant_path.slice) }
 
       @bodies = fibers.to_h { |n| [n.block, n] }.compare_by_identity
+      raise GiveUp unless shown.scan(HIDDEN).uniq.all? { |w| w == "$!" ? rescued_reads? : only_local?(w) }
+
       @loops = {}.compare_by_identity
       yields = @nodes.grep(Prism::CallNode).select { |n| fiber_yield?(n) }
       yields.each { |y| place_or_refuse(y) }
@@ -75,6 +77,26 @@ module SourceRewrite
       passed.each { |n| @edits[n] = -> { passed_machine(n) } }
       @copies.each { |k, names| copied(k, names) }
       prepend_definitions { class_text }
+    end
+
+    # HIDDEN の語 w を、ローカル変数の名前にだけ使っているか
+    def only_local?(w)
+      name = w.to_sym
+      w.match?(/\A[a-z]\w*\z/) && @nodes.none? do |n|
+        n.is_a?(Prism::SymbolNode) ? n.unescaped == w : n.respond_to?(:name) && n.name == name && !n.class.name.match?(/LocalVariable|Parameter/)
+      end
+    end
+
+    # `$!` を、Fiber の本体の外の rescue の中でだけ読むか。そこでは、いま受け取った例外になる
+    def rescued_reads?
+      @nodes.of(Prism::GlobalVariableReadNode, Prism::AliasGlobalVariableNode).all? do |n|
+        next false if n.is_a?(Prism::AliasGlobalVariableNode)
+        next true if n.name != :$!
+
+        at = enclosing(n, *SCOPES, Prism::RescueNode, Prism::RescueModifierNode)
+        clause = at.is_a?(Prism::RescueNode) ? at.statements : at.is_a?(Prism::RescueModifierNode) && at.rescue_expression
+        clause && inside?(n, clause) && !inside_body?(n)
+      end
     end
 
     def fiber_const?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :Fiber
@@ -205,16 +227,25 @@ module SourceRewrite
       if @loops.key?(s) && (b = kept?(n, s))
         k = b.is_a?(Prism::BlockNode) ? @parent[b] : b
         # ブロックの引数で、ほかに書き換えるところがなければ、値を写せばよい
-        raise GiveUp unless n.is_a?(Prism::LocalVariableReadNode) && only_parameter?(n.name, s) && [Prism::CallNode, Prism::LambdaNode].any? { |c| k.is_a?(c) }
+        raise GiveUp unless (n.is_a?(Prism::LocalVariableReadNode) && only_parameter?(n.name, s) || own_copy?(n.name, s, k, b)) && [Prism::CallNode, Prism::LambdaNode].any? { |c| k.is_a?(c) }
         raise GiveUp if descendants(k).any? { |y| (fiber_yield?(y) || @transfers[y]) && !inside?(y, b) }
 
         (@copies[k] ||= {})[new] = new = "#{new}_#{@scopes[s]}"
       end
+      (@renamed ||= {}.compare_by_identity)[n] = new
       @edits[n] = if LOCAL_WRITES.any? { n.is_a?(_1) }
                     -> { new.b + render(n.name_loc.end_offset, n.location.end_offset, n.compact_child_nodes) }
                   else
                     -> { new }
                   end
+    end
+
+    # くり返しのブロック s の引数 name を、1回のくり返しに1度だけ作るブロック b（作る式は k）の中だけで使うか。写しを書き換えても、ほかからは見えない
+    def own_copy?(name, s, k, b)
+      return false if s.parameters.nil? || @nodes.any?(Prism::RetryNode) || !enclosing(k, *SCOPES, Prism::WhileNode, Prism::UntilNode, Prism::ForNode).equal?(s)
+
+      descendants(s.parameters).any? { |x| x.is_a?(Prism::RequiredParameterNode) && x.name == name } &&
+        @nodes.none? { |x| x.class.name.include?("LocalVariable") && x.name == name && scope_of(x).equal?(s) && !inside?(x, b) }
     end
 
     # 変数 name の値が、くり返しのブロック s の引数として入るだけか
@@ -461,7 +492,7 @@ module SourceRewrite
     end
 
     # 代入する変数の名前
-    def written(n) = n.class.name.include?("LocalVariable") && @scopes.key?(s = scope_of(n)) ? fresh(s, n.name) : n.name
+    def written(n) = @renamed&.[](n) || n.name
 
     # 区切らない文。begin … end のないブロックの本体（do … rescue … end）は、begin を足す
     def plain(n)

@@ -37,7 +37,7 @@ module SourceRewrite
     # パスの文字列を返すもの
     PATH_VALUES = %i[join basename dirname extname split expand_path absolute_path glob [] readlink path].freeze
     # パスの文字列やその並びに呼んでも、パスの中身が結果に出ないもの。値は、結果もパスを含むか
-    KEEPS = { to_s: true, dup: true, freeze: true, :+ => true, :<< => true, each: true, map: true, collect: true, flat_map: true, filter_map: true, select: true, reject: true, uniq: true, each_with_index: true, first: true, last: true, :[] => true, reverse: true, to_a: true,
+    KEEPS = { to_s: true, dup: true, freeze: true, :+@ => true, :-@ => true, :+ => true, :<< => true, each: true, map: true, collect: true, flat_map: true, filter_map: true, select: true, reject: true, uniq: true, each_with_index: true, first: true, last: true, :[] => true, reverse: true, to_a: true,
               reverse_each: true, values: true, each_value: true, nil?: false, is_a?: false, :! => false }.freeze
     # File::Constants の定数（IO にもある）。Linux の値
     SHARED_CONSTANTS = { "NULL" => '"/dev/null"', "RDONLY" => 0, "WRONLY" => 1, "RDWR" => 2, "CREAT" => 64, "EXCL" => 128, "NOCTTY" => 256, "TRUNC" => 512, "APPEND" => 1024, "NONBLOCK" => 2048,
@@ -97,12 +97,21 @@ module SourceRewrite
       shown_classes if sockets?
       @nodes.grep(Prism::CallNode).each { |n| call(n) }
       bare_calls
+      @displayed&.each_key { |n| displayed(n) }
       @nodes.each { |n| tidy(n) if n.is_a?(Prism::IfNode) || n.is_a?(Prism::UnlessNode) }
       @nodes.each { |n| @edits[n] = -> { PID } if source?(n) && !tmp?(n) }
       @nodes.grep(Prism::CallNode).each { |n| other_each(n) if n.name == :each && n.arguments }
       at = @root.statements.body.first
       was = @edits[at]
       @edits[at] = -> { "#{definitions} ".b + (was ? instance_exec(&was) : inner(at)).b }
+    end
+
+    def displayed(n)
+      raise GiveUp if heredocs_in?(n)
+
+      (@helpers ||= []) << :"#{PREFIX}displayed"
+      was = @edits[n]
+      @edits[n] = -> { "Files__sr.#{PREFIX}displayed(".b + (was ? instance_exec(&was) : inner(n)).b + ")".b }
     end
 
     # `IO::Buffer` の IO か。中身は IoBufferPass が置いた代わりのクラス
@@ -266,6 +275,16 @@ module SourceRewrite
                               .select { |c| c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || (c.receiver.respond_to?(:name) && (HANDLES.include?(c.receiver.name) || c.receiver.name == :writer)) }.map(&:name).uniq - %i[each_line write_nonblock]
     end
 
+    # ファイルのクラス（本物と代わりのもの）とそのオブジェクトが持つ名前と、代わりのクラスの定義が呼ぶ名前
+    def self.known_names
+      @known_names ||= [IO, File, Dir, File::Stat].flat_map { |k| k.instance_methods + k.private_instance_methods + k.methods + k.private_methods }.to_set |
+                       library.values.flat_map(&:keys).map(&:last) | inner_calls
+    end
+
+    def self.socket_names = @socket_names ||= SocketForms.library.values.flat_map { |_, _, ds| ds.keys.map(&:last) }.to_set
+
+    def known_name?(name) = FilePass.known_names.include?(name) || (sockets? && FilePass.socket_names.include?(name))
+
     # トップレベルに書いた `class IO; def probe = …; end`。足すのがメソッドだけで、代わりのクラスの中の呼び出しに割り込まないもの
     def reopening?(n)
       return false unless n.is_a?(Prism::ClassNode) && %i[IO File Dir].include?(n.constant_path.is_a?(Prism::ConstantReadNode) && n.constant_path.name) && @root.statements.body.any? { |s| s.equal?(n) }
@@ -279,6 +298,16 @@ module SourceRewrite
 
         # File のメソッドは IO を開き直しても変わらない。代わりのクラスでは IO に置いたものがある
         n.name != :IO || !File.instance_methods(false).include?(d.name)
+      end
+    end
+
+    # トップレベルに書いた `class Object; def tag = …; end`・`module Kernel; …; end`。足すのが、ファイルや代わりのクラスにはない名前の、ふつうのメソッドだけのもの
+    def adds_apart?(n)
+      return false unless n.constant_path.is_a?(Prism::ConstantReadNode) && %i[Object Kernel].include?(n.name) && @root.statements.body.any? { |s| s.equal?(n) } && n.body.is_a?(Prism::StatementsNode)
+      return false if n.is_a?(Prism::ClassNode) && n.superclass
+
+      n.body.body.all? do |d|
+        d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name.match?(/\A[a-z]\w*[?!]?\z/) && !d.name.match?(/\A(?:to_\w+|respond_to.*|method_missing|initialize\w*)\z/) && !known_name?(d.name)
       end
     end
 
@@ -319,7 +348,7 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
-          next if buffer_home?(n) || @reopened.key?(n)
+          next if buffer_home?(n) || @reopened.key?(n) || adds_apart?(n)
           raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:File|IO|Dir|Object|Kernel|StringIO|Process|Errno|SystemCallError)\b/) || (n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?(?:File|IO|Dir)\b/))
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then raise GiveUp if models.include?(n.name)
         when Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::DefinedNode, Prism::ForwardingArgumentsNode, Prism::MatchLastLineNode then raise GiveUp
@@ -345,9 +374,15 @@ module SourceRewrite
           own = library[model_of(c)]
           next if (c.name == :new && c.receiver.name == :File && c.block.nil?) || (SocketForms::CLASSES.include?(c.receiver.name) && %i[new class name to_s inspect == ===].include?(c.name) && c.block.nil?) || (c.name == :tmpdir && c.arguments.nil?)
           next if c.receiver.name == :Dir && %i[new []].include?(c.name) && !(c.name == :new && c.block)
-          raise GiveUp unless own.key?([true, c.name]) || class_owner(c) || wait?(c) || (c.name == :pipe && c.receiver.name == :IO && c.arguments.nil?)
+          raise GiveUp unless own.key?([true, c.name]) || class_owner(c) || wait?(c) || reopened_function?(c) || (c.name == :pipe && c.receiver.name == :IO && c.arguments.nil?)
         end
       end
+    end
+
+    # 開き直しが足した `def self.probe` の呼び出し
+    def reopened_function?(c)
+      homes = c.receiver.name == :File ? %i[File IO] : [c.receiver.name]
+      @reopened.each_key.any? { |k| homes.include?(k.name) && k.body.body.any? { |d| d.receiver && d.name == c.name } }
     end
 
     # `File::Stat` を、クラスを調べる相手か `File::Stat.new(path)` に書いたもの
@@ -408,7 +443,6 @@ module SourceRewrite
         heat(n) if hit
         raise GiveUp if n.is_a?(Prism::SymbolNode) && kind == :def && n.unescaped == name.to_s
         raise GiveUp if kind == :ivar && n.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor attr].include?(n.name)
-        raise GiveUp if kind == :local && (n.is_a?(Prism::ImplicitNode) || n.is_a?(Prism::ItLocalVariableReadNode))
       end
     end
 
@@ -481,10 +515,14 @@ module SourceRewrite
         # どの lambda かはわからないので、全部を見る
         @nodes.of(Prism::LambdaNode, Prism::BlockNode).each { |x| parameters(x.parameters) if x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::BlockNode) && %i[lambda proc new].include?(@parent[x].name)) }
       elsif c.name == :open && c.receiver.nil? && args.arguments.first.equal?(n) then nil
+      elsif %i[p puts print].include?(c.name) && c.receiver.nil? && !n.is_a?(Prism::SplatNode)
+        # 中身に、わからない部分があれば、動いたときに止める
+        (@displayed ||= {}.compare_by_identity)[n] = true
       else
         made = c.name == :new ? :initialize : c.name
         defs = @nodes.grep(Prism::DefNode).select { |d| d.name == made }
-        raise GiveUp if defs.empty? || (c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode) && c.name != :new)
+        # 組み込みのクラスにない名前なら、受け手が何でも、このファイルの def のどれかを呼ぶ
+        raise GiveUp if defs.empty? || (c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode) && c.name != :new && (BUILTIN.key?(c.name) || known_name?(c.name)))
 
         defs.each { |d| (one = receiving(n, args, d.parameters)) ? name(:local, one.name) : parameters(d.parameters) }
       end
@@ -520,6 +558,10 @@ module SourceRewrite
       if n.is_a?(Prism::CallNode) && n.name == :mktmpdir && n.block then raise GiveUp end
       return if cut?(c) || compared?(c)
 
+      if c.name == :end_with? && c.arguments&.arguments&.size == 1 && c.arguments.arguments[0].is_a?(Prism::StringNode) && !c.safe_navigation?
+        (@endings ||= {}.compare_by_identity)[c] = true
+        return
+      end
       plain = c.arguments.nil? && c.block.nil?
       if plain && %i[size length count sort].include?(c.name)
         (@measured ||= {}.compare_by_identity)[c] = true
@@ -615,6 +657,7 @@ module SourceRewrite
         helper_call(n, :same?, [n.receiver, *as])
         was = @edits[n]
         @edits[n] = -> { "!#{instance_exec(&was)}" } if n.name == :!=
+      elsif @endings&.key?(n) then helper_call(n, :"#{PREFIX}ends?", [n.receiver, *as])
       elsif @measured&.key?(n) then helper_call(n, n.name == :sort ? :sorted : :counted, [n.receiver])
       elsif model_call?(n) && @checked&.key?(n) then @edits[n] = -> { "Files__sr.shown(#{inner(n)})" }
       elsif model_call?(n) && n.receiver.name == :Dir && n.name == :[] then square(n, as)

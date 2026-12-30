@@ -130,9 +130,8 @@ module SourceRewrite
       elsif n.name == :respond_to?
         raise GiveUp unless as[0].is_a?(Prism::SymbolNode) && !Thread.method_defined?(as[0].unescaped.to_sym)
       end
-      # Fiber と Enumerator の続きは、作ったスレッドの中だけで動く
+      # Enumerator の続きは、作ったスレッドの中だけで動く（Fiber は FiberControl の代わりのクラスが、動かしながら確かめる）
       raise GiveUp if %i[next peek next_values peek_values rewind].include?(n.name) && n.receiver && as.empty? && elsewhere?(n)
-      raise GiveUp if n.name == :resume && elsewhere?(n) && !own_fiber?(n.receiver)
       raise GiveUp if n.name == :fork && !thread_const?(n.receiver)
       raise GiveUp if thread_const?(n.receiver) && n.name == :current && code.match?(/\bFiber\b/n)
     end
@@ -150,17 +149,6 @@ module SourceRewrite
       # スレッドの本体が受け取ったブロックや proc を呼ぶなら、main に書いたブロックもそこで動きうる
       @calls_out = @nodes.of(Prism::YieldNode, Prism::CallNode).any? { |x| (x.is_a?(Prism::YieldNode) || (x.is_a?(Prism::CallNode) && x.name == :call)) && thread_of(x) } if @calls_out.nil?
       @calls_out && !enclosing(n, Prism::BlockNode).nil?
-    end
-
-    # `Fiber.new { … }.resume` か、同じスレッドの本体で `Fiber.new` を入れた変数
-    def own_fiber?(r)
-      made = ->(x) { x.is_a?(Prism::CallNode) && x.name == :new && x.receiver.is_a?(Prism::ConstantReadNode) && x.receiver.name == :Fiber }
-      return true if made[r]
-      return false unless r.is_a?(Prism::LocalVariableReadNode)
-
-      scope = scope_of(r)
-      writes = @nodes.select { |w| LOCAL_WRITES.any? { |k| w.is_a?(k) } && w.name == r.name && scope_of(w).equal?(scope) }
-      writes.any? && writes.all? { |w| w.is_a?(Prism::LocalVariableWriteNode) && made[w.value] && thread_of(w).equal?(thread_of(r)) }
     end
 
     def named_use?(n)
@@ -576,6 +564,8 @@ module SourceRewrite
       end
       out << queue_text(stop) if @queues&.any?
       out << shared_text(stop) if apart
+      out << " def #{PREFIX}first_write; #{stop["a variable that several Threads may set first"]} if #{g["apart"]}; end;" if @made_before
+      out << " def #{PREFIX}slot(j); #{stop["an index that may depend on how far another Thread has extended the Array"]} unless j.is_a?(Integer) && j >= 0; j; end;" if @checked_slots
       if @sums.any? || out.include?("#{PREFIX}sum_at")
         out << " def #{PREFIX}sum(a, b); #{stop["a sum of values other than small non-negative Integers under a Mutex"]} unless a.is_a?(Integer) && b.is_a?(Integer) && b >= 0 && a + b < 4611686018427387904; a + b; end;"
       end

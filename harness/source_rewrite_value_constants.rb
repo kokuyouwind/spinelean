@@ -212,6 +212,7 @@ module SourceRewrite
 
         # 読む前に中身が変わると、どちらになるかは動かすときに決まる。まだ値の入っていない定数だけは、読むと NameError になる
         # （`defined?` の答えは、入る前と後で違う）
+        ds = ds.last(1) if ds.size == 2 && ds[1] == p && set_at_birth?(p, name)
         raise GiveUp if ds.size > 2 || ds.size == 2 && (asked || ds[0] || named_space?(ds[1], name) || ds[1] != p && !calm_after?(p, start(n)))
 
         [p, ds.last && [*ds.last, name]]
@@ -226,6 +227,17 @@ module SourceRewrite
       raise GiveUp if arms.flat_map(&:compact).any? { |p| shadowed?(p[0], n) }
       arms
     end
+
+    # クラス p の定数 name を、はじめて開いた本体の先頭で、ほかの文より先に入れるか。入る前の p は、だれも読めない
+    def set_at_birth?(p, name)
+      first = all_spaces.fetch(p, []).min_by { |c| start(c) } or return false
+      return false if %i[inherited included extended prepended method_added singleton_method_added const_added append_features].any? { |h| method_names.include?(h) }
+
+      before = body_of(first).take_while { |s| !(s.is_a?(Prism::ConstantWriteNode) && s.name == name) }
+      before.size < body_of(first).size && before.all? { |s| quiet?(s) } && plain_value?(body_of(first)[before.size].value)
+    end
+
+    def plain_value?(v) = descendants(v).none? { |x| [Prism::CallNode, Prism::SelfNode, Prism::XStringNode].any? { |k| x.is_a?(k) } }
 
     def named_space?(p, name) = all_spaces.key?(p + [name])
 
