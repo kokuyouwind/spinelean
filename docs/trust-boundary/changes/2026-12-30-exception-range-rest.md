@@ -7,7 +7,8 @@ docs/decisions/2026-12-30-exception-range-rest.md
 | 定理 | 内容 |
 | --- | --- |
 | `Specs/TaggedExits.program_output` | tests/programs/tagged_exits.rb の全体の出力（bin/spinelean が作る） |
-| `Specs/TaggedExits.leave_int` | 任意の整数の札と任意の値で、`catch(tag) { throw tag, value }` は値を返す |
+| `Specs/TaggedExits.throw_int`・`throw_skips`・`throw_uncaught` | 整数の札の `throw` は、内側から見て最初の同じ数の `catch` へ飛び、違う数は通り過ぎる。なければ UncaughtThrowError（`throw_int` の札は Fixnum に限る） |
+| `Specs/TaggedExits.catch_receives`・`catch_passes` | `catch` は自分の深さあての印なら投げた値を返し、ほかは投げ直す |
 | `Specs/TaggedExits.allowed_iff` | 任意の整数で、`(..limit).cover?(n)` は `n ≤ limit` と同じ |
 
 ## 主張の変更

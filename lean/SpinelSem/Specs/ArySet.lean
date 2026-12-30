@@ -94,7 +94,7 @@ def eqlv (x : Key) (v : Value) : Value := .bool (decide (v = x.val))
 
 theorem str_eql (m : IntMode) (a : String) (h : isAscii a = true) (w : Key) :
     evalSend m (.str a) "eql?" [w.val] = .ok (.bool (decide (Value.str a = w.val))) := by
-  have hs : ∀ v, evalSend m (.str a) "eql?" [v] = strSendMore a "eql?" [v] := fun v => by
+  have hs : ∀ v, evalSend m (.str a) "eql?" [v] = strSendMore a "eql?" [v] m := fun v => by
     cases v <;> rfl
   rw [hs]
   cases w <;> simp only [strSendMore, h, Key.val] <;> simp <;> rw [Bool.eq_iff_iff] <;> simp
