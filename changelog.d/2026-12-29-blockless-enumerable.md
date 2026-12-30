@@ -14,3 +14,4 @@
 - `String#split` with the regular expression `/ /x` splits at each space, as in CRuby, instead of at every character.
 - `each_slice` and `each_cons` with a huge count raise `ArgumentError` for a class whose `size` returns `nil`, as in CRuby.
 - Changing an array that `next` returned from `each_slice` on an `Enumerator.new` value no longer changes the next slice.
+- `$1` read after `String#partition` or a similar method is no longer `nil` in a program that redefines that method inside a condition. Such a program is now reported as unsupported.
