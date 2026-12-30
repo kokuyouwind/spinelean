@@ -10,7 +10,7 @@
 module ExceptionIdentity
   module_function
 
-  ASKS = %w[%same %same_frozen].freeze
+  ASKS = %w[%same %same_frozen %tag].freeze
 
   # classes: 組み込みの例外クラスの名前。foreign: 読む側が足した名前か
   def mark(program, classes, &foreign)

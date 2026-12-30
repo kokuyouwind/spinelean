@@ -81,7 +81,7 @@ module SourceRewrite
     # 意味論の Range にならない端か。変数と呼び出しは、オブジェクトらしいものがファイルにあるときだけ
     def odd?(a, b)
       ks = [kinds(a), kinds(b)]
-      return true if ks.all? { |k| k.include?(:nil) } || ks.flatten.intersect?(%i[object text])
+      return true if ks.flatten.intersect?(%i[object text])
 
       ks.flatten.include?(:unknown) && code.match?(/\bdef succ\b|\bdef <=>|\+["']|\bString\.new\b|\bTime\b|\b\d[\d_.]*r\b/n)
     end
@@ -198,11 +198,11 @@ module SourceRewrite
           raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || as[0].is_a?(Prism::SplatNode)
 
           @edits[n] = -> { "#{CLAMP}(#{text(n.receiver)}, #{value(as[0])})" }
-        elsif n.name == :overlap? && as.size == 1 && n.receiver
+        elsif %i[overlap? cover?].include?(n.name) && as.size == 1 && n.receiver && !(n.name == :cover? && (generated?(n) || settled?(unwrapped(as[0]))))
           raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || as[0].is_a?(Prism::SplatNode)
 
-          @overlaps = true
-          @edits[n] = -> { "#{PREFIX}range_overlap(#{text(n.receiver)}, #{value(as[0])})" }
+          (@overlaps ||= []) << n.name
+          @edits[n] = -> { "#{PREFIX}range_#{n.name.to_s.chomp("?")}(#{text(n.receiver)}, #{value(as[0])})" }
         elsif %i[dup clone].include?(n.name) && as.empty? && n.block.nil? && n.receiver && !settled?(unwrapped(n.receiver)) && (!generated?(n) || CopyPass::OF.value?(enclosing(n, Prism::DefNode)&.name.to_s))
           # 意味論のクラスは、`dup`・`clone` を定義できない
           # 作り直した Range に、後から足したインスタンス変数は写らない
@@ -285,7 +285,9 @@ module SourceRewrite
       # 凍っているかを聞くファイルでは、オブジェクトを凍らせる。`dup` は凍っていない Range を作り、`clone` は凍ったままにする
       text = text.sub(/def #{PREFIX}made\b.*?; self/) { |t| t.sub(/self\z/, "self.freeze") } if code.match?(/\b(?:frozen\?|instance_variable_set)/n)
       text += "; def #{PREFIX}range_at(a, b, x) = a.nil? && b.nil? ? (0..) : #{MAKE}(a, b, x)" if @indexed
-      text += "; def #{PREFIX}range_overlap(r, q) = (r.is_a?(Range) && q.is_a?(#{NAME}) ? #{NAME}.new(r.begin, r.end, r.exclude_end?) : r).overlap?(q)" if @overlaps
+      @overlaps.to_a.uniq.each do |m|
+        text += "; def #{PREFIX}range_#{m.to_s.chomp("?")}(r, q) = (r.is_a?(Range) && q.is_a?(#{NAME}) ? #{NAME}.new(r.begin, r.end, r.exclude_end?) : r).#{m}(q)"
+      end
       if @inspected
         text += "; def #{PREFIX}range_inside?(xs, d) = d < 9 && xs.any? { |x| x.is_a?(#{NAME}) || (x.is_a?(Array) && #{PREFIX}range_inside?(x, d + 1)) }; " \
                 "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.is_a?(Enumerator) ? #{PREFIX}out_of_model(\"inspect of an Enumerator\") : v.inspect"

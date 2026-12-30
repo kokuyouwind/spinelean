@@ -78,13 +78,13 @@ module SourceRewrite
 
     def env?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :ENV
 
-    # 例外から、受け手・名前・引数を読みうるか（ErrorFieldsPass が書き換えて残ったもの）
+    # 例外から、受け手・引数を読みうるか（ErrorFieldsPass が書き換えて残ったもの）。`name` は意味論が例外の文から決める
     def detail?(n)
-      return false unless n.is_a?(Prism::CallNode) && %i[receiver args key private_call? name].include?(n.name) && arguments(n).empty? && n.block.nil? && n.receiver
+      return false unless n.is_a?(Prism::CallNode) && %i[receiver args key private_call?].include?(n.name) && arguments(n).empty? && n.block.nil? && n.receiver
       return false if enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}error_")
       return true if n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name == :$! || rescue_variable?(n.receiver)
 
-      !method_names.include?(n.name) && (n.name != :name || !n.receiver.is_a?(Prism::ConstantReadNode) && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class))
+      !method_names.include?(n.name)
     end
 
     # （`include?` と書くと、クラスの上のモジュールを見る呼び出しと取り違える段がある）

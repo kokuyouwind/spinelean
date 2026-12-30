@@ -73,13 +73,13 @@ module SourceRewrite
     # モジュールの中から出したクラスの名前は、元の名前に戻す
     def shown(e) = spaces.each_key.any? { _1.to_s.include?(PREFIX) } ? "#{e}.to_s.gsub(\"#{PREFIX}\", \"::\")" : e
 
-    # rescue した例外の、メッセージのほかの中身（`e.name`・`e.receiver` など）を読むか。added: false なら、前の段が足した関数の中は数えない
+    # rescue した例外の、メッセージのほかの中身（`e.receiver` など）を読むか。added: false なら、前の段が足した関数の中は数えない
     def error_parts_read?(added: true)
       vars = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.respond_to?(:name) }
       @nodes.grep(Prism::CallNode).any? do |n|
         next false if !added && enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)
 
-        %i[name receiver args local_variables key].include?(n.name) &&
+        %i[receiver args local_variables key].include?(n.name) &&
           (n.receiver.is_a?(Prism::GlobalVariableReadNode) || (n.receiver.is_a?(Prism::LocalVariableReadNode) && vars.include?(n.receiver.name)) || n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :exception)
       end
     end

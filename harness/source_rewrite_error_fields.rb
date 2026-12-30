@@ -100,11 +100,35 @@ module SourceRewrite
     SENDS = %i[send __send__ public_send].freeze
     FAMILY = %i[NameError NoMethodError KeyError FrozenError].freeze
 
+    # そのまま読むと、receiver などを読むところで止まるファイルか（harness/ast.rb の read_each_way）
+    def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\.(?:receiver|args|key)\b/n) && new(source, Prism.parse(source).value, nil).reads?
+
+    def reads?
+      reads = fields
+      check
+      reads.any?
+    rescue GiveUp
+      false
+    end
+
     private
 
+    def fields = @nodes.grep(Prism::CallNode).select { |n| field?(n) }
+
     def plan
-      reads = @nodes.grep(Prism::CallNode).select { |n| field?(n) }
+      reads = fields
       return if reads.empty?
+
+      check
+      @fields = reads.map(&:name).uniq
+      note(reads)
+      prepend_definitions { definitions }
+    rescue GiveUp
+      @edits.clear
+    end
+
+    # 控えたものから答えを決められない形なら諦める
+    def check
       raise GiveUp if renamed_kind? || @nodes.of(Prism::DefNode, Prism::CallNode, Prism::SuperNode).any? { |n| own_field?(n) || n.is_a?(Prism::SuperNode) && enclosing(n, Prism::DefNode)&.name == :method_missing }
 
       # `class Object; private :frozen?; end`。足す関数の中の呼び出しと、CRuby が例外の文を作るところも、断られて method_missing に行く
@@ -113,7 +137,9 @@ module SourceRewrite
       # `inspect` が値を変えると、message を作り直せない。BasicObject は、上のクラスに書いたものだけを扱う（BlankSlatePass と同じ）
       raise GiveUp if helpers_redefined? || reverse_redefined? || @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).any? { |n| basic_value?(n) } || @nodes.of(Prism::CallNode, Prism::DefNode).any? { |n| built?(n) || n.is_a?(Prism::DefNode) && n.name == :inspect && descendants(n).any? { |x| x.class.name.match?(/Variable\w*WriteNode\z/) } }
 
-      @fields = reads.map(&:name).uniq
+    end
+
+    def note(reads)
       reads.each do |n|
         r = n.receiver
         # 例外を受け取った rescue の中なら、そこで控えたものを使う。外なら、同じ class と message の例外を探す
@@ -131,9 +157,6 @@ module SourceRewrite
       @notes = {}.compare_by_identity
       @listed = {}.compare_by_identity
       @nodes.each { |n| rescued(n) }
-      prepend_definitions { definitions }
-    rescue GiveUp
-      @edits.clear
     end
 
     def basic_value?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :BasicObject && !(@parent[n].is_a?(Prism::ClassNode) && n.equal?(@parent[n].superclass))

@@ -38,6 +38,7 @@ class PrChecks
     "ast_private.rb" => %w[missing-method-check object-method-check own-name-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check],
     "exception_identity.rb" => %w[error-fields-check object-identity-check],
+    "exception_names.rb" => %w[error-fields-check],
     "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check str-sym-check string-form-check string-identity-check],
     "library_sources/block_calls.rb" => %w[block-form-check],
     "library_sources/core_calls.rb" => %w[core-call-check late-call-check],
@@ -135,7 +136,6 @@ class PrChecks
     "source_rewrite_error_fields.rb" => %w[error-fields-check misfit-call-check],
     "source_rewrite_error_inits.rb" => %w[core-reopen-check],
     "source_rewrite_error_makers.rb" => %w[class-stop-check core-inheritance-check],
-    "source_rewrite_error_names.rb" => %w[error-fields-check misfit-call-check value-ops-check],
     "source_rewrite_error_shown.rb" => %w[core-inheritance-check],
     "source_rewrite_errors.rb" => %w[core-inheritance-check implicit-method-check splat-super-check],
     "source_rewrite_eval_bodies.rb" => %w[block-shape-check class-stop-check core-stop-check eval-body-check],
@@ -276,7 +276,7 @@ class PrChecks
     "string_encoding.rb" => %w[object-identity-check string-encoding-check],
     "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check]
   }.freeze
-  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|exception_names|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
   ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
 

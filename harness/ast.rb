@@ -11,6 +11,7 @@ require_relative "iseq_cache"
 require_relative "core_methods"
 require_relative "string_encoding"
 require_relative "exception_identity"
+require_relative "exception_names"
 require_relative "nested_eq"
 require_relative "fresh_strings"
 require_relative "ast_pattern"
@@ -652,7 +653,7 @@ module SpinelAst
         reserved = !rewrite && reserved_member?(out)
         # 組み込みの Time では動いたら対象外で止まる形も、代わりのクラスで読めればそちらを使う（docs/decisions/2026-12-25-time-values.md）。
         # 端が数でない Range も同じ（docs/decisions/2026-12-25-range-values.md）
-        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source) || SourceRewrite::ChangedConstantPass.better?(source))
+        time = !rewrite && (@uses_time && SourceRewrite::TimePass.better?(source) || SourceRewrite::RangeValuePass.better?(source) || SourceRewrite::BlockArgumentPass.better?(source) || SourceRewrite::ProcJumpPass.better?(source) || SourceRewrite::OwnExecPass.better?(source) || SourceRewrite::ChangedConstantPass.better?(source) || SourceRewrite::ErrorFieldsPass.better?(source))
         return handed_program(source, path, send_only: @proc_passed == :send && !reserved && !time) || [text, out] if reread && !rewrite && (@proc_passed || reserved || time)
 
         return [text, out]
@@ -996,7 +997,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
@@ -1244,6 +1245,7 @@ module SpinelAst
   def mark_strings(root, out)
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
     program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
+    program = ExceptionNames.mark(program, @growth_source.b) { |name| foreign?(name) }
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
     FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
                       names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root))
@@ -1308,6 +1310,7 @@ module SpinelAst
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     # 2つの String が同じオブジェクトかを調べる（`equal?`）ときも置く（docs/decisions/2026-12-27-object-identity.md）
     asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty?
+    asks_same ||= find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[catch throw].include?(n.name) && identity_tag?(n) }.any?
     @asks_same = asks_same && !@required.include?("stringio")
     # StringIO のあるプログラムでは、同じ文面の `-"..."` が同じオブジェクトになることを写せない
     @hides_same = asks_same && !@asks_same
@@ -1449,7 +1452,7 @@ module SpinelAst
       case n
       in { t: "binop" | "op_call", op: "==" | "!=", lhs:, rhs: } then [lhs, rhs].any? { NestedEq.scalar?(_1) || arithmetic?(_1) } ? [] : [lhs, rhs]
       in { t: "send", name:, args: [x, *] } if SEARCHES.include?(name) then [x]
-      in { t: "call_block", name: "%catch", args: [x, *] } then [x]
+      in { t: "call_block", name: "%catch", args: [x, *] } then [x[:name] == "%conv" ? x[:args][1] : x]
       in { t: "send", recv:, name: "===" | "<=>" | "eql?" => name, args: [x] } unless @class_methods.include?(name) then [recv, x]
       else []
       end
@@ -3275,7 +3278,7 @@ module SpinelAst
     raise Unsupported, "catch with #{n} arguments (#{loc(node)})" if n > 1
 
     @uses_catch = true
-    args = call_args(node)
+    args = tag_arg(node, call_args(node))
     b = block(node.block)
     { t: "call_block", name: "%catch", args:, params: b[:params], locals: b[:locals], body: b[:body] }
   end
@@ -3286,7 +3289,32 @@ module SpinelAst
     raise Unsupported, "throw with a block (#{loc(node)})" if node.block
 
     @uses_catch = true
-    { t: "call", name: "%throw", args: }
+    { t: "call", name: "%throw", args: tag_arg(node, args) }
+  end
+
+  # 同一性を比べる必要のあるタグに、`equal?` の引数と同じ印をつける
+  def tag_arg(node, args) = identity_tag?(node) ? [conv_call("%tag", args[0]), *args[1..]] : args
+
+  # `catch`・`throw` のタグが、String か、文面からは決まらない値になりうるか。タグが Symbol などのリテラルの catch が渡す変数を除く
+  def identity_tag?(node)
+    tag = node.arguments&.arguments&.first
+    case tag
+    when nil, Prism::SymbolNode, Prism::IntegerNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then false
+    when Prism::LocalVariableReadNode then !plain_tag_names.include?(tag.name)
+    else true
+    end
+  end
+
+  # いつも、リテラルのタグの catch が渡すタグを持つ変数の名前
+  def plain_tag_names
+    @plain_tag_names ||= begin
+      catches = find_nodes(@pass_root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :catch && _1.receiver.nil? && _1.block.is_a?(Prism::BlockNode) }
+      named, rest = catches.partition { |c| !c.arguments.nil? && !c.arguments.arguments[0].is_a?(Prism::LocalVariableReadNode) && !identity_tag?(c) }
+      of = ->(cs) { cs.flat_map { |c| c.block.parameters.is_a?(Prism::BlockParametersNode) ? c.block.parameters.parameters&.requireds.to_a.grep(Prism::RequiredParameterNode) : [] } }
+      params = of.(named)
+      writes = find_nodes(@pass_root) { |n| (n.class.name.match?(/LocalVariable(?!Read)/) || n.class.name.include?("ParameterNode")) && n.respond_to?(:name) && params.none? { _1.equal?(n) } }.map(&:name)
+      params.map(&:name) - writes
+    end
   end
 
   # `method(:f)`（f はこのファイルで def したメソッド）を、f と同じ引数の lambda（本体は f の呼び出し）と名前から
@@ -3698,6 +3726,7 @@ module SpinelAst
       raise Unsupported, "raise with #{raw.size} arguments (#{loc(node)})" if raw.size > 1
       c = exc_class.call(first.receiver)
       args = call_args(first)
+      return { t: "raise_v", value: expr(first) } if args.size == 2 && ExceptionNames::FAMILY.include?(c) && !cause && !@exc_full
       raise Unsupported, "#{c}.new with #{args.size} arguments (#{loc(first)})" if args.size > 1
       return exc_op("raise_cause", { t: "str", v: c }, args[0] || { t: "nil" }, expr(cause)) if cause
       return { t: "raise_c", class: c, msg: args[0] || { t: "str", v: c } }
@@ -4296,12 +4325,40 @@ module SpinelAst
     call = (@comparable && CMP_OPS.include?(op)) || ((@uses_set || @uses_time) && SET_OPS.include?(op)) ||
            (@uses_num && NUM_OPS.include?(op))
     node = ->(l, r) { { t: call ? "op_call" : "binop", op:, lhs: l, rhs: r } }
+    # `Range#%` は `step` と同じ数の列を作る。二項演算はヒープを持たないので、左辺が Range かもしれなければ動かして分ける
+    if op == "%" && held_ranges? && !%w[int float str interp array hash binop neg].include?(lhs[:t])
+      return with_held(lhs, rhs) do |l, r|
+        { t: "if", cond: { t: "is_a", recv: l, class: "Range" }, then: { t: "send", recv: l, name: "%range_mod", args: [r] }, else: node.(l, r) }
+      end
+    end
     return node.(lhs, rhs) unless op == "+" && adds_enumerators?
 
     # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
     with_held(lhs, rhs) do |l, r|
       { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) }
     end
+  end
+
+  # その場で使い切らない Range の値を作る書き方があるか。呼び出しの受け手・`[]` の引数・`when` の模様・`for` の列に書いた Range は、
+  # `%` の左辺に届かない。`%` を持つクラスか、Range を継承したクラスがあれば、これまでどおり二項演算に読む
+  def held_ranges?
+    return @held_ranges unless @held_ranges.nil?
+
+    used = Set.new.compare_by_identity
+    bare = ->(n) { n = n.body.body.last while n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode) && n.body.body.any?; n }
+    nodes = nodes_of(@pass_root)
+    nodes.each do |n|
+      case n
+      when Prism::CallNode
+        used << bare.(n.receiver) if n.receiver && !%i[tap then yield_self itself dup clone freeze].include?(n.name)
+        n.arguments&.arguments&.each { used << bare.(_1) } if n.name == :[]
+      when Prism::WhenNode, Prism::InNode then nodes_of(n.is_a?(Prism::WhenNode) ? n.conditions.first : n.pattern).each { used << _1 }
+      when Prism::ForNode then used << bare.(n.collection)
+      end
+    end
+    own = nodes.any? { |n| n.is_a?(Prism::ClassNode) && n.superclass&.slice&.delete_prefix("::") == "Range" }
+    made = ->(n) { n.is_a?(Prism::RangeNode) || n.is_a?(Prism::CallNode) && n.name == :new && n.receiver&.slice&.delete_prefix("::") == "Range" }
+    @held_ranges = !own && !@class_methods.include?("%") && nodes.any? { made.(_1) && !used.include?(_1) }
   end
 
   # 式を順に1度だけ評価して内部の変数に入れ、その変数を読む式を渡す
@@ -5853,7 +5910,10 @@ module SpinelAst
       # docs/decisions/2026-12-13-exception-methods.md）。レシーバの nil と "C" は何もしないので、評価の順は m だけ
       if EXC_CLASSES.include?(node.receiver.name.to_s) && !@class_names.include?(node.receiver.name.to_s)
         raise Unsupported, "#{node.receiver.name}.new with a block (#{loc(node)})" if node.block
+        # `NameError.new(m, name)`
+        named = args.pop if args.size == 2 && ExceptionNames::FAMILY.include?(node.receiver.name.to_s) && !node.arguments.arguments.any?(Prism::KeywordHashNode)
         raise Unsupported, "#{node.receiver.name}.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
+        return exc_op("named", exc_op("new", { t: "str", v: node.receiver.name.to_s }, args[0]), named) if named
         return exc_op("new", { t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }) if @exc_full
         return { t: "send", recv: { t: "nil" }, name: "%exc_new", args: [{ t: "str", v: node.receiver.name.to_s }, args[0] || { t: "nil" }] }
       end

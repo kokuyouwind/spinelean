@@ -2192,7 +2192,6 @@ require_relative "source_rewrite_env"
 require_relative "source_rewrite_errno"
 require_relative "source_rewrite_error_fields"
 require_relative "source_rewrite_error_inits"
-require_relative "source_rewrite_error_names"
 require_relative "source_rewrite_errors"
 require_relative "source_rewrite_eval_bodies"
 require_relative "source_rewrite_exit"
@@ -2381,7 +2380,6 @@ module SourceRewrite
     TopNamePass,         # 組み込みのメソッドと同じ名前の、トップレベルの def（source_rewrite_top_names.rb）
     GlobalAliasPass,     # `alias $new $old`（source_rewrite_global_alias.rb）
     BlankNewPass,        # `BasicObject.new`（source_rewrite_blank_slate.rb。下の段が例外の message を読む前に）
-    ErrorNamePass,       # NameError・NoMethodError の `name`（source_rewrite_error_names.rb）
     ErrorFieldsPass,     # 例外の `receiver`・`args`・`key`（source_rewrite_error_fields.rb。呼び出しが元の形で見えるところに置く）
     ExitPass,            # `exit`・`abort` と SystemExit（source_rewrite_exit.rb。ExitHookPass と ErrorFieldsPass の後）
     ConstLookupPass,     # `M.const_get(name)`・`M.const_defined?(name)`（source_rewrite_constant_lookups.rb）
