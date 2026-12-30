@@ -69,8 +69,7 @@ module SourceRewrite
     def home(n)
       return path(owner(n)) unless n.is_a?(Prism::CallNode) && n.receiver.is_a?(Prism::ConstantReadNode)
 
-      up = owner(n)
-      resolve(n.receiver, up ? path(up) : [])
+      resolve(n.receiver)
     end
 
     # StatementPass（source_rewrite.rb の class_variables）が読む形か
@@ -159,7 +158,7 @@ module SourceRewrite
       cs = @nodes.select { |n| SPACES.include?(n.class) && path(n) == p }
       ups = cs.flat_map do |c|
         sup = c.superclass if c.is_a?(Prism::ClassNode)
-        [(resolve(sup, p[0..-2]) if sup), *mixed(c)].compact
+        [(resolve(sup) if sup), *mixed(c)].compact
       end.uniq
       raise GiveUp if ups.any? { |u| u.size == 1 && EVERYWHERE.include?(u[0]) && u[0] != :Object }
 
@@ -174,22 +173,36 @@ module SourceRewrite
         @mixing_checked = true
       end
       body = c.body.is_a?(Prism::StatementsNode) ? c.body.body : (raise GiveUp if c.body; [])
-      body.select { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && %i[include prepend].include?(s.name) }.flat_map { |s| (s.arguments&.arguments || []).map { resolve(_1, path(c)) } }
+      body.select { |s| s.is_a?(Prism::CallNode) && s.receiver.nil? && %i[include prepend].include?(s.name) }.flat_map { |s| (s.arguments&.arguments || []).map { resolve(_1) } }
     end
 
-    # 定数の式が、scope の中で指すクラスの path
-    def resolve(k, scope)
+    # 定数の式 k が、書いてあるところで指すクラスの path
+    def resolve(k)
       raise GiveUp unless k.is_a?(Prism::ConstantReadNode) || k.is_a?(Prism::ConstantPathNode)
 
       names = k.slice.split("::").map(&:to_sym)
       if names[0] == :""
         names.shift
-        scope = []
+        scopes = [[]]
       end
+      scopes ||= [*lexical(k), []]
       known = (@known ||= @nodes.select { SPACES.include?(_1.class) }.map { path(_1) }.uniq)
-      scope.size.downto(0) { |i| return scope.take(i) + names if known.include?(scope.take(i) + names) }
-      raise GiveUp unless CORE_NAMES.include?(names[0]) && @nodes.grep(Prism::ConstantWriteNode).none? { |n| n.name == names[0] }
+      # 1つ目の名前が見つかったところで決まる。その中に続きの名前がなくても、外側は探さない
+      at = scopes.find { known.include?(_1 + [names[0]]) }
+      return at + names if at && known.include?(at + names)
+      raise GiveUp unless at.nil? && CORE_NAMES.include?(names[0]) && @nodes.grep(Prism::ConstantWriteNode).none? { |n| n.name == names[0] }
       names
+    end
+
+    # k を囲むクラスとモジュールの path。内側から。`class ::A` の中でも、外側のクラスの定数は見える
+    def lexical(k)
+      out = []
+      child = k
+      while (up = @parent[child])
+        out << path(up) if SPACES.include?(up.class) && up.body.equal?(child)
+        child = up
+      end
+      out
     end
 
     def start(n) = n.location.start_offset

@@ -219,18 +219,20 @@ def finished_output(source)
 end
 
 rng = Random.new(opts[:seed])
-changed = 0
+changed = stopped = 0
 opts[:count].times do |i|
   source = [NamespaceProgram, ShownProgram, NamespaceProgram, ShownProgram, PrintProgram][i % 5].new(rng).source
   rewritten = SourceRewrite.apply(source)
   next if rewritten == source || (before = finished_output(source)).nil?
 
   changed += 1
-  after = finished_output(rewritten)
-  next if before == after
+  after, status = output(rewritten)
+  # 意味論の対象外で止まる呼び出し（rewrite_output.rb の __sr_out_of_model）に当たったら、そこまでの出力だけを比べる
+  next stopped += 1 if status == 3 && before.start_with?(after)
+  next if status == 0 && before == after
 
-  puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後", after || "（例外で止まった）"
+  puts source, "--- 書き換えた後", rewritten, "--- 前", before, "--- 後", status == 0 ? after : "（ステータス #{status.inspect} で止まった）\n#{after}"
   abort "namespace-check: #{i} 本目で違う値になりました（--seed #{opts[:seed]}）"
 end
 abort "namespace-check: 比べられたものがありません" if changed.zero?
-puts "namespace-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本は全部同じ"
+puts "namespace-check: #{opts[:count]} 本を作り、書き換えて動かせた #{changed} 本は全部同じ（うち対象外で止まるもの #{stopped} 本）"

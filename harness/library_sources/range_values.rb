@@ -56,6 +56,8 @@ class Range__sr_v
     __sr_out_of_model("each of a Range from a Symbol to a value of another class") if (@a.is_a?(Symbol) && !@b.nil? && !@b.is_a?(Symbol)) || (@a.is_a?(String) && !@b.nil? && !@b.is_a?(String))
   end
   def each
+    # size が例外になるものは、ブロックを付けて、Enumerator の size を意味論の対象外にする（size のブロックは nil しか読めない）
+    return to_enum(:each) { size } if !block_given? && (@a.is_a?(Integer) || !__sr_walks?)
     return to_enum(:each) unless block_given?
     __sr_check
     if @a.is_a?(String)
@@ -88,6 +90,7 @@ class Range__sr_v
     self
   end
   def reverse_each
+    return to_enum(:reverse_each) { size } if !block_given? && (@b.nil? || @a.is_a?(Integer) || !__sr_walks?)
     return to_enum(:reverse_each) unless block_given?
     raise(TypeError, "can't iterate from NilClass") if @b.nil?
     __sr_out_of_model("reverse_each of a Range that starts from nil") if @a.nil?

@@ -105,7 +105,7 @@ module SourceRewrite
       return m if m
       return (absent?(n.name, n) ? n.name.to_s : nil) if n.parent.slice == "Object" && !@defined.key?(:Object)
 
-      p = resolve(n.parent, scope(n))
+      p = resolve(n.parent)
       # トップレベルの Base より先に、include・継承したものの Base が見つかることがある
       return if p.size == 1 && @defined.fetch(p[0], []).any? { |d| SPACES.include?(d.class) && path(d) != p && !apart?(d, n.parent, nil) }
       # `class C < C::A` を C の中に書けば、親の C は外の C。まだ定義していない C::C ではない

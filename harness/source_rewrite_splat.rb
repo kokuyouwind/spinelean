@@ -687,6 +687,8 @@ module SourceRewrite
     ONE = %i[each map collect flat_map collect_concat map! collect! times upto downto step reverse_each each_char each_line each_byte each_key each_value sort_by sort_by! group_by partition find detect
              find_index index rindex rfind filter_map take_while drop_while min_by max_by sum count any? all? none? one? each_entry transform_values transform_keys each_index uniq].freeze
     TWO = %i[each_with_index inject reduce sort max min].freeze
+    # ブロックなしで Hash に呼ぶと、値を2つ渡す Enumerator を返すもの
+    PAIRS = %i[select filter reject select! filter! reject! delete_if keep_if].freeze
     # 渡すブロックがなければ `&b` を外してよいだけのもの
     OTHERS = %i[first last size length include? member? key? has_key? value? key insert push append unshift prepend concat slice values_at at split chars bytes lines chomp strip center ljust rjust round floor ceil
                 entries to_a keys values join reverse rotate take drop delete delete_at sample shuffle compact flatten fetch dig product zip cycle select filter reject merge sub gsub scan match match? tr
@@ -696,9 +698,9 @@ module SourceRewrite
 
     def plan
       # ファイルの each が、値をいくつ渡すか分からない
-      return if helpers_redefined? || code.match?(/\b(?:Enumerable|Enumerator|Comparable|binding|arity|parameters|lambda\?)(?!\w)/n)
-      # `xs.each_with_index.map(&b)` の b には、値が2つ渡る
-      return if @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && %i[each_with_index with_index each_with_object with_object].include?(n.name) }
+      return if helpers_redefined? || code.match?(/\b(?:Enumerable|Enumerator|Comparable|binding|arity|parameters|lambda\?)(?!\w)|\bEnumerator__sr_|\b(?:to_enum|enum_for)\b/n)
+      # `xs.each_with_index.map(&b)` や `h.select.count(&b)` の b には、値が2つ渡る
+      return if @nodes.grep(Prism::CallNode).any? { |n| n.block.nil? && (PAIRS + %i[each_with_index with_index each_with_object with_object]).include?(n.name) }
 
       # Hash の map などは、引数が2つの lambda にだけ、キーと値を分けて渡す。lambda かどうかを見て呼び分けるのは harness/ast_block_pass.rb
       ones = code.match?(/->|\blambda\b|\bmethod\b/n) ? [] : ONE

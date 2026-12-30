@@ -74,7 +74,9 @@ module SourceRewrite
 
     def found(n, made)
       if PATHS.include?(n.class)
-        home = n.parent ? resolve(n.parent, scopes(n).first || []) : []
+        home = n.parent ? resolve(n.parent) : []
+        raise GiveUp if n.parent && inherited?(n.parent, home)
+
         return made.include?(home) ? home : raise(GiveUp)
       end
       in_scopes = scopes(n)
@@ -83,6 +85,14 @@ module SourceRewrite
       raise GiveUp if !made.include?([]) || in_scopes.any? && ancestors(in_scopes.first).any? { made.include?(_1) }
 
       []
+    end
+
+    # 外側のクラスでは見つからず、トップレベルの前に、継承や include で届くところで見つかるか
+    def inherited?(k, home)
+      names = k.slice.split("::").map(&:to_sym)
+      return false if names[0] == :"" || home != names || lexical(k).empty?
+
+      ancestors(lexical(k).first).any? { |a| @nodes.any? { |c| SPACES.include?(c.class) && path(c) == a + [names[0]] } }
     end
 
     def replace(home, us)
