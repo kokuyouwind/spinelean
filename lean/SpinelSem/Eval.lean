@@ -22196,8 +22196,10 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
   -- String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>
-    if let some e := (if lo = .nil then headlessStepErr hi f vs else none) then (.error e, st)
-    else if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then inv (methodKey "Range" f) (v :: vs) st
+    if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then
+      match (if lo = .nil then headlessStepErr hi f vs else none) with
+      | some e => (.error e, st)
+      | none => inv (methodKey "Range" f) (v :: vs) st
     -- その `step` は Enumerator を作る `strStepEnumrM`
     else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
     else if rangeStrArg f vs = true then primSendO mode inv v f (vs.map (strDeref st.heap)) st

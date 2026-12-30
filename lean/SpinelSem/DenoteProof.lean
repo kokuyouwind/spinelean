@@ -2989,23 +2989,21 @@ theorem dispatchO_congr {mode : IntMode} {inv inv' : String → List Value → S
       exact primSendO_congr hi h
   | frange x y z =>
     simp only at h ⊢
-    cases he : (if x = RangeEnd.nil then headlessStepErr y f vs else none) with
-    | some e => simp only [he]
-    | none =>
-      simp only [he] at h ⊢
-      by_cases hf : (frangeFallback y f && !(x.isStr && decide (f = "step")) || rangeNArg f vs) = true
-      · simp only [hf, ite_true] at h ⊢
+    by_cases hf : (frangeFallback y f && !(x.isStr && decide (f = "step")) || rangeNArg f vs) = true
+    · simp only [hf, ite_true] at h ⊢
+      cases he : (if x = RangeEnd.nil then headlessStepErr y f vs else none) with
+      | some e => simp only
+      | none => simp only [he] at h ⊢; exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+      by_cases hs : (x.isStr && decide (f = "step")) = true
+      · simp only [hs, ite_true] at h ⊢
         exact hi _ _ _ h
-      · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
-        by_cases hs : (x.isStr && decide (f = "step")) = true
-        · simp only [hs, ite_true] at h ⊢
-          exact hi _ _ _ h
-        · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
-          by_cases hr : rangeStrArg f vs = true
-          · simp only [hr, ite_true] at h ⊢
-            exact primSendO_congr hi h
-          · simp only [hr, Bool.false_eq_true, ite_false] at h ⊢
-            exact primSendO_congr hi h
+      · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
+        by_cases hr : rangeStrArg f vs = true
+        · simp only [hr, ite_true] at h ⊢
+          exact primSendO_congr hi h
+        · simp only [hr, Bool.false_eq_true, ite_false] at h ⊢
+          exact primSendO_congr hi h
   | nil =>
     simp only at h ⊢
     by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
@@ -3126,23 +3124,21 @@ theorem dispatchO_eventually {mode : IntMode} {inv : String → List Value → S
       exact primSendO_eventually hi h
   | frange x y z =>
     simp only at h ⊢
-    cases he : (if x = RangeEnd.nil then headlessStepErr y f vs else none) with
-    | some e => simp only [he]; exact Eventually.of fun _ => trivial
-    | none =>
-      simp only [he] at h ⊢
-      by_cases hf : (frangeFallback y f && !(x.isStr && decide (f = "step")) || rangeNArg f vs) = true
-      · simp only [hf, ite_true] at h ⊢
+    by_cases hf : (frangeFallback y f && !(x.isStr && decide (f = "step")) || rangeNArg f vs) = true
+    · simp only [hf, ite_true] at h ⊢
+      cases he : (if x = RangeEnd.nil then headlessStepErr y f vs else none) with
+      | some e => exact Eventually.of fun _ => rfl
+      | none => simp only [he] at h ⊢; exact hi _ _ _ h
+    · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
+      by_cases hs : (x.isStr && decide (f = "step")) = true
+      · simp only [hs, ite_true] at h ⊢
         exact hi _ _ _ h
-      · simp only [hf, Bool.false_eq_true, ite_false] at h ⊢
-        by_cases hs : (x.isStr && decide (f = "step")) = true
-        · simp only [hs, ite_true] at h ⊢
-          exact hi _ _ _ h
-        · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
-          by_cases hr : rangeStrArg f vs = true
-          · simp only [hr, ite_true] at h ⊢
-            exact primSendO_eventually hi h
-          · simp only [hr, Bool.false_eq_true, ite_false] at h ⊢
-            exact primSendO_eventually hi h
+      · simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
+        by_cases hr : rangeStrArg f vs = true
+        · simp only [hr, ite_true] at h ⊢
+          exact primSendO_eventually hi h
+        · simp only [hr, Bool.false_eq_true, ite_false] at h ⊢
+          exact primSendO_eventually hi h
   | nil =>
     simp only at h ⊢
     by_cases hf : (f = "to_a" ∨ f = "to_h" ∨ f = "%conv")
