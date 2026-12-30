@@ -11752,7 +11752,7 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
     let steered : Expr := .seq (.assign "%user" (.send .nil "%conv" [.str "%pack_ret"]))
         (if two then pair else
           if enumrFwdNames.contains f then .ite (.isA (.ivar enumrRecv) "Enumerator") (.ite (.send (.ivar enumrRecv) "%two" []) pair one) one else one)
-    if pack && (enumrSteerNames.contains f || f0 = "%each_vis" || f0 = "%each2_vis") then steered else
+    if pack && (enumrSteerNames.contains f || f0 = "%each_vis" || f0 = "%each2_vis" || f0 = "%each_enum") then steered else
     if pack && enumUserValNames.contains f then .ite (.send .nil "%conv" [.str "%vis", .self]) steered (if two then callTwo else callOne) else
     let call : Expr := if two then callTwo else
       if f = "map" ∨ f = "collect" ∨ f = "flat_map" ∨ f = "filter_map" ∨ f = "collect_concat" ∨ f = "take_while" ∨ f = "find_index" ∨
@@ -12001,8 +12001,8 @@ def enumrMapEndE : Expr :=
         .nil))
 
 /-- 集めた結果が、渡した値の数（`map` など）か渡した値そのもの（`reject` など）で決まるメソッド。 -/
-@[simp] def enumrCollectNames : List String := ["map", "collect", "flat_map"]
-@[simp] def enumrKeepNames : List String := ["reject", "min_by", "max_by"]
+@[simp] def enumrCollectNames : List String := ["map", "collect", "flat_map", "collect_concat"]
+@[simp] def enumrKeepNames : List String := ["reject", "min_by", "max_by", "minmax_by", "group_by", "partition", "sort_by"]
 /-- 配列を始めに写してから回すメソッド。 -/
 @[simp] def enumrCopyNames : List String := ["combination", "permutation", "repeated_combination", "repeated_permutation"]
 
@@ -12013,20 +12013,25 @@ def enumrHeld : String := "@%held"
 /-- 値がファイルのクラスの `each`・Hash・Set・Struct から来る Enumerator の `next`（docs/decisions/2026-12-29-blockless-enumerable.md）。
 CRuby は途中で止めた Fiber の続きから回す。意味論は初めから回し直し、`%run_begin`・`%run_end` で、前に回した所に効果がなく、
 その間に受け手から届くものも変わっていないことを確かめる。そうなら、続きから回すのと同じ値になる。最後に回した所の効果は、
-CRuby でもそこで1度だけ起こる。値は `@%peek` か `@%done` に入れ、`enumrFetchE` が読む。 -/
+CRuby でもそこで1度だけ起こる。値は `@%peek` か `@%done` に入れ、`enumrFetchE` が読む。
+`each` が作った配列などを渡すと、回し直した時のものは前に渡したものと別になる。`%run_step` で覚え、続きの動きがそれに触れば対象外で止める
+（`runStray`）。前に渡したものを受け取った側が変えた時は `%run_begin` で止まる。 -/
 def enumrRunE : Expr :=
   .ite (.orOp (.ivar enumrDone) (.ivar enumrHasPeek)) .nil <| enumSeqs
     [.assign enumrK (.orOp (.ivar enumrPos) (.int 0)),
      .assign "%run" (.send .nil "%conv" [.str "%run_begin", .self]),
      .assign enumI (.int 0), .assign enumF (.bool false), .assign enumR .nil, .assign "%held" .nil,
-     .assign enumrRes (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
+     .assign "%fin" (.bool false),
+     .ensure (.seq (.assign enumrRes (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
        (.ite (.binop .eq (.var enumI) (.var enumrK))
          (enumSeqs [.assign "%held" (.send .nil "%conv" [.str "%run_held", .var "%run"]), .assign enumR (.var enumX), .assign enumF (.bool true), .brk .nil])
-         (.seq (.assign enumI (.binop .add (.var enumI) (.int 1))) .nil))),
+         (enumSeqs [.assign "%run" (.send .nil "%conv" [.str "%run_step", .var "%run", .var enumX]),
+           .assign enumI (.binop .add (.var enumI) (.int 1)), .nil])))) (.assign "%fin" (.bool true)))
+       (.ite (.orOp (.var enumF) (.var "%fin")) .nil (.send .nil "%conv" [.str "%run_raised", .var "%run"])),
      .ite (.var enumF)
-       (enumSeqs [.send .nil "%conv" [.str "%run_end", .self, .var "%run", .var "%held"], .ivarSet enumrPos (.var enumrK),
+       (enumSeqs [.assign enumR (.send .nil "%conv" [.str "%run_end", .self, .var "%run", .var "%held", .var enumR]), .ivarSet enumrPos (.var enumrK),
          .ivarSet enumrHasPeek (.bool true), .ivarSet enumrPeek (.var enumR)])
-       (.seq (.ivarSet enumrDone (.bool true)) (.ivarSet enumrResult (.var enumrRes))),
+       (.seq (.assign enumrRes (.send .nil "%conv" [.str "%run_done", .self, .var "%run", .var enumrRes])) <| .seq (.ivarSet enumrDone (.bool true)) (.ivarSet enumrResult (.var enumrRes))),
      .nil]
 
 /-- `chunk_while`・`slice_when` の `next` が、途中で止めた Fiber の代わりに覚えるもの: 次に読む位置（読み終わったら -1）、ためている区切り、
@@ -12080,10 +12085,12 @@ def enumrNextOkE : Expr :=
       -- Enumerator を受け手にした `each_slice`・`each_cons`・`reverse_each` は、配列の `each_slice` などと同じく Fiber の中に
       -- 組み立てかけの塊（`reverse_each` は `to_a` した配列）を持つので、回し直すとそのときの配列と食い違いうる
       (.caseWhen (.ivar enumrMeth) [[CasePat.sym "each_slice", CasePat.sym "each_cons", CasePat.sym "reverse_each"],
-          enumrCollectNames.map CasePat.sym, enumrKeepNames.map CasePat.sym]
+          enumrCollectNames.map CasePat.sym, (enumrKeepNames ++ ["drop_while"]).map CasePat.sym]
         [.ite (.send (.ivar enumrRecv) "%restartable" []) .nil
           (outOfModelE "Enumerator#next on each_slice/each_cons/reverse_each of an Enumerator over an Array, a Hash or a String"),
-         .send (.ivar enumrRecv) "%snap_ok" [.bool true], .send (.ivar enumrRecv) "%snap_ok" [.bool false],
+         .send (.ivar enumrRecv) "%snap_ok" [.bool true],
+         -- `each_slice(2).group_by` などの結果は、回し直しが作った塊を持つ
+         .seq (.send (.ivar enumrRecv) "%snap_ok" [.bool false]) enumrRunE,
          .nil])))
     (.ite (.isA (.ivar enumrRecv) "Hash") enumrRunE
       (.ite (.isA (.ivar enumrRecv) "Array")
@@ -12468,7 +12475,9 @@ def enumrRecvSizeE : Expr :=
         (.ite (.andOp (.isA (.ivar enumrArg) "Symbol") (.binop .eq (.ivar enumrArg) (.sym "%unsized"))) .nil
           -- Struct と Enumerable を include したクラス: `size` を持てばその値、なければ nil（`rb_check_funcall`）
           (.ite (.orOp (.isA (.ivar enumrRecv) "Enumerable") (.isA (.ivar enumrRecv) "Struct"))
-            (.ite (.send (.ivar enumrRecv) "respond_to?" [.sym "size"]) (.send (.ivar enumrRecv) "size" []) .nil)
+            -- Struct の `each`・`each_pair`・`select`・`filter` はメンバーの数（`struct_enum_size`。`size` というメンバーを読まない）
+            (.ite (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) <|
+            .ite (.send (.ivar enumrRecv) "respond_to?" [.sym "size"]) (.send (.ivar enumrRecv) "size" []) .nil)
             (outOfModelE "Enumerator#size of an Enumerator of this receiver")))))
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
@@ -12548,7 +12557,7 @@ def enumrPlainSizeE : Expr :=
 
 /-- `Enumerator#size`: ArithmeticSequence なら `%aseq_size`、ほかは `enumrPlainSizeE`（それまでは意味論の対象外）。 -/
 def enumrSizeE : Expr := .ite aseqP (.send (.ivar enumrRecv) "%aseq_size" []) (.ite (.ivar enumrUnsized)
-  (.ite (.isA (.ivar enumrUnsized) "Symbol") (outOfModelE "the size of to_enum(:m) { size }") .nil) enumrPlainSizeE)
+  (.ite (.isA (.ivar enumrUnsized) "Symbol") (outOfModelE "the size of to_enum(:m) { size }") (.ite (.isA (.ivar enumrUnsized) "Integer") (.ivar enumrUnsized) .nil)) enumrPlainSizeE)
 
 /-- Enumerator の、ArithmeticSequence だけが持つメソッド（ほかの Enumerator では意味論の対象外。`size` はほかの Enumerator も）と `first`。 -/
 def enumrAseqMethods : Methods :=
@@ -15424,6 +15433,9 @@ def enumsMethods (c : String) (own : Methods) : Methods :=
   let badE : Expr := .raiseC "TypeError" (.str s!"wrong argument type {if chain then "chain" else "product"} (expected enumerator)")
   -- Chain のブロックなしの呼び出しは、`each` の Enumerator をはさむ（`inspect` に `:each` が2つ並ぶ）
   let src : Expr := if chain then enumrNewE "%each_vis" .nil else .self
+  let rewindE : Expr := .ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "rewind" [])
+    (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.isA (.var enumS) "Set")))) .nil
+      (.ite (.send (.var enumS) "respond_to?" [.sym "rewind"]) (.send (.var enumS) "rewind" []) .nil))
   let toEnumE (r : Expr) : Expr := .new "Enumerator" [r, .sym (if chain then "%each_enum" else "%each_vis"), .nil]
   let wrap (m0 : MethodDef) : MethodDef :=
     let m := markPack c { m0 with body := m0.body.eachTo "%each_pack" }
@@ -15452,12 +15464,11 @@ def enumsMethods (c : String) (own : Methods) : Methods :=
    m "eql?" [cmpA] [] (.send .nil "%conv" [.str "%same", .self, .var cmpA]),
    m "to_s" [] [] (.send .nil "%conv" [.str "%enumr_to_s", .self]),
    m "dup" [] [] (.new c [.ivar "@enums"]), m "clone" [] [] (.new c [.ivar "@enums"]),
-   m "rewind" [] [] (.seq (.assign enumJ (.ivar "@at")) (.seq (.whileLoop (.binop .le (.int 0) (.var enumJ))
-     (.seq (.assign enumS (.send (.ivar "@enums") "[]" [.var enumJ]))
-       (.seq (.ite (.isA (.var enumS) "Enumerator") (.send (.var enumS) "rewind" [])
-           (.ite (.orOp (.isA (.var enumS) "Array") (.orOp (.isA (.var enumS) "Range") (.orOp (.isA (.var enumS) "Hash") (.isA (.var enumS) "Set")))) .nil
-             (.ite (.send (.var enumS) "respond_to?" [.sym "rewind"]) (.send (.var enumS) "rewind" []) .nil)))
-         (.assign enumJ (.binop .sub (.var enumJ) (.int 1)))))) (.seq (.ivarSet "@at" (.int (-1))) .self))),
+   -- Chain は回した所までを後ろから（`enum_chain_rewind`）、Product は全部を前から（`enum_product_rewind`）
+   m "rewind" [] [] (if chain then .seq (.assign enumJ (.ivar "@at")) (.seq (.whileLoop (.binop .le (.int 0) (.var enumJ))
+       (.seq (.assign enumS (.send (.ivar "@enums") "[]" [.var enumJ])) (.seq rewindE (.assign enumJ (.binop .sub (.var enumJ) (.int 1))))))
+       (.seq (.ivarSet "@at" (.int (-1))) .self))
+     else .seq (enumsEachE rewindE) .self),
    enumrChainM c] ++
   (enumerableMethods c ++ enumMoreMethods c false ++ enumZipMinmaxMethods c ++ enumSliceWhenMethods c ++ enumExtraMethods c ++
     [m "cycle" [cmpA] [enumOptU] enumCycleE,
@@ -19430,21 +19441,22 @@ def toEnumArg (c f : String) (a : Value) : Bool :=
 クラスの `each` は、読む側が先に見分ける）。 -/
 def toEnumO (mark v : Value) (g : String) (args : List Value) (st : St) : Outcome Value :=
   let c := if isAVH st.heap v "Struct" then "Struct" else v.className
-  let mk (g : String) (a : Value) : Outcome Value :=
-    allocO "Enumerator" (.fields [(enumrRecv, v), (enumrMeth, .sym g), (enumrArg, a), (enumrUnsized, mark)]) st
+  let mk (g : String) (a : Value) (shown : List (String × Value) := []) : Outcome Value :=
+    allocO "Enumerator" (.fields ([(enumrRecv, v), (enumrMeth, .sym g), (enumrArg, a), (enumrUnsized, mark)] ++ shown)) st
   let named := if c = "Hash" then (hashPairMeths.find? (·.2 = g)).elim g (·.1) else g
   match args with
   | [] =>
     -- `harness/library_sources` の本体が、自分の値を1つずつ渡すメソッドのブロックなしに使う
-    if (toEnumPlain c).contains g || (mark matches .nil && userObjClass st.heap c) then
+    if (toEnumPlain c).contains g || ((mark matches .nil | .int _) && userObjClass st.heap c) then
       -- 引数のない `each_line` は、ブロックなしの呼び出しと同じに `"\n"` を覚える（nil は、区切りのない `each_line(nil)`）
-      mk named (if c = "String" ∧ g = "each_line" then .str "\n" else .nil)
+      mk named (if c = "String" ∧ g = "each_line" then .str "\n" else if c = "Enumerator" ∧ g = "with_index" then .int 0 else .nil)
     else if g = "each" then
       if ["Enumerator", "Enumerator::Chain", "Enumerator::Product"].contains c then mk (if c = "Enumerator" then "%each_enum" else "%each_vis") .nil
       else if ["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass"].contains c || userObjClass st.heap c then mk "each" .nil
       else (.error (.outOfModel "to_enum of this value"), st)
     else (.error (.outOfModel "to_enum of this value"), st)
-  | [a] => if toEnumArg c g a then mk g a else (.error (.outOfModel "to_enum of this value"), st)
+  -- 書いた `with_index(0)` の 0 は `inspect` に出る
+  | [a] => if toEnumArg c g a then mk g a (if g = "with_index" then [("@%as", .sym "with_index(0)")] else []) else (.error (.outOfModel "to_enum of this value"), st)
   | _ => (.error (.outOfModel "to_enum of this value"), st)
 
 /-- `c === v`（クラス `c`）: `v` のクラスが `c` か、`c` を祖先に持つ（`Module#===` は `is_a?` と同じ）。 -/
@@ -19863,12 +19875,12 @@ def HeapObj.image : HeapObj → Value
   | .frozen o _ => .obj "frozen" [("", o.image)]
   | _ => .nil
 
-/-- `todo` から届く番地を `seen` に足す（番地 `skip` の Enumerator 自身は除く）。 -/
-def heapReach? (h : Heap) (skip : Nat) : Nat → List Nat → List Nat → Option (List Nat)
+/-- `todo` から届く番地を `seen` に足す（`skip` の番地は、その先も含めて除く）。 -/
+def heapReach? (h : Heap) (skip : Nat → Bool) : Nat → List Nat → List Nat → Option (List Nat)
   | _, seen, [] => some seen
   | 0, _, _ => none
   | n + 1, seen, a :: todo =>
-    if a = skip || seen.contains a then heapReach? h skip n seen todo
+    if skip a || seen.contains a then heapReach? h skip n seen todo
     else match h[a]? with
       | none => none
       | some o => match o.values.mapM (valueRefs? 100) with
@@ -19884,15 +19896,65 @@ def liveImage? (h : Heap) (a : Nat) : Option Value :=
     let consts := (List.range h.length).filter fun i => match h[i]? with | some (HeapObj.const x _) => x != "$__sr_fiber" | _ => false
     match valueRefs? 100 v with
     | none => none
-    | some rs => (heapReach? h a (1000 * (h.length + 1)) [] (rs ++ consts)).map fun xs =>
+    | some rs => (heapReach? h (· = a) (1000 * (h.length + 1)) [] (rs ++ consts)).map fun xs =>
         .obj "%image" (((xs.toArray.qsort (· < ·)).toList).map fun i => (toString i, ((h[i]?).map HeapObj.image).getD .nil))
+
+/-- `v` から届くもののうち、番地 `base` から後に作られたものの写し。 -/
+def freshImages? (h : Heap) (base : Nat) (v : Value) : Option (List (String × Value)) :=
+  (valueRefs? 100 v).bind fun rs =>
+    (heapReach? h (· < base) (1000 * (h.length + 1)) [] rs).map fun xs => xs.map fun i => (toString i, ((h[i]?).map HeapObj.image).getD .nil)
+
+/-- 写しを取った後に、どれかの中身が変わったか。 -/
+def imagesMoved (h : Heap) (xs : List (String × Value)) : Bool :=
+  xs.any fun (k, w) => ((k.toNat?.bind (h[·]?)).map HeapObj.image).getD .nil != w
+
+/-- `%run` の値の中の組。 -/
+def runPairs (run : Value) (x : String) : List (String × Value) :=
+  match run with
+  | .obj _ rs => match rs.lookup x with | some (.obj _ xs) => xs | _ => []
+  | _ => []
+
+/-- 回し始めた時のヒープの大きさ。 -/
+def runBase (run : Value) : Nat :=
+  match run with
+  | .obj _ rs => match rs.lookup "base" with | some (.int n) => n.toNat | _ => 0
+  | _ => 0
+
+/-- 回し直しで通り過ぎた値 `v` を渡すところ（`%run_step`）: `v` を `went` に、いまの回し直しが作ったものの写しを `gone` に覚える。 -/
+def runStepO (run v : Value) (st : St) : Outcome Value :=
+  match run, freshImages? st.heap (runBase run) v with
+  | .obj c rs, some xs =>
+    (.ok (.obj c (Env.ivarUpd (Env.ivarUpd rs "went" (.obj "%went" (runPairs run "went" ++ [("", v)]))) "gone" (.obj "%gone" (runPairs run "gone" ++ xs)))), st)
+  | _, _ => (.error (.outOfModel "Enumerator#next on an object that holds too many values"), st)
+
+/-- 値 `v` が、通り過ぎた値のどれかそのものなら、前の `next` がその番に返したもの。 -/
+def runSame? (run v : Value) : Option Value :=
+  match v with
+  | .ref _ _ => ((runPairs run "went").zip (runPairs run "vals")).findSome? fun (p, q) => if p.2 = v then some q.2 else none
+  | _ => none
+
+/-- 通り過ぎた値が、その後に変わったか、値 `v` か受け手・定数から届くか。CRuby ではそれは前の `next` が返したものそのもので、
+回し直しが作ったものとは別なので、対象外にする。 -/
+def runStray (a : Nat) (run v : Value) (st : St) : Bool :=
+  let gone := runPairs run "gone"
+  -- 前に渡した値そのものなら、前の `next` が返したものに読み替える（`runSame?`）
+  let v := if (runSame? run v).isSome then .nil else v
+  if gone.isEmpty then false
+  else imagesMoved st.heap gone ||
+    match freshImages? st.heap (runBase run) v, liveImage? st.heap a with
+    | some xs, some (.obj _ ls) => gone.any fun p => (xs.lookup p.1).isSome || (ls.lookup p.1).isSome
+    | _, _ => true
+
+def strayErr : Error := .outOfModel "Enumerator#next on an object whose each keeps a value that it yielded"
 
 /-- Enumerator `a` を回し直す前に、前に回した所に効果がなかったかを調べ、Fiber が持っていた回している印を外す。例外で終われば
 （Fiber も終わるので）次は初めから回るように、位置と写しを消しておく。値は、`%run_end` に渡すもの（写し・出力の数・回している Hash）。 -/
 def runBeginO (a : Nat) (st : St) : Outcome Value :=
   match fieldsGet st.heap a, liveImage? st.heap a with
   | some fs, some now =>
-    let old := (fs.lookup "@%live").getD .nil
+    let (old, gave, vals) : Value × List (String × Value) × List (String × Value) := match fs.lookup "@%live" with
+      | some (.obj "%live" [(_, w), (_, .obj _ gs), (_, .obj _ vs)]) => (w, gs, vs)
+      | _ => (.nil, [], [])
     -- 配列の `select!` などは、抜けるときに要素を詰める。CRuby の止まった Fiber はまだ詰めていない
     let packs : Bool := match enumrRoot? st.heap st.heap.length a, fs.lookup "@%pos" with
       | some (.ref "Array" _, _, f), some (.int n) => n > 0 && ["select!", "filter!", "keep_if"].contains f
@@ -19900,6 +19962,8 @@ def runBeginO (a : Nat) (st : St) : Outcome Value :=
     if packs then (.error (.outOfModel "Enumerator#next on select!, filter! or keep_if of an Array after the first value"), st)
     else if old ≠ .nil && old ≠ now then
       (.error (.outOfModel "Enumerator#next on an object whose each has a side effect, or that changed after the last next"), st)
+    else if imagesMoved st.heap gave then
+      (.error (.outOfModel "Enumerator#next after a change to a value that next returned"), st)
     else
       let held := match fs.lookup "@%held" with | some (Value.obj _ hs) => hs | _ => []
       let st1 := held.foldl (fun s (p : String × Value) => match p.2 with | .int b => hashIterSet (· - 1) b.toNat s | _ => s) st
@@ -19907,7 +19971,8 @@ def runBeginO (a : Nat) (st : St) : Outcome Value :=
         | some (HeapObj.hash _ _ n) => if n = 0 then none else some (toString i, Value.int (Int.ofNat n))
         | _ => none
       let clean := Env.ivarUpd (Env.ivarUpd (Env.ivarUpd fs "@%live" .nil) "@%held" .nil) "@%pos" (.int 0)
-      (.ok (.obj "%run" [("self", .ref "Enumerator" a), ("image", now), ("out", .int st.out.length), ("iters", .obj "%iters" iters)]), st1.setHeap a (.fields clean))
+      (.ok (.obj "%run" [("self", .ref "Enumerator" a), ("image", now), ("out", .int st.out.length), ("iters", .obj "%iters" iters),
+        ("base", .int st.heap.length), ("gave", .obj "%gave" gave), ("vals", .obj "%vals" vals)]), st1.setHeap a (.fields clean))
   | none, _ => (.error (frozenErr st.heap (.ref "Enumerator" a)), st)
   | _, none => (.error (.outOfModel "Enumerator#next on an object that holds too many values"), st)
 
@@ -19933,8 +19998,8 @@ def runAfter (a : Nat) (held : Value) (st : St) : Nat × Bool :=
   | .obj _ ((_, .obj _ [(_, .int n), (_, was)]) :: _) => (st.out.length - n.toNat, (liveImage? st.heap a).getD .nil != was)
   | _ => (0, false)
 
-/-- 値が見つかった後: 写しを覚え（出力したら、もう回し直せない印）、止まった所で回していた Hash に、回している印を付ける。 -/
-def runEnd (a : Nat) (run held : Value) (st : St) : St :=
+/-- 値 `v` が見つかった後: 写しと、`v` のうち回し直しが作ったものを覚え（出力したら、もう回し直せない印）、止まった所で回していた Hash に、回している印を付ける。 -/
+def runEnd (a : Nat) (run held v : Value) (st : St) : St :=
   match fieldsGet st.heap a, run with
   | some fs, .obj _ rs =>
     let image := if rs.lookup "out" = some (.int st.out.length) then (rs.lookup "image").getD .nil else .sym "%noisy"
@@ -19942,13 +20007,16 @@ def runEnd (a : Nat) (run held : Value) (st : St) : St :=
       | .obj _ hs => hs.foldl (fun s (p : String × Value) => match p.2 with | .int b => hashIterSet (· + 1) b.toNat s | _ => s) st
       | _ => st
     let hashes := match held with | .obj c hs => .obj c (hs.drop 1) | v => v
-    st1.setHeap a (.fields (Env.ivarUpd (Env.ivarUpd fs "@%live" image) "@%held" hashes))
+    let same := runSame? run v
+    let gave := runPairs run "gave" ++ (if same.isSome then [] else (freshImages? st.heap (runBase run) v).getD [])
+    let vals := runPairs run "vals" ++ [("", same.getD v)]
+    st1.setHeap a (.fields (Env.ivarUpd (Env.ivarUpd fs "@%live" (.obj "%live" [("", image), ("", .obj "%gave" gave), ("", .obj "%vals" vals)])) "@%held" hashes))
   | _, _ => st
 
-/-- `%run_end`: 抜けるあいだに効果があれば、その出力を除いて対象外、なければ `runEnd`。 -/
-def runEndO (a : Nat) (run held : Value) (st : St) : Outcome Value :=
+/-- `%run_end`（値は `next` が返すもの）: 抜けるあいだに効果があれば、その出力を除いて対象外、なければ `runEnd`。 -/
+def runEndO (a : Nat) (run held v : Value) (st : St) : Outcome Value :=
   match runAfter a held st with
-  | (0, false) => (.ok .nil, runEnd a run held st)
+  | (0, false) => if runStray a run v st then (.error strayErr, st) else (.ok ((runSame? run v).getD v), runEnd a run held v st)
   | (n, _) => (.error (.outOfModel "Enumerator#next on an object whose each has an ensure with a side effect"), { st with out := st.out.drop n })
 
 /-- `packRet?` を、`find`・`take_while` などの Enumerator（`enumrSteerNames`）に広げたもの。`frames` は、`%each_pack` を呼んだメソッドの変数から
@@ -19987,6 +20055,8 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
     | some t => (.ok (.str t), st)
     | none => (.error (.outOfModel "to_s of an Enumerator (it shows the address)"), st)
   | "%conv", .str "%to_enum" :: v :: .sym g :: args => toEnumO (.bool true) v g args st
+  -- `n` は、値の数を文面が決めている時の数（`harness/library_sources/core_struct.rb`）
+  | "%conv", [.str "%to_enum_core", v, .sym g, .int n] => toEnumO (.int n) v g [] st
   | "%conv", .str "%to_enum_core" :: v :: .sym g :: args => toEnumO .nil v g args st
   | "%conv", .str "%to_enum_sized" :: v :: .sym g :: args => toEnumO (.sym "%sized") v g args st
   | "%conv", [.str "%enumr_clone", .ref "Enumerator" a] => enumrDupO a true st
@@ -19999,7 +20069,13 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
   | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
   | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
   | "%conv", [.str "%run_held", r] => (.ok (runHeld st r), st)
-  | "%conv", [.str "%run_end", .ref _ a, r, held] => runEndO a r held st
+  | "%conv", [.str "%run_step", r, v] => runStepO r v st
+  | "%conv", [.str "%run_end", .ref _ a, r, held, v] => runEndO a r held v st
+  -- 最後まで回った時（`v` は `StopIteration#result`）と、例外で抜ける時（例外が持つものは調べず、通り過ぎた値があれば止める）
+  | "%conv", [.str "%run_done", .ref _ a, r, v] => if runStray a r v st then (.error strayErr, st) else (.ok ((runSame? r v).getD v), st)
+  | "%conv", [.str "%run_raised", r] => if (runPairs r "gone").isEmpty then (.ok .nil, st) else (.error strayErr, st)
+  | "%conv", [.str "%struct_len", v, .sym f] =>
+    (.ok (if ["each", "each_pair", "select", "filter"].contains f then ((structMembersH st.heap v.className).map fun xs => .int xs.length).getD .nil else .nil), st)
   | "%conv", [.str "%enumr_none", v, .str f] =>
     if plainEnumr st.heap v then (.error (.exc "NoMethodError" s!"undefined method '{f}' for an instance of Enumerator"), st)
     else (.error (.outOfModel s!"Enumerator#{f} of an Enumerator that is not an ArithmeticSequence"), st)

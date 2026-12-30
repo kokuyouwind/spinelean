@@ -5,7 +5,7 @@
 #
 #   $CRUBY harness/enum_maker_check.rb [--seed N] [--count N] [--jobs N]
 #
-# いくつかの作り方で Enumerator を作り、同じ使い方をして、CRuby と意味論の出力を比べる。
+# いくつかの作り方で Enumerator を作り、同じ使い方をして、CRuby と意味論の出力を比べる。半分は `next` の途中で値を書き換える形（ChangedNextCase）。
 
 require_relative "semantics_compare"
 
@@ -90,7 +90,73 @@ class EnumMakerCase
   end
 end
 
+# `next` で受け取った値や受け手を途中で変えてから、続きの `next` と `StopIteration#result` を見る。`each` が渡した値を持ち続ける形も入れる
+class ChangedNextCase
+  # 受け手の式と、途中で変える文
+  RECEIVERS = {
+    "[1, 2, 3]" => ["a[0] = 9", "a << 7", "a.pop", "a.clear"], "[[1], [2], [3]]" => ["a[0] = 9", "a[0] << 7"], "{ 1 => 2, 3 => 4 }" => ["a[1] = 9"], "(1..3)" => [],
+    "Walk.new([1, 2, 3])" => ["a.xs[0] = 9"], "Keep.new" => [], "Keep.new.each_entry + [[1], 2]" => [], "Pair.new([1], 2)" => ["a.size << 4"],
+    "Enumerator.new { |y| b = [0]; y << b; y << b.size; y.yield(b, 1); b << 3; y << [4]; b }" => []
+  }.freeze
+  STEPS = ["map", "flat_map", "collect_concat", "select", "reject", "filter_map", "each_with_index", "each_entry", "sort_by", "group_by", "partition", "min_by", "max_by", "minmax_by", "take_while",
+           "drop_while", "find_index", "reverse_each", "each_slice(1)", "each_slice(2)", "each_cons(2)", "each_with_object([])", "with_index", "with_index(0)", "to_enum(:with_index, 0)", "each_entry"].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source
+    a = pick(RECEIVERS.keys)
+    e = ["a", *Array.new(1 + @rng.rand(2)) { pick(STEPS) }].join(".").sub(/\Aa\.(?=with_index|to_enum)/, "a.each_entry.")
+    change = pick(["nil", "x << 5 if x.is_a?(Array)", "x[0] << 5 if x.is_a?(Array) && x[0].is_a?(Array)", *RECEIVERS[a]])
+    <<~RUBY
+      class Walk
+        include Enumerable
+        attr_reader :xs
+        def initialize(xs) = @xs = xs
+        def each
+          @xs.each { |x| yield x }
+          self
+        end
+        def inspect = "walk"
+      end
+      class Keep
+        include Enumerable
+        def each
+          a = [0]
+          yield a
+          yield a.size
+          #{pick(["yield a", "yield [a]", "a << 1", "yield 3"])}
+          yield [4]
+          #{pick(%w[a nil self])}
+        end
+        def inspect = "keep"
+      end
+      Pair = Struct.new(:size, :b)
+      a = #{a}
+      e = #{e}
+      begin
+        p e, e.size
+        x = e.next
+        #{"p x\n  x = e.next" if @rng.rand(3).zero?}
+        p x
+        #{change}
+        #{"Enumerator::#{pick(%w[Product Chain])}.new(e, [1]).rewind" if @rng.rand(6).zero?}
+        y = e.next
+        p x, y, x.equal?(y)
+        6.times { p e.next }
+      rescue StopIteration => z
+        p z.result, x
+      rescue StandardError => z
+        p z.class
+      end
+    RUBY
+  end
+
+  private
+
+  def pick(xs) = xs[@rng.rand(xs.size)]
+end
+
 if $PROGRAM_NAME == __FILE__
-  opts = SemanticsCompare.options(ARGV, seed: 1, count: 100)
-  SemanticsCompare.run("enum-maker-check", opts) { |rng| EnumMakerCase.new(rng).source }
+  opts = SemanticsCompare.options(ARGV, seed: 1, count: 200)
+  SemanticsCompare.run("enum-maker-check", opts) { |rng| (rng.rand(2).zero? ? EnumMakerCase : ChangedNextCase).new(rng).source }
 end

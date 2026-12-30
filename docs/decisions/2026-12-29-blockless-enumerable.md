@@ -20,7 +20,7 @@ Spinel のテストのうち 164 本が、オブジェクトの表示・並べ�
   途中で変わる組（`each_slice` など）は対象外で止める
 - **`next` は初めから回し直す**: CRuby は、途中で止めた Fiber の続きから回す。意味論には止めた計算を持つ場所がないので、`next` のたびに
   初めから回し、前に渡した数だけ飛ばす。これが CRuby と同じになるのは、回しても出力も状態の変更もないときだけなので、受け手から届く
-  オブジェクトの写しを覚えておき、変わっていたら対象外で止める（`runBeginO`・`runEnd`）
+  オブジェクトと、前に渡したものの写しを覚えておき、変わっていたら対象外で止める（`runBeginO`・`runEnd`）
 - **`Enumerator::Chain`・`Enumerator::Product` は、つないだものの配列を持つオブジェクトにする**: メソッドは Enumerator と同じ本体から作り、
   回し方だけを分ける。`Enumerator#+` は、足す相手によって整数の足し算と区別できないので、受け手が Enumerator だと文面からわかるときだけ読む
 - **`to_enum` は3つに分ける**: 組み込みのメソッドが返すもの（`size` も同じに答える）、利用者が書いた `to_enum(:m)`（`size` は nil）、
@@ -60,6 +60,16 @@ Spinel のテストのうち 164 本が、オブジェクトの表示・並べ�
 - `"a\nb".to_enum(:each_line)` が、1行ずつでなく全体を1つ渡していた（途中の版の誤り）。引数のない `each_line` の区切り `"\n"` を覚えていなかった
 - `each` に `ensure` のあるクラスで、`next` が値を渡した後の `ensure` まで動かしていた（途中の版の誤り。rewrite-mix-check が見つけた）。CRuby の
   止まった Fiber は、まだそこへ進んでいない。値を渡した所と、抜けた後とで、出力の数と受け手から届くものを比べ、違えば対象外で止める
+- `each` が作った配列などを `next` が渡すと、続きの値がずれていた（途中の版の誤り。レビューが見つけた）。初めから回し直すと、`each` の中の配列は
+  前に渡したものと別になる。受け取った側がそれを変えたら（`%run_begin`）、`each` がその後にそれを変えるか、別の値や受け手の中で渡すか
+  結果に入れたら（`runStray`）、対象外で止める。同じ値をもう一度渡すだけなら、前に渡したものを返す（`runSame?`。`cycle` など）
+- 配列の `group_by`・`partition`・`sort_by`・`minmax_by`・`collect_concat` の Enumerator は、`next` の途中で配列を変えると
+  `StopIteration#result` が違っていた（途中の版の誤り）。`each_slice(2).group_by` のように重ねたものも、上と同じ調べ方にした
+- Struct の `each`・`each_pair`・`select`・`filter` の Enumerator の `size` が、メンバーの数でなく `size` メソッドを読んでいた（途中の版の誤り）
+- `Enumerator::Product#rewind` が、つないだものを巻き戻していなかった。`to_enum(:with_index, 0)` の表示から `(0)` が落ちていた（途中の版の誤り）
+- `e.to_enum(:each)` を `to_a` などで回すと、もとのメソッドに nil でないブロックの値を返していた。`[1, 2].find.to_enum(:each).to_a` が
+  `[1]` になっていた（途中の版の誤り）
+- `Enumerator.new` の値の `each_slice(n)` から `next` で受け取った配列を変えると、次の塊に混ざっていた（前からの誤り）
 - `size` を定義していて nil を返すクラスの `each_slice(2**60)`・`each_cons(2**60)` は、CRuby では ArgumentError なのに、ふつうに回していた
   （前からの誤り。同じ検査が見つけた）
 - `stringio` を使うファイルで、`(-"a").equal?(-"a")` が false になっていた（前からの誤り）。`"a".freeze` と同じに、読まない

@@ -58,7 +58,7 @@ class Struct__sr_base
   def size = __sr_names.size
   def length = __sr_names.size
   def each
-    return __sr_to_enum_core(self, :each) unless block_given?
+    return __sr_to_enum_core(self, :each, __sr_names.size) unless block_given?
     i = 0
     while i < __sr_names.size
       yield __sr_get(i)
@@ -67,13 +67,35 @@ class Struct__sr_base
     self
   end
   def each_pair
-    return __sr_to_enum_core(self, :each_pair) unless block_given?
+    return __sr_to_enum_core(self, :each_pair, __sr_names.size) unless block_given?
     i = 0
     while i < __sr_names.size
       yield [__sr_names[i], __sr_get(i)]
       i += 1
     end
     self
+  end
+  def select
+    return __sr_to_enum_core(self, :select, __sr_names.size) unless block_given?
+    r = []
+    i = 0
+    while i < __sr_names.size
+      x = __sr_get(i)
+      r << x if yield x
+      i += 1
+    end
+    r
+  end
+  def filter
+    return __sr_to_enum_core(self, :filter, __sr_names.size) unless block_given?
+    r = []
+    i = 0
+    while i < __sr_names.size
+      x = __sr_get(i)
+      r << x if yield x
+      i += 1
+    end
+    r
   end
   def to_h
     h = {}

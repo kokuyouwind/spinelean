@@ -44,7 +44,7 @@ module SourceRewrite
     def kind(n)
       r = n.receiver
       return if n.safe_navigation?
-      return "product" if n.name == :product && r.is_a?(Prism::ConstantReadNode) && r.name == :Enumerator
+      return "product" if n.name == :product && r.is_a?(Prism::ConstantReadNode) && r.name == :Enumerator && @nodes.grep(Prism::DefNode).none? { |d| d.name == :product }
 
       { Chain: "chain", Product: "product" }[r.name] if n.name == :new && r.is_a?(Prism::ConstantPathNode) && r.parent.is_a?(Prism::ConstantReadNode) && r.parent.name == :Enumerator
     end

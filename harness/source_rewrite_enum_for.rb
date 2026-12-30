@@ -201,7 +201,7 @@ module SourceRewrite
         next n.name == :each && n.receiver && !n.receiver.is_a?(Prism::SelfNode) if n.is_a?(Prism::DefNode)
 
         up = n.is_a?(Prism::SymbolNode) && n.unescaped == "each" && @parent[n]
-        up && !(up.is_a?(Prism::ArgumentsNode) && (NAMES + %i[respond_to?]).include?(@parent[up].name)) && !up.is_a?(Prism::OrNode)
+        up && !(up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && (NAMES + %i[respond_to?]).include?(@parent[up].name)) && !up.is_a?(Prism::OrNode)
       end
     end
 

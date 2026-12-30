@@ -16,7 +16,7 @@ module SourceRewrite
     STEPS = { next: 0, peek: 0, rewind: 0, next_values: 0, peek_values: 0, feed: 1 }.freeze
     # 回さずに作る Enumerator が、もとと同じ値を1つずつ渡すもの。もとの Enumerator と見分けられない
     SAME = %i[with_object each_with_object map collect select filter filter_map reject flat_map collect_concat group_by partition min_by max_by minmax_by sort_by find detect find_index find_all
-              each_entry take_while drop_while to_enum enum_for lazy dup clone chunk_while slice_when cycle map! select! reject!].freeze
+              each_entry reverse_each take_while drop_while to_enum enum_for lazy dup clone chunk_while slice_when cycle map! select! reject!].freeze
 
     # 本体に rescue・ensure があるときの each。ブロックの例外は本体の `y << v` のところで起こり、break は本体の ensure を動かす
     GUARDED = "begin; while %<left>s; err = nil; begin; v = %<turn>s; rescue Exception => e; err = e; end; got = err ? %<fail>s : %<go>s; end; ensure; $#{PREFIX}many = nil; %<stop>s if %<left>s; end; "
@@ -110,9 +110,9 @@ module SourceRewrite
                             "def take(got); unless #{PREFIX}enum_left(@f); @over = true; return got; end; i = @i; @i = i + 1; [#{packed}, i]; end; ")
       # each_slice は、渡し終えてから次の配列に替える。ブロックが例外を起こしたときは、同じ配列に足し続ける
       out << made.("Slice", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}" \
-                            "def #{PREFIX}go(v); @buf = [] if @buf.size == @n; unless #{PREFIX}enum_left(@f); @over = true; return @e; end; take(#{PREFIX}enum_go(@f, v)); end; " \
+                            "def #{PREFIX}go(v); unless #{PREFIX}enum_left(@f); @over = true; return @e; end; take(#{PREFIX}enum_go(@f, v)); end; " \
                             "#{failed.("raise(e) unless #{PREFIX}enum_left(@f); take(#{PREFIX}enum_fail(@f, e))")}" \
-                            "def take(got); while #{PREFIX}enum_left(@f); @buf.push(#{packed}); return [@buf] if @buf.size == @n; got = #{PREFIX}enum_go(@f, nil); end; " \
+                            "def take(got); while #{PREFIX}enum_left(@f); @buf.push(#{packed}); if @buf.size == @n; b = @buf; @buf = []; return [b]; end; got = #{PREFIX}enum_go(@f, nil); end; " \
                             "if @buf.empty?; @over = true; return @e; end; b = @buf; @buf = []; [b]; end; ")
       out << made.("Cons", "def initialize(f, n, e); @f = f; @n = n; @e = e; @buf = []; @over = false; end; #{kill}def #{PREFIX}go(v) = take(#{PREFIX}enum_go(@f, v)); #{again}" \
                            "def take(got); while #{PREFIX}enum_left(@f); @buf.shift if @buf.size == @n; @buf.push(#{packed}); return [@buf.dup] if @buf.size == @n; got = #{PREFIX}enum_go(@f, nil); end; @over = true; @e; end; ")

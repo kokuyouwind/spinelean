@@ -672,7 +672,7 @@ module SourceRewrite
       return i if i.match?(/\A(?:\d+|(["'])[^"'#\\]*\1|:\w+)\z/n) || !code.match?(/\bfreeze\b|\bmake_shareable\b/n)
 
       t = temp
-      "(#{t} = (".b + i + "); #{t}.is_a?(Integer) && #{t} < 0 ? #{PREFIX}out_of_model(\"Array#[]= of a negative index that may be on a frozen Array\") : #{t})".b
+      "(#{t} = (".b + i + "); Integer === #{t} && #{t} < 0 ? #{PREFIX}out_of_model(\"Array#[]= of a negative index that may be on a frozen Array\") : #{t})".b
     end
 
     # NoMethodError・NameError の文面での、値 r の呼び方（文字列の中に書く）。最後の `#{""}` は、main かもしれない値の目印で、

@@ -45,7 +45,8 @@ docs/decisions/2026-12-29-blockless-enumerable.md
   `next`・`peek`・`rewind`・`+`・`dup`・`hash`・`==` が使える
 - Enumerator が覚えたメソッドに返るブロックの値（`packRetIn?`）。途中で変わる組は対象外
 - `Enumerator::Chain`・`Enumerator::Product`・`Enumerator::Yielder` の値。`chain`・`Enumerator::Product.new`・`Enumerator.product`
-- `next` は、受け手から届くものの写しが前の `next` から変わらず、出力もないときだけ、回し直して求める。渡した後の `ensure` に効果があるもの（`runAfter`）と、ほかは対象外
+- `next` は、受け手から届くものと前に渡したものの写しが前の `next` から変わらず、出力もないときだけ、回し直して求める。渡した後の `ensure` に効果があるもの
+  （`runAfter`）、`each` が渡した値を後で変えるか別の値の中で渡すもの（`runStray`）と、ほかは対象外
 - `to_enum`・`enum_for`（組み込みの値と Struct。`size` の3つの場合を分ける）
 - ArithmeticSequence を添字にした `Array#[]`・`slice`
 - Hash・Set・Struct・Data の `hash` を中身から作る
@@ -53,7 +54,8 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - 誤りの修正: 凍結した配列への `a[i] = v` の、負の範囲外の添字（`frozenStoreName`）
 - 誤りの修正: `split` に渡した、文面が空白1つで `x` の印のある正規表現（`reSplitProgOf?`）。補題の前提は増えていない
 - 誤りの修正: `size` が個数を決めないクラスの、大きい `each_slice`・`each_cons`（`enumBufE`）
-- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`・`to_enum_each_line.rb`・`next_beside_ensure.rb`・`each_slice_nil_size.rb`
+- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`・`to_enum_each_line.rb`・`next_beside_ensure.rb`・`each_slice_nil_size.rb`・
+  `next_beside_kept_value.rb`・`struct_size_member_enum.rb`
 
 ## 信頼する基盤
 
@@ -68,6 +70,8 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - `harness/source_rewrite_value_ivars.rb`: 組み込みの値の `@x` の表を読む `__sr_slot` を `__sr_value_slot` に変え、Struct の書き換えの名前と分けた
 - `harness/source_rewrite_value_ops.rb`: String の `sum` に `to_int` を持つ値を渡したら、対象外で止める
 - `harness/library_sources/range_values.rb`: 終わりのない文字列の範囲は、次の文字列を、ブロックを呼ぶ前に作る
+- `harness/library_sources/core_struct.rb`: `select`・`filter` を足し、`each` などの Enumerator にメンバーの数を渡す
+- `harness/source_rewrite_cursors.rb`: `each_slice` の塊は、渡したら新しい配列にする。もとが `Enumerator.new` の `reverse_each` は `next` を読まない
 - 検査の土台 `harness/enum_makers_prelude.rb`: 書き換えが置く `__sr_yielder` などの CRuby での定義（信頼する基盤ではない）
-- 検査: `enum-maker-check`（`harness/enum_maker_check.rb`）
+- 検査: `enum-maker-check`（`harness/enum_maker_check.rb`）。半分は、`next` の途中で値や受け手を変える形
 - `harness/rewrite_mix_check.rb`: 組み込みのクラスを開き直したために CRuby の `require` が壊れて LoadError になる組み合わせは、比べない

@@ -13,3 +13,4 @@
 - Assigning to a frozen array at a negative index before its start, such as `a[-9] = 5`, raises `IndexError` in CRuby mode, as in CRuby.
 - `String#split` with the regular expression `/ /x` splits at each space, as in CRuby, instead of at every character.
 - `each_slice` and `each_cons` with a huge count raise `ArgumentError` for a class whose `size` returns `nil`, as in CRuby.
+- Changing an array that `next` returned from `each_slice` on an `Enumerator.new` value no longer changes the next slice.
