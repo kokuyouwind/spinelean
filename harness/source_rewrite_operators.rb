@@ -888,13 +888,16 @@ module SourceRewrite
 
     def equality(n, bang)
       raise GiveUp if n.safe_navigation?
-      # nil・true・文字列・Symbol の `==` は、右辺のメソッドを呼ばない
-      return if literal?(n.receiver) && !n.receiver.is_a?(Prism::IntegerNode) && !n.receiver.is_a?(Prism::FloatNode)
+      # nil・true・文字列・Symbol の `==` は、右辺のメソッドを呼ばない。文字列は、右辺が to_str を持てば右辺の `==` に聞く
+      return if literal?(n.receiver) && !(n.receiver.is_a?(Prism::StringNode) && text_like?) && !n.receiver.is_a?(Prism::IntegerNode) && !n.receiver.is_a?(Prism::FloatNode)
 
       plain_arguments(n)
       helper(:==, 1)
       @edits[n] = -> { "#{bang}#{helper_name(:==, 1)}(#{text(n.receiver)}, #{list(n)})" }
     end
+
+    # to_str を定義するクラスがあるか
+    def text_like? = @nodes.grep(Prism::DefNode).any? { |d| d.name == :to_str }
 
     # `xs.index(v)`・`xs.count(v)`
     def search?(n)
@@ -1080,12 +1083,12 @@ module SourceRewrite
       "#{names.map { "v.respond_to?(:#{_1})" }.join(" || ")} ? #{PREFIX}out_of_model(\"join of an object with to_str or to_ary\") : #{PREFIX}text(v)"
     end
 
-    # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。配列と Hash の `==` は、要素の `==` を呼ぶ
+    # 数の `==` は、右辺が数でなければ右辺の `==` に聞く。文字列の `==` は、右辺が to_str を持つときだけ聞く。配列と Hash の `==` は、要素の `==` を呼ぶ
     def equality_text(theirs)
       return "" if theirs.empty?
 
       eq = helper_name(:==, 1)
-      "r.is_a?(Numeric) && (#{theirs}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
+      "#{text_like? ? "(r.is_a?(Numeric) || r.is_a?(String) && a.respond_to?(:to_str))" : "r.is_a?(Numeric)"} && (#{theirs}) ? (a.#{op_name(:==)}(r) ? true : false) : " \
         "r.is_a?(Array) && a.is_a?(Array) ? r.size == a.size && (0...r.size).all? { |i| r[i].equal?(a[i]) || #{eq}(r[i], a[i]) } : " \
         "r.is_a?(Hash) && a.is_a?(Hash) ? r.size == a.size && r.keys.all? { |k| a.key?(k) && (r.fetch(k).equal?(a.fetch(k)) || #{eq}(r.fetch(k), a.fetch(k))) } : "
     end

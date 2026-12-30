@@ -23,6 +23,7 @@ module SourceRewrite
   #   f(a: x, b: y, a: z)              f(b: (x; y), a: z)
   #   f(*a, a.pop, k: 1)               f(*a, (__sr_out_of_model(…); a.pop), k: 1)
   #   class C; begin; def f = 1; end; end   class C; def f = 1; end
+  #   x += v                           x = x + (v)                             （組み込みのクラスに `+` を定義したとき）
   #   $_・String === $0                nil・true                               （代入も `gets` もないとき）
   class PlainFormPass < Pass
     include MethodTable
@@ -33,6 +34,9 @@ module SourceRewrite
     # 書いた場所で答えが違うもの。`define_method` のブロックでは、外側のメソッドのものになる
     OUTER = [Prism::YieldNode, Prism::NextNode, Prism::BreakNode, Prism::RedoNode, Prism::RetryNode, Prism::SuperNode, Prism::ForwardingSuperNode, Prism::DefNode].freeze
 
+    OPERATOR_WRITES = [Prism::LocalVariableOperatorWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::GlobalVariableOperatorWriteNode, Prism::ClassVariableOperatorWriteNode,
+                       Prism::IndexOperatorWriteNode, Prism::CallOperatorWriteNode].freeze
+
     private
 
     def plan
@@ -40,9 +44,11 @@ module SourceRewrite
 
       @nodes.each do |n|
         kept = @edits.dup
+        shared = @shared.dup
         form(n)
       rescue GiveUp
         @edits = kept
+        @shared = shared
       end
       prepend_definitions { STORE } if @store
     end
@@ -61,16 +67,58 @@ module SourceRewrite
       when Prism::GlobalVariableReadNode then global(n)
       when Prism::KeywordHashNode then repeated_keys(n)
       when Prism::BeginNode then plain_begin(n)
+      when *OPERATOR_WRITES then operator_write(n)
       end
     end
 
-    # クラスの本体に文として書いた、rescue も ensure もない `begin … end` は、中の文を並べるのと同じ。def があるときだけ外す
+    # 組み込みのクラスに定義し直した演算子の `x += v`。`x = x + (v)` と書けば、CorePass が演算子の呼び出しとして読む
+    def operator_write(n)
+      return unless core_operators.include?(n.binary_operator)
+      raise GiveUp if heredocs_in?(n)
+
+      case n
+      when Prism::IndexOperatorWriteNode
+        ks = n.arguments&.arguments || []
+        raise GiveUp if n.safe_navigation? || n.block || ks.empty? || ks.any? { |k| [Prism::SplatNode, Prism::KeywordHashNode].any? { k.is_a?(_1) } }
+
+        r = temp
+        at = ks.map { temp }
+        @edits[n] = lambda do
+          "(#{r} = (#{text(n.receiver)}); #{at.zip(ks).map { |t, k| "#{t} = (#{text(k)}); " }.join}#{r}[#{at.join(", ")}] = #{r}[#{at.join(", ")}] #{n.binary_operator} (#{text(n.value)}))"
+        end
+      when Prism::CallOperatorWriteNode
+        raise GiveUp if n.safe_navigation?
+
+        own = n.receiver.is_a?(Prism::SelfNode)
+        r = own ? "self" : temp
+        @edits[n] = -> { "(#{"#{r} = (#{text(n.receiver)}); " unless own}#{r}.#{n.read_name} = #{r}.#{n.read_name} #{n.binary_operator} (#{text(n.value)}))" }
+      else
+        # shared がグローバル変数にした変数は、その名前で書く
+        name = @edits.key?(n) ? @shared.fetch(n.name) : n.name
+        @edits[n] = -> { "#{name} = #{name} #{n.binary_operator} (#{text(n.value)})" }
+      end
+    end
+
+    # このファイルが開いた組み込みのクラスに書いた、演算子の def の名前
+    def core_operators
+      @core_operators ||= @nodes.grep(Prism::DefNode).select { |d| d.name.match?(/\A\W/) && d.receiver.nil? && (c = owner_class(d)) && CORE_NAMES.include?(c.name) }.map(&:name).uniq
+    end
+
+    # クラスの本体か `class_eval` のブロックに文として書いた、rescue も動く ensure もない `begin … end` は、中の文を並べるのと同じ。def があるときだけ外す
     def plain_begin(n)
       up = @parent[n]
-      return unless n.begin_keyword_loc && [n.rescue_clause, n.else_clause, n.ensure_clause].none? && n.statements&.body&.any?(Prism::DefNode)
-      return unless up.is_a?(Prism::StatementsNode) && space?(@parent[up])
+      still = n.ensure_clause.nil? || (n.ensure_clause.statements&.body || []).all? { [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::SymbolNode].include?(_1.class) }
+      return unless n.begin_keyword_loc && [n.rescue_clause, n.else_clause].none? && still && n.statements&.body&.any?(Prism::DefNode)
+      return unless up.is_a?(Prism::StatementsNode) && (space?(@parent[up]) || opening_block?(@parent[up]))
 
-      @edits[n] = -> { render(n.begin_keyword_loc.end_offset, n.end_keyword_loc.start_offset, [n.statements]) }
+      last = n.ensure_clause || n.end_keyword_loc
+      from, to = last.is_a?(Prism::Location) ? [n.end_keyword_loc.start_offset] * 2 : [last.location.start_offset, n.end_keyword_loc.start_offset]
+      @edits[n] = -> { render(n.begin_keyword_loc.end_offset, from, [n.statements]) + "\n" * @src.byteslice(from, to - from).count("\n") }
+    end
+
+    # `K.class_eval do … end` のブロックか
+    def opening_block?(b)
+      b.is_a?(Prism::BlockNode) && (c = @parent[b]).is_a?(Prism::CallNode) && %i[class_eval module_eval].include?(c.name) && c.arguments.nil?
     end
 
     # `f(a: x, b: y, a: z)` の、後ろに同じキーがある組は、値を読むだけで渡らない（渡る Hash の並びは b、a）。

@@ -90,7 +90,8 @@ module SourceRewrite
     end
 
     def object_ivar(m, x)
-      raise GiveUp if @subs.any?
+      # 継承したクラスの値の変数も、同じ表に持つ。値を写すものと、名前で変数を読むものがあれば、どちらの写しかを見分けない
+      raise GiveUp if @subs.any? && (!TABLED.include?(m.klass.to_s) || code.match?(/\b(?:dup|clone|merge|compact|instance_variable\w*)\b/n))
 
       # `defined?(@x)` の中は書き換えが残らないので、`defined?` ごと書き換える
       asked = enclosing(x, Prism::DefinedNode)
@@ -104,7 +105,7 @@ module SourceRewrite
       @ivar_kinds[kind] = true
       raise GiveUp if @ivar_kinds.size > 1
       raise GiveUp if m.klass == :Hash && code.match?(COPYING)
-      if kind == :table
+      if kind == :table && @subs.empty?
         copy_calls
         ask_table
       end

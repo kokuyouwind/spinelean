@@ -2,6 +2,7 @@
 
 require_relative "source_rewrite_core_facts"
 require_relative "source_rewrite_dispatch"
+require_relative "source_rewrite_list_changes"
 require_relative "source_rewrite_list_values"
 
 module SourceRewrite
@@ -13,11 +14,13 @@ module SourceRewrite
   #   class C; def f = 1 unless method_defined?(:f); end      class C; def f = 1; end
   #
   # 答えは、ファイルの定義と同じ名前のメソッドを、名前のないクラス（写し）に上から順に定義していって、本物の CRuby に尋ねる。
-  # ファイルのコードは動かさない。写しで追えない定義（def の中の define_method、条件つきの def など）が1つでもあれば、何も書き換えない。
+  # ファイルのコードは動かさない。写しで追えない定義（def の中の define_method、条件つきの def など）があれば、
+  # それが変えうるクラスに尋ねるところは書き換えない（source_rewrite_list_changes.rb）。変えうるクラスがわからなければ、何も書き換えない。
   # 値にしたクラスに尋ねる形は source_rewrite_list_values.rb。
   class ListPass < Pass
     include Prelude
     include ListValues
+    include ListChanges
     include CoreFacts
 
     WORDS = /\b(?:#{(LISTS + ASKS.map { _1.to_s.chomp("?") }).join("|")})\b/n
@@ -56,10 +59,11 @@ module SourceRewrite
       @tops = []
       @core = Hash.new { |h, k| h[k] = {} }
       @queries = []
+      @asked_in = {}.compare_by_identity
       @seen = {}.compare_by_identity
       @root.statements.body.each.with_index(1) { |s, i| statement(s, Object, []) if @at = i }
       # `defined?(private :f)` の中は動かない
-      raise GiveUp if @nodes.any? { |n| changes?(n) && !@seen[n] && enclosing(n, Prism::DefinedNode).nil? && !never_run?(n) }
+      leave_changed(@nodes.select { |n| changes?(n) && !@seen[n] && enclosing(n, Prism::DefinedNode).nil? && !never_run?(n) && !dropped_block?(n) })
 
       @queries.each { |q| answer(q) }
       prepend_definitions { @list_helpers.join.b } if @list_helpers
@@ -113,7 +117,11 @@ module SourceRewrite
         ask_inside(s, space, path, later: true)
         define(s, space, path)
       when Prism::AliasMethodNode
-        seen(s) { change(space) { |k| k.alias_method(s.new_name.unescaped, s.old_name.unescaped) } }
+        new, old = s.new_name.unescaped.to_sym, s.old_name.unescaped.to_sym
+        # 組み込みの public のメソッドの別名は、名前だけを覚える
+        return seen(s) { @core[space.real][new] = :public } if space.is_a?(Core) && @core[space.real].empty? && space.real.public_method_defined?(old)
+
+        seen(s) { change(space) { |k| k.alias_method(new, old) } }
       when Prism::UndefNode
         seen(s) { s.names.each { |x| change(space) { |k| k.undef_method(x.unescaped) } } }
       when Prism::SingletonClassNode
@@ -135,6 +143,7 @@ module SourceRewrite
         next unless x.is_a?(Prism::CallNode) && ((LISTS + ASKS).include?(x.name) || @class_asks.include?(x))
 
         v = value(x, late && later_def?(x) ? nil : space, path)
+        @asked_in[x] = space
         @queries << Query.new(x, late, v, *(late ? runs(x) : [0, 0])) if v
       end
       visit.(n, later)
@@ -391,7 +400,9 @@ module SourceRewrite
       end
 
       holds = truth(s.predicate, space, path)
-      raise GiveUp if holds.nil? || (s.is_a?(Prism::IfNode) && s.subsequent.is_a?(Prism::IfNode)) || !@parent[s].is_a?(Prism::StatementsNode) || heredocs_in?(s)
+      # どちらを通るかわからない定義は、変えうるクラスだけを見る
+      return ask_inside(s, space, path) if holds.nil?
+      raise GiveUp if (s.is_a?(Prism::IfNode) && s.subsequent.is_a?(Prism::IfNode)) || !@parent[s].is_a?(Prism::StatementsNode) || heredocs_in?(s)
 
       holds = !holds if s.is_a?(Prism::UnlessNode)
       taken, dead = holds ? parts : parts.reverse
