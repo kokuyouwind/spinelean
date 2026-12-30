@@ -28,7 +28,7 @@ def program : Program := [
   .expr (.pOut [(.send (.var "r") "%slice_after" [(.int 2)])]),
   .expr (.pOut [(.send (.var "r") "%slice_after" [(.int 9)])]),
   .expr (.pOut [(.send (.range (.int 1) (.int 1) true) "%slice_after" [(.int 1)])]),
-  .expr (.pOut [(.sendBlock (.var "r") "%slice_after" [] ["v"] ["v"] (.seq (.printOut [(.var "v")]) (.binop .eq (.binop .mod (.var "v") (.int 3)) (.int 0))))]),
+  .expr (.pOut [(.sendBlock (.var "r") "%slice_after" [] ["v"] ["v"] (.seq (.printOut [(.var "v")]) (.binop .eq (.ite (.isA (.var "v") "Range") (.send (.var "v") "%range_mod" [(.int 3)]) (.binop .mod (.var "v") (.int 3))) (.int 0))))]),
   .expr (.pOut [(.sendBlock (.arr [(.int 5), (.int 1), (.int 2), (.int 6), (.int 3)]) "%slice_before" [] ["v"] ["v"] (.binop .gt (.var "v") (.int 4)))]),
   .expr (.pOut [(.sendBlock (.hash [.nil, (.sym "a"), (.int 1), (.sym "b"), (.int 2), (.sym "c"), (.int 3)]) "%slice_after" [] ["k", "v"] ["k", "v"] (.send (.var "v") "even?" []))])]
 

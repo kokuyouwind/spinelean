@@ -13,7 +13,11 @@ docs/decisions/2026-12-30-exception-range-rest.md
 
 ## 主張の変更
 
-STATEMENTS_PLACEHOLDER
+凍結した主張は変えていない。補題を1つ弱めた。
+
+- `dispatch_frange_include_range`（FloatRangeMoreLemmas.lean、`(lo..hi).include?(Range)` は false）に、前提「`lo` と `hi` がどちらも nil ではない」を
+  足した。`nil..nil` は前は対象外で、値として作れなかった。CRuby の `(nil..nil).include?(1..2)` は TypeError になるので、前提がないと成り立たない。
+  この補題を使う証明はほかにない
 
 ## 意味論の範囲
 

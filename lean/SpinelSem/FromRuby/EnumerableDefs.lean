@@ -158,10 +158,10 @@ def program : Program := [
   .defn «__enum___no_false»,
   .expr (.assign "xs" (.arr [(.int 3), (.int 1), (.int 4), (.int 1), (.int 5), (.int 9), (.int 2), (.int 6)])),
   .expr (.pOut [(.callBlock "__enum_partition" [(.var "xs")] ["x"] ["x"] (.send (.var "x") "odd?" []))]),
-  .expr (.pOut [(.callBlock "__enum_group_by" [(.var "xs")] ["x"] ["x"] (.binop .mod (.var "x") (.int 3)))]),
+  .expr (.pOut [(.callBlock "__enum_group_by" [(.var "xs")] ["x"] ["x"] (.ite (.isA (.var "x") "Range") (.send (.var "x") "%range_mod" [(.int 3)]) (.binop .mod (.var "x") (.int 3))))]),
   .expr (.pOut [(.callBlock "__enum_min_by" [(.var "xs")] ["x"] ["x"] (.send (.binop .sub (.var "x") (.int 4)) "abs" []))]),
   .expr (.pOut [(.callBlock "__enum_max_by" [(.var "xs")] ["x"] ["x"] (.neg (.var "x")))]),
-  .expr (.pOut [(.callBlock "__enum_minmax_by" [(.var "xs")] ["x"] ["x"] (.binop .mod (.var "x") (.int 4)))]),
+  .expr (.pOut [(.callBlock "__enum_minmax_by" [(.var "xs")] ["x"] ["x"] (.ite (.isA (.var "x") "Range") (.send (.var "x") "%range_mod" [(.int 4)]) (.binop .mod (.var "x") (.int 4))))]),
   .expr (.pOut [(.call "__enum_minmax" [(.var "xs")])]),
   .expr (.pOut [(.callBlock "__enum_minmax" [(.var "xs")] ["a", "b"] ["a", "b"] (.send (.var "b") "<=>" [(.var "a")]))]),
   .expr (.pOut [(.call "__enum_minmax" [(.arr [])])]),
@@ -188,7 +188,7 @@ def program : Program := [
   .expr (.rescue (.call "__enum_minmax" [(.arr [(.int 2), (.sym "a")])]) [{ classes := ["ArgumentError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.rescue (.call "__enum_tally" [(.var "xs"), (.bool false)]) [{ classes := ["TypeError"], var := some (.var "e") }] [(.puts [(.send (.var "e") "message" [])])]),
   .expr (.pOut [(.binop .eq (.callBlock "__enum_partition" [(.var "xs")] ["x"] ["x"] (.binop .gt (.var "x") (.int 3))) (.sendBlock (.var "xs") "partition" [] ["x"] ["x"] (.binop .gt (.var "x") (.int 3))))]),
-  .expr (.pOut [(.binop .eq (.callBlock "__enum_min_by" [(.var "xs")] ["x"] ["x"] (.binop .mod (.var "x") (.int 5))) (.sendBlock (.var "xs") "min_by" [] ["x"] ["x"] (.binop .mod (.var "x") (.int 5))))]),
+  .expr (.pOut [(.binop .eq (.callBlock "__enum_min_by" [(.var "xs")] ["x"] ["x"] (.ite (.isA (.var "x") "Range") (.send (.var "x") "%range_mod" [(.int 5)]) (.binop .mod (.var "x") (.int 5)))) (.sendBlock (.var "xs") "min_by" [] ["x"] ["x"] (.ite (.isA (.var "x") "Range") (.send (.var "x") "%range_mod" [(.int 5)]) (.binop .mod (.var "x") (.int 5)))))]),
   .expr (.pOut [(.binop .eq (.callBlock "__enum_group_by" [(.var "xs")] ["x"] ["x"] (.send (.var "x") "even?" [])) (.sendBlock (.var "xs") "group_by" [] ["x"] ["x"] (.send (.var "x") "even?" [])))])]
 
 end SpinelSem.FromRuby.EnumerableDefs

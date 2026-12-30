@@ -997,7 +997,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = @held_ranges = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = @held_ranges = @held_count = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
@@ -4327,9 +4327,9 @@ module SpinelAst
     node = ->(l, r) { { t: call ? "op_call" : "binop", op:, lhs: l, rhs: r } }
     # `Range#%` は `step` と同じ数の列を作る。二項演算はヒープを持たないので、左辺が Range かもしれなければ動かして分ける
     if op == "%" && held_ranges? && !%w[int float str interp array hash binop neg].include?(lhs[:t])
-      return with_held(lhs, rhs) do |l, r|
-        { t: "if", cond: { t: "is_a", recv: l, class: "Range" }, then: { t: "send", recv: l, name: "%range_mod", args: [r] }, else: node.(l, r) }
-      end
+      split = ->(l, r) { { t: "if", cond: { t: "is_a", recv: l, class: "Range" }, then: { t: "send", recv: l, name: "%range_mod", args: [r] }, else: node.(l, r) } }
+      # 変数 % 整数のリテラルは、何度読んでも同じなので、そのまま書く
+      return lhs[:t] == "var" && rhs[:t] == "int" ? split.(lhs, rhs) : with_held(lhs, rhs, &split)
     end
     return node.(lhs, rhs) unless op == "+" && adds_enumerators?
 

@@ -179,6 +179,24 @@ module SourceRewrite
       @edits[n] = -> { "#{MAKE}(#{n.left ? value(n.left) : "nil"}, #{n.right ? value(n.right) : "nil"}, #{n.exclude_end?})" }
     end
 
+    # その場で使い切るメソッド。Range そのものは返さない
+    CONSUMERS = %i[cover? include? member? === to_a max min minmax first last map begin end].freeze
+
+    # 作り直す Range が、どれもその場で使い切られて、ほかの値としては渡らないか
+    def used_up?
+      return @used_up unless @used_up.nil?
+
+      @used_up = (ranges + made).all? do |n|
+        n = @parent[n] while @parent[n].is_a?(Prism::ParenthesesNode) || @parent[n].is_a?(Prism::StatementsNode) && @parent[@parent[n]].is_a?(Prism::ParenthesesNode)
+        up = @parent[n]
+        # `p x, y` は、値を控えてから表示する形に書き換え済み
+        up.is_a?(Prism::LocalVariableWriteNode) && up.name.start_with?("#{PREFIX}shown_") ||
+          up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && CONSUMERS.include?(up.name) ||
+          up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) &&
+            (c.name == :clamp && up.arguments.size == 1 || c.name == :p && c.receiver.nil? && @parent[@parent[c]].is_a?(Prism::ProgramNode))
+      end
+    end
+
     def value(n) = "(#{text(n)})"
 
     def make(n)
@@ -198,7 +216,7 @@ module SourceRewrite
           raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || as[0].is_a?(Prism::SplatNode)
 
           @edits[n] = -> { "#{CLAMP}(#{text(n.receiver)}, #{value(as[0])})" }
-        elsif %i[overlap? cover?].include?(n.name) && as.size == 1 && n.receiver && !(n.name == :cover? && (generated?(n) || settled?(unwrapped(as[0]))))
+        elsif %i[overlap? cover?].include?(n.name) && as.size == 1 && n.receiver && !(n.name == :cover? && (generated?(n) || settled?(unwrapped(as[0])) || used_up?))
           raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || as[0].is_a?(Prism::SplatNode)
 
           (@overlaps ||= []) << n.name
