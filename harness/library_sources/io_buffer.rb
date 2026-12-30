@@ -204,6 +204,7 @@ class Buffer
     @size - at
   end
   def size = @size
+  def __sr_io_size = @size
   def null? = @memory.nil?
   def empty? = @size.zero?
   def external? = @flags & 1 != 0
@@ -523,8 +524,8 @@ class Buffer
     a = __sr_io_reading
     c = Buffer.__sr_io_buffer(other)
     b = c.__sr_io_reading
-    return @size < c.size ? -1 : 1 if @size != c.size
-    r = a.byteslice(@at, @size).b <=> b.byteslice(c.__sr_io_at, c.size).b
+    return @size < c.__sr_io_size ? -1 : 1 if @size != c.__sr_io_size
+    r = a.byteslice(@at, @size).b <=> b.byteslice(c.__sr_io_at, c.__sr_io_size).b
     __sr_out_of_model("the size of the difference of two IO::Buffers") if $__sr_buffer_signs && r != 0
     r
   end
@@ -569,7 +570,7 @@ class Buffer
   def __sr_io_overlaps(b)
     return false if @memory.nil? || b.null? || !@memory.equal?(b.__sr_io_memory)
     c = b.__sr_io_at
-    c < @at ? @at < c + b.size : c < @at + @size
+    c < @at ? @at < c + b.__sr_io_size : c < @at + @size
   end
   def __sr_io_mask(mask)
     b = Buffer.__sr_io_buffer(mask)

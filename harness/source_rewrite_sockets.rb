@@ -72,11 +72,38 @@ module SourceRewrite
       @nodes.each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
+          next if namesake?(n) || adds_to_socket?(n)
           raise GiveUp if CLASSES.include?(n.constant_path.name) || CLASSES.include?(n.is_a?(Prism::ClassNode) && n.superclass.respond_to?(:name) ? n.superclass.name : nil)
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then raise GiveUp if CLASSES.include?(n.name)
         when Prism::WhenNode then raise GiveUp if n.conditions.any? { |c| INTEGERS.include?(c.slice) || c.is_a?(Prism::RangeNode) || (c.slice == "String" && code.match?(ADDRESS)) }
         when Prism::SymbolNode then raise GiveUp if %w[class is_a? kind_of? instance_of? + - * / % ** & | ^ < > <= >= <=>].include?(n.unescaped) && @nodes.grep(Prism::CallNode).any? { |x| free_port?(x) }
         when Prism::CallOperatorWriteNode, Prism::IndexOperatorWriteNode then raise GiveUp if @nodes.grep(Prism::CallNode).any? { |x| free_port?(x) }
+        end
+      end
+    end
+
+    # `module Cable; class Socket; …; end; end` のように中に作った、名前だけが同じクラスか。短い名前で読むのは、どのクラス・モジュールの中でもないところだけ
+    def namesake?(n)
+      return false unless n.constant_path.is_a?(Prism::ConstantReadNode) && enclosing(n, Prism::ClassNode, Prism::ModuleNode) && CLASSES.include?(n.name)
+      return false if n.is_a?(Prism::ClassNode) && n.superclass
+
+      @nodes.of(Prism::ConstantReadNode).none? { |c| c.name == n.name && !c.equal?(n.constant_path) && enclosing(c, Prism::ClassNode, Prism::ModuleNode).then { |k| k && !k.constant_path.equal?(c) } }
+    end
+
+    # トップレベルに書いた `class BasicSocket; def probe = …; end`。足すのが、代わりのクラスにも本物にもない名前のメソッドだけで、
+    # 中から受け手なしや self で呼ぶのも、このクラスが足したものだけのもの
+    def adds_to_socket?(n)
+      return false unless n.is_a?(Prism::ClassNode) && n.superclass.nil? && n.constant_path.is_a?(Prism::ConstantReadNode) && CLASSES.include?(n.name) && whole_statement?(n)
+
+      body_defs(n).all? do |d|
+        next false unless d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name.match?(/\A[a-z]\w*[?!]?\z/) && !d.name.match?(AddedMethods::CALLED) && !known_name?(d.name)
+
+        descendants(d).drop(1).none? do |x|
+          case x
+          when Prism::CallNode then (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && known_name?(x.name) && !%i[public_send].include?(x.name)
+          when Prism::DefNode, Prism::SuperNode, Prism::ForwardingSuperNode then true
+          else x.class.name.match?(/::(?:InstanceVariable|ClassVariable)/)
+          end
         end
       end
     end

@@ -1386,9 +1386,11 @@ module Files__sr
   def self.__sr_displayed(x)
     if x.is_a?(String)
       Files__sr.shown(x)
+    elsif x.is_a?(Symbol)
+      Files__sr.shown(x.to_s)
     elsif x.is_a?(Array)
       x.each { |y| Files__sr.__sr_displayed(y) }
-    elsif !(x.nil? || true == x || false == x || x.is_a?(Integer))
+    elsif !(x.nil? || true == x || false == x || x.is_a?(Integer) || x.is_a?(Float))
       __sr_out_of_model("a value that may contain the name of a temporary directory")
     end
     x

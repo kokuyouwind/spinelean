@@ -741,7 +741,7 @@ module SourceRewrite
       m = names_of(arguments(n).first(1))[0]
       rest = arguments(n).drop(1)
       r = n.receiver
-      raise GiveUp if n.safe_navigation? || n.block || heredocs_in?(n) || n.slice.include?("\n") || rest.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::SplatNode) && !(rest.one? && a.expression.is_a?(Prism::LocalVariableReadNode)) || a.is_a?(Prism::KeywordHashNode) }
+      raise GiveUp if n.safe_navigation? || (n.block && !n.block.is_a?(Prism::BlockNode)) || heredocs_in?(n) || n.slice.include?("\n") || rest.any? { |a| a.is_a?(Prism::ForwardingArgumentsNode) || a.is_a?(Prism::SplatNode) && !(rest.one? && a.expression.is_a?(Prism::LocalVariableReadNode)) || a.is_a?(Prism::KeywordHashNode) }
       raise GiveUp if r.nil? && !enclosing(n, Prism::DefNode)
 
       list = everywhere { r.nil? || r.is_a?(Prism::SelfNode) ? [instance_check(n, m, "x"), single_check(n, m, "x")].compact : checks(n, m, "x") }
@@ -754,7 +754,7 @@ module SourceRewrite
       @edits[n] = lambda do
         now = everywhere { r.nil? || r.is_a?(Prism::SelfNode) ? [instance_check(n, m, t), single_check(n, m, t)].compact : checks(n, m, t) }
         head = ["#{t} = ".b + (r ? text(r) : "self".b), *vs.zip(rest).map { |v, a| "#{v} = ".b + text(a) }].join("; ".b)
-        "(".b + head + "; ".b + guarded(now, "#{t}.#{m}(#{vs.zip(rest).map { |v, a| a.is_a?(Prism::SplatNode) ? "*#{v}" : v }.join(", ")})") + ")".b
+        "(".b + head + "; ".b + guarded(now, "#{t}.#{m}(#{vs.zip(rest).map { |v, a| a.is_a?(Prism::SplatNode) ? "*#{v}" : v }.join(", ")})".b + (n.block ? " ".b + text(n.block) : "".b)) + ")".b
       end
     end
 

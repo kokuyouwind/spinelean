@@ -21,7 +21,7 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 
 ## 主張の変更
 
-凍結した主張は変えていない。凍結していない補題 12 個に前提を足した（弱める変更）。`scripts/StatementDump.lean` で main と全定数を照合した一覧。
+凍結した主張は変えていない。凍結していない補題 12 個に前提を足した（弱める変更。2026-12-30 にユーザーが承認）。`scripts/StatementDump.lean` で main と全定数を照合した一覧。
 どれも、新しく読めるようになった値では、元の主張が正しくなくなるため。
 
 | 補題 | 足した前提 | 理由 |
@@ -52,7 +52,7 @@ docs/decisions/2026-12-29-blockless-enumerable.md
 - 受け手や引数にユーザーのオブジェクトを持つ Enumerator の表示
 - 誤りの修正: 凍結した配列への `a[i] = v` の、負の範囲外の添字（`frozenStoreName`）
 - 誤りの修正: `split` に渡した、文面が空白1つで `x` の印のある正規表現（`reSplitProgOf?`）。補題の前提は増えていない
-- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`
+- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`・`to_enum_each_line.rb`
 
 ## 信頼する基盤
 

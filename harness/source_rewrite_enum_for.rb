@@ -19,6 +19,8 @@ module SourceRewrite
     ITERATORS = %i[each map collect flat_map select filter find_all reject filter_map each_with_index each_slice each_cons each_with_object reverse_each].freeze
     # Enumerable のメソッドで、値を1つずつ（each_with_index・each_with_object は2つずつ）渡すもの
     ENUMERABLES = (ITERATORS + %i[each_entry min_by max_by sort_by group_by partition]).freeze
+    # 開き直したクラスの中の `to_enum(:m)` を、組み込みのメソッドの Enumerator に読むクラス
+    CORE_OWNERS = %w[Array Hash Range String Integer].freeze
     # 渡された `&b` を、値の数を変えずに呼ぶメソッドと、その数。Hash では数が違うもの（HASHY）は、Hash を使わないファイルだけ
     FORWARDS = { each: 1, map: 1, collect: 1, flat_map: 1, filter_map: 1, reverse_each: 1, each_slice: 1, each_cons: 1, times: 1, upto: 1, downto: 1, each_char: 1, each_byte: 1,
                  each_with_index: 2, select: 1, filter: 1, reject: 1 }.freeze
@@ -40,7 +42,6 @@ module SourceRewrite
       # Enumerator の rewind は、受け手に rewind があれば呼ぶ
       return if code.match?(/(?:\bdef\s+(?:\w+\.)?|:|\balias\s+)rewind\b/n)
 
-      @external = @nodes.of(Prism::CallNode, Prism::SymbolNode).any? { |n| names?(n, EXTERNAL) }
       @asks_size = code.match?(/(?:\.\s*|&:|:)size\b/n)
       @pushes = {}.compare_by_identity
       @yielding = {}
@@ -103,6 +104,9 @@ module SourceRewrite
 
       near = defs_of(t.name).select { |x| ancestors(at).include?(container(x)) }
       if near.empty?
+        # 開き直した組み込みのクラスの中の、組み込みのメソッド（`class Integer; def ticks = to_enum(:times); end`）
+        return explicit(t) if at.is_a?(Prism::ClassNode) && CORE_OWNERS.include?(at.constant_path.slice) && defs_of(t.name).empty?
+
         raise GiveUp unless at.is_a?(Prism::ClassNode) && enumerable?(at)
 
         return wrapper(t, defs_of(:each), "self", "@#{PREFIX}r", count: enumerable_count(t))
@@ -174,7 +178,7 @@ module SourceRewrite
       # このファイルのクラスのメソッドでなければ、組み込みの値の Enumerator（意味論の `toEnumO`）
       builtin = ->(r, as) { "#{PREFIX}to_enum#{"_sized" if t.size}(#{[r, ":#{t.name}", *as].join(", ")})" }
       if defs.empty? && mixed.empty?
-        @edits[t.node] = -> { builtin.(text(t.node.receiver), values(t)) }
+        @edits[t.node] = -> { builtin.(t.node.receiver ? text(t.node.receiver) : "self", values(t)) }
         return
       end
 
@@ -187,7 +191,7 @@ module SourceRewrite
       body = t.keys.empty? ? builtin.("r", names(t)) : "#{PREFIX}out_of_model(\"to_enum of this value\")"
       body = "if #{asks.(mixed)} then #{@made} else #{body} end" unless mixed.empty?
       body = "if #{asks.(owners.map(&:name).uniq)} then #{new} else #{body} end" unless defs.empty?
-      @edits[t.node] = -> { "#{f}(#{[text(t.node.receiver), *values(t)].join(", ")})" }
+      @edits[t.node] = -> { "#{f}(#{[t.node.receiver ? text(t.node.receiver) : "self", *values(t)].join(", ")})" }
       "#{made}def #{f}(#{params.join(", ")}); #{body}; end; ".b
     end
 

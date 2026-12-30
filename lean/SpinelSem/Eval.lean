@@ -19436,7 +19436,9 @@ def toEnumO (mark v : Value) (g : String) (args : List Value) (st : St) : Outcom
   match args with
   | [] =>
     -- `harness/library_sources` の本体が、自分の値を1つずつ渡すメソッドのブロックなしに使う
-    if (toEnumPlain c).contains g || (mark matches .nil && userObjClass st.heap c) then mk named .nil
+    if (toEnumPlain c).contains g || (mark matches .nil && userObjClass st.heap c) then
+      -- 引数のない `each_line` は、ブロックなしの呼び出しと同じに `"\n"` を覚える（nil は、区切りのない `each_line(nil)`）
+      mk named (if c = "String" ∧ g = "each_line" then .str "\n" else .nil)
     else if g = "each" then
       if ["Enumerator", "Enumerator::Chain", "Enumerator::Product"].contains c then mk (if c = "Enumerator" then "%each_enum" else "%each_vis") .nil
       else if ["Integer", "Float", "String", "Symbol", "NilClass", "TrueClass", "FalseClass"].contains c || userObjClass st.heap c then mk "each" .nil
