@@ -1307,7 +1307,10 @@ module SpinelAst
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
     # 文字列リテラルの `.freeze` は、プログラムが凍結を調べる（`frozen?` か FrozenError を書く）ときだけ、凍結した String をヒープに置く
     # 2つの String が同じオブジェクトかを調べる（`equal?`）ときも置く（docs/decisions/2026-12-27-object-identity.md）
-    @asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty? && !@required.include?("stringio")
+    asks_same = !find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :equal? }.empty?
+    @asks_same = asks_same && !@required.include?("stringio")
+    # StringIO のあるプログラムでは、同じ文面の `-"..."` が同じオブジェクトになることを写せない
+    @hides_same = asks_same && !@asks_same
     @freeze_literals = @asks_same || calls.any? { _1.name == :frozen? } ||
                        !find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :FrozenError }.empty? ||
                        frozen_literal_changed?(root)
@@ -5889,6 +5892,7 @@ module SpinelAst
     if BINOPS.include?(name) && args.size == 1
       binop_node(name, recv, args[0])
     elsif name == "-@" && args.empty? && @freeze_literals && recv[:t] == "str" && node.receiver.is_a?(Prism::StringNode)
+      raise Unsupported, "-\"...\" beside equal? in a program with StringIO (#{loc(node)})" if @hides_same
       @asks_same ? conv_call("%fstr", recv) : frozen_str(recv[:v])
     elsif name == "-@" && args.empty?
       @uses_num ? { t: "send", recv: recv, name: "-@", args: [] } : { t: "neg", arg: recv }
