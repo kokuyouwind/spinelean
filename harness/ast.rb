@@ -997,7 +997,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = @held_ranges = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
