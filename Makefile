@@ -228,6 +228,7 @@ check-multi: string-identity-check
 check-multi: struct-base-check
 check-multi: super-check
 check-multi: sym-block-check
+check-multi: thread-file-stop-check
 check-multi: time-class-check
 check-multi: time-value-check
 check-multi: utf8-check
@@ -913,6 +914,11 @@ class-stop-check: $(LEAN_DEP)
 .PHONY: core-stop-check
 core-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_stop_check.rb --count 400
+
+# ファイル・スレッド・Fiber・ソケット・システムコールの例外と to_enum の書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-file-thread-block-stops.md）の、ランダムな差分テスト
+.PHONY: thread-file-stop-check
+thread-file-stop-check: $(LEAN_DEP)
+	$(CRUBY) harness/thread_file_stop_check.rb --count 400
 
 # 引数・ブロック・列挙・ファイル・スレッドの書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-block-and-file-stops.md）の、ランダムな差分テスト
 .PHONY: block-stop-check

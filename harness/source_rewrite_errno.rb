@@ -36,10 +36,11 @@ module SourceRewrite
       own = own_constants
       reads = reads.reject { |n| own_module?(n) || own_constant?(n, own) }
       return if reads.empty?
-      raise GiveUp if code.match?(HIDDEN) || @nodes.any?(Prism::DefinedNode)
+      raise GiveUp if code.match?(HIDDEN) || @nodes.of(Prism::DefinedNode).any? { |n| n.slice.match?(/\b(?:Errno|SystemCallError|errno)\b/) }
       raise GiveUp if code.match?(/\brespond_to\?/n) && code.match?(/:errno\b/n)
       raise GiveUp if !code.include?("class FileData__sr") && (code.gsub(PLACED, "").scan(REAL).uniq.any? { |w| !only_scope?(w) } || code.match?(/\.reopen\b/n))
 
+      @carried = reads.any? { |n| n.name == :Errno && @parent[n].is_a?(Prism::ConstantPathNode) && carried?(@parent[n]) }
       reads.each { |n| n.name == :Errno ? number(n) : parent_class(n) }
       used = ERRORS.keys & reads.filter_map { |n| @parent[n].name if n.name == :Errno }
       asked = @nodes.grep(Prism::CallNode).select { |n| n.name == :errno && n.receiver }
@@ -50,6 +51,7 @@ module SourceRewrite
     end
 
     # REAL の語 w を、モジュールの名前と `w::X` の w にだけ使っているか。定数を読むだけなら、システムコールの例外は起きない
+    # （`Process::CLOCK_…` は数なので、メソッドを呼んでも起きない）
     def only_scope?(w)
       return false unless w.match?(/\A[A-Z]/)
 
@@ -62,7 +64,7 @@ module SourceRewrite
         up = @parent[n]
         next n.equal?(up.constant_path) if up.is_a?(Prism::ModuleNode) || up.is_a?(Prism::ClassNode)
 
-        up.is_a?(Prism::ConstantPathNode) && n.equal?(up.parent) && !(@parent[up].is_a?(Prism::CallNode) && up.equal?(@parent[up].receiver))
+        up.is_a?(Prism::ConstantPathNode) && n.equal?(up.parent) && (up.name.start_with?("CLOCK_") || !(@parent[up].is_a?(Prism::CallNode) && up.equal?(@parent[up].receiver)))
       end
     end
 
@@ -93,12 +95,26 @@ module SourceRewrite
       descendants(host).none? { |x| x.is_a?(Prism::ConstantReadNode) && x.name == :Errno && !x.equal?(n) } && @nodes.grep(Prism::ClassNode).none? { |c| descendants(c).any? { |x| x.is_a?(Prism::ConstantReadNode) && x.name == :Errno && !x.equal?(n) } } or raise GiveUp
     end
 
-    # `Errno::X` は、rescue・比べる相手・raise・new だけに書いてあるもの
+    # 値として持ち回る `Errno::X` か（`k = Errno::ENOENT`・`mk(Errno::ENOENT, "f")`・`{ Errno::ENOENT => 1 }`）。どこで new や raise をするかが文面からは
+    # わからないので、1つでもあれば、文を補うのは代わりのクラスの initialize にする
+    def carried?(path)
+      up = @parent[path]
+      case up
+      when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::ArrayNode, Prism::AssocNode then true
+      when Prism::ArgumentsNode then (c = @parent[up]).is_a?(Prism::CallNode) && !ASKS.include?(c.name) && !(c.receiver.nil? && %i[p puts raise].include?(c.name))
+      else false
+      end
+    end
+
+    # `Errno::X` は、rescue・比べる相手・raise・new と、値として持ち回るところだけに書いてあるもの
     def number(n)
       path = @parent[n]
       raise GiveUp unless path.is_a?(Prism::ConstantPathNode) && path.parent.equal?(n) && ERRORS.key?(path.name)
 
       up = @parent[path]
+      # `Errno::ENOENT::Errno`
+      return @edits[up] = -> { ERRORS[path.name][0].to_s } if up.is_a?(Prism::ConstantPathNode) && up.name == :Errno && path.equal?(up.parent)
+      return if carried?(path)
       return if asked?(path)
       return made(up, path, up.arguments&.arguments.to_a) if up.is_a?(Prism::CallNode) && up.receiver.equal?(path) && up.name == :new
       raise GiveUp unless up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && c.receiver.nil?
@@ -111,7 +127,14 @@ module SourceRewrite
     # 文を補った raise か new
     def made(call, path, rest, head = "")
       # FilePass の代わりのクラスが、文を自分で作ったもの
-      return if rest.size == 1 && rest[0].is_a?(Prism::InterpolatedStringNode) && rest[0].slice.match?(/\A"\#\{(?:Files__sr\.)?#{PREFIX}failed\(/)
+      if rest.size == 1 && rest[0].is_a?(Prism::InterpolatedStringNode) && rest[0].slice.match?(/\A"\#\{(?:Files__sr\.)?#{PREFIX}failed\(/)
+        raise GiveUp if @carried && head.empty?
+
+        @edits[call] = -> { "raise(#{path.slice}.new(#{text(rest[0])}, :#{PREFIX}made))" } if @carried
+        return
+      end
+      return if @carried
+
       raise GiveUp if rest.size > 1 || rest.any? { |a| [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].any? { |k| a.is_a?(k) } } || heredocs_in?(call) || call.block
 
       words = ERRORS[path.name][1].inspect
@@ -126,15 +149,24 @@ module SourceRewrite
     def asked?(n)
       up = @parent[n]
       return true if up.is_a?(Prism::RescueNode) || up.is_a?(Prism::WhenNode)
-      return true if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && %i[=== == !=].include?(up.name)
+      return true if up.is_a?(Prism::CallNode) && up.receiver.equal?(n) && (%i[=== == !=].include?(up.name) || (%i[to_s name inspect].include?(up.name) && up.arguments.nil? && up.block.nil?))
 
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && ASKS.include?(c.name)
     end
 
+    # 2つ目の引数は、本物では関数の名前。FilePass の代わりのクラスが文を自分で作ったときの印にも使う
+    def own_text(k)
+      return "" unless @carried
+
+      "def initialize(m = nil, at = nil); super(:#{PREFIX}made == at ? m : at.nil? ? #{PREFIX}errno_text(#{ERRORS[k][1].inspect}, m) : #{PREFIX}out_of_model(\"a system call error with the name of a function\")); end; "
+    end
+
     def definitions(used, asked)
       "class SystemCallError < StandardError; end; " \
-        "#{"module Errno; def self.#{PREFIX}library = nil; #{used.map { |k| "class #{k} < SystemCallError; end; " }.join}end; " if used.any?}" \
-        "def #{PREFIX}errno_text(t, m); return t if m.nil?; raise(TypeError, \"no implicit conversion of \#{m.class} into String\") unless m.is_a?(String); \"\#{t} - \#{m}\"; end; " \
+        "#{"module Errno; def self.#{PREFIX}library = nil; #{used.map { |k| "class #{k} < SystemCallError; #{own_text(k)}end; " }.join}end; " if used.any?}" \
+        "def #{PREFIX}errno_text(t, m); return t if m.nil?; #{"#{PREFIX}out_of_model(\"the message of a system call error that is converted\") if !m.is_a?(String) && m.respond_to?(:to_str); " if code.include?("to_str")}" \
+        "raise(TypeError, \"no implicit conversion of true into String\") if true == m; raise(TypeError, \"no implicit conversion of false into String\") if false == m; " \
+        "raise(TypeError, \"no implicit conversion of \#{m.class} into String\") unless m.is_a?(String); \"\#{t} - \#{m}\"; end; " \
         "#{"def #{PREFIX}errno(e); #{used.map { |k| "return #{ERRORS[k][0]} if e.is_a?(Errno::#{k}); " }.join}#{own_errno? ? "e.errno" : "#{PREFIX}out_of_model(\"errno of this value\")"}; end; " if asked}"
     end
   end

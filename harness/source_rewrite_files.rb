@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_added_methods"
+require_relative "source_rewrite_awaited_threads"
 require_relative "source_rewrite_dispatch"
 require_relative "source_rewrite_libraries"
 require_relative "source_rewrite_sockets"
@@ -15,6 +17,8 @@ module SourceRewrite
   # （パスに入れて、ファイルの操作にだけ渡す）のときだけ印の文字列にする。はじめの状態で結果が変わる使い方は、動いたら対象外で止める
   class FilePass < Pass
     include Prelude
+    include AddedMethods
+    include AwaitedThreads
     include SocketForms
 
     SOURCES = %w[files directories].map { |x| File.join(__dir__, "library_sources", "#{x}.rb") }.freeze
@@ -89,6 +93,7 @@ module SourceRewrite
         # File.basename の値は、わからない部分があれば動いたときに止めることにして、もう1度調べる
         @names = Hash.new { |h, k| h[k] = {} }
         @checked = {}.compare_by_identity
+        @valued = @anywhere = nil
         taint
       end
       @reads.each { |n| constant(n) unless @reopened.key?(@parent[n]) }
@@ -119,6 +124,9 @@ module SourceRewrite
 
     # IoBufferPass が置いた `class IO; class Buffer; …; end; end` か
     def buffer_home?(n) = n.is_a?(Prism::ClassNode) && n.name == :IO && n.slice.start_with?("class IO; def #{PREFIX}library")
+
+    # IoBufferPass が読んだ、トップレベルの `class IO::Buffer; …; end` か
+    def buffer_reopening?(n) = n.is_a?(Prism::ClassNode) && n.constant_path.slice == "IO::Buffer" && whole_statement?(n) && @nodes.grep(Prism::ClassNode).any? { |c| buffer_home?(c) }
 
     # `File.delete(x) if File.exist?(x)` と `Dir.mkdir(x) unless Dir.exist?(x)`。はじめに x があってもなくても、後では同じになる
     def tidy(n)
@@ -176,9 +184,6 @@ module SourceRewrite
       as = as[0...-1]
       raise GiveUp if as.empty? || as.any? { |a| a.is_a?(Prism::SplatNode) } || as.size - 1 > places.size || heredocs_in?(n)
 
-      # 書いた順に計算する値は1つまで
-      raise GiveUp if hash.elements.count { |e| !e.is_a?(Prism::AssocNode) || !simple_value?(e.value) } > 1
-
       given = hash.elements.to_h do |e|
         raise GiveUp unless e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !e.value.is_a?(Prism::ImplicitNode)
 
@@ -187,8 +192,8 @@ module SourceRewrite
       (@keyword_calls ||= []) << [:File, [true, :"#{PREFIX}#{made}"]] unless dir
       # `Dir.glob("*", 1, flags: 0)` は、キーワードの方を使う
       over = made == :glob && as.size == 2 && given[0] && simple_value?(as[1])
-      # 位置を入れ替えるなら、計算する値が、ほかの値の変数を書き換えうる
-      raise GiveUp if given.keys != given.keys.sort && given.values.any? { |v| !simple_value?(v) } && given.values.any?(Prism::LocalVariableReadNode)
+      # 位置を入れ替えるなら、書いた順に計算する値は1つまで
+      raise GiveUp if given.keys != given.keys.sort && (given.values.count { |v| !simple_value?(v) } > 1 || (given.values.any? { |v| !simple_value?(v) } && given.values.any?(Prism::LocalVariableReadNode)))
       raise GiveUp if given.size != hash.elements.size || (given.keys.min < as.size - 1 && !over)
 
       as = [as[0]] if over
@@ -301,6 +306,20 @@ module SourceRewrite
       end
     end
 
+    # クラスの中の `def open(path); …; end` か `def self.open(path); …; end` で、このファイルに受け手のない `open(…)` がないもの。Kernel#open は private なので、
+    # `x.open(…)` はこの def（か、File・Dir と書いた `File.open(…)`）だけを呼ぶ
+    def apart_open?(d)
+      return false unless d.name == :open && (d.receiver.nil? || d.receiver.is_a?(Prism::SelfNode)) && enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::BlockNode, Prism::SingletonClassNode).then { |c| c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) }
+
+      @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::SuperNode, Prism::ForwardingSuperNode).none? do |n|
+        case n
+        when Prism::CallNode then n.name == :open && (n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode))
+        when Prism::SymbolNode then n.unescaped == "open"
+        else enclosing(n, Prism::DefNode)&.name == :open
+        end
+      end
+    end
+
     # トップレベルに書いた `class Object; def tag = …; end`・`module Kernel; …; end`。足すのが、ファイルや代わりのクラスにはない名前の、ふつうのメソッドだけのもの
     def adds_apart?(n)
       return false unless n.constant_path.is_a?(Prism::ConstantReadNode) && %i[Object Kernel].include?(n.name) && @root.statements.body.any? { |s| s.equal?(n) } && n.body.is_a?(Prism::StatementsNode)
@@ -343,17 +362,18 @@ module SourceRewrite
       raise GiveUp if lazy? && redefined?(:each_line, :IO, :File)
       # `/tmp` と Dir.tmpdir は同じ場所のことが多いが、代わりのファイルでは別の名前になる
       raise GiveUp if code.match?(/\b(?:mk)?tmpdir\b/n) && @nodes.grep(Prism::StringNode).any? { |n| n.unescaped.b.start_with?("/tmp") }
-      raise GiveUp if code.match?(sockets? ? SOCKET_HIDDEN : HIDDEN) || (code.match?(/\brespond_to\?/n) && code.match?(/:size\b/n)) || (code.match?(/\bStringIO\b/n) && !code.match?(/require\s*\(?\s*["']stringio["']/n))
+      shown = awaited_only? ? code.gsub(/\bThread\b/n, "nil") : code
+      raise GiveUp if without_value_evals(shown).match?(sockets? ? SOCKET_HIDDEN : HIDDEN) || (code.match?(/\brespond_to\?/n) && code.match?(/:size\b/n)) || (code.match?(/\bStringIO\b/n) && !code.match?(/require\s*\(?\s*["']stringio["']/n))
 
       @nodes.each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
-          next if buffer_home?(n) || @reopened.key?(n) || adds_apart?(n)
+          next if buffer_home?(n) || buffer_reopening?(n) || @reopened.key?(n) || adds_apart?(n)
           raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:File|IO|Dir|Object|Kernel|StringIO|Process|Errno|SystemCallError)\b/) || (n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\A(?:::)?(?:File|IO|Dir)\b/))
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then raise GiveUp if models.include?(n.name)
         when Prism::XStringNode, Prism::InterpolatedXStringNode, Prism::DefinedNode, Prism::ForwardingArgumentsNode, Prism::MatchLastLineNode then raise GiveUp
         when Prism::CallNode then raise GiveUp if %i[to_io to_path ~].include?(n.name) || (n.name == :select && n.receiver.nil?)
-        when Prism::DefNode then raise GiveUp if %i[puts print printf open require p].include?(n.name)
+        when Prism::DefNode then raise GiveUp if %i[puts print printf open require p].include?(n.name) && !apart_open?(n)
         when Prism::ConstantPathNode
           raise GiveUp if n.slice.match?(/\A(?:::(?:File|IO|Dir)|Process)\b/)
         end
@@ -475,6 +495,7 @@ module SourceRewrite
         c = @parent[@parent[@parent[up]]] if @parent[up].is_a?(Prism::KeywordHashNode)
         raise GiveUp unless model_call?(c) && c.receiver.name == :Dir && up.value.equal?(n) && up.key.slice == "base:"
       when Prism::CallNode then receiver(n, up)
+      when Prism::BlockArgumentNode then block_value(@parent[up])
       else raise GiveUp
       end
     end
@@ -487,9 +508,74 @@ module SourceRewrite
       case up
       when Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode, Prism::WhileNode, Prism::UntilNode, Prism::EnsureNode then nil
       when Prism::DefNode then name(:def, up.name)
-      when Prism::BlockNode then heat(@parent[up])
+      when Prism::BlockNode then block_value(@parent[up])
       when Prism::RescueNode then raise GiveUp
       else heat(up)
+      end
+    end
+
+    # 呼び出し c に渡したブロックの値が行く先。c の値と、このファイルのメソッドなら、その中の yield と `b.call`。
+    # どのメソッドがブロックを受け取るかが名前からわからなければ、ブロックを動かしうる所の全部
+    def block_value(c)
+      return if (@valued ||= {}.compare_by_identity)[c]
+
+      @valued[c] = true
+      heat(c)
+      return block_run_anywhere unless c.is_a?(Prism::CallNode)
+      return defined_value(c) if %i[define_method define_singleton_method].include?(c.name)
+
+      made = c.name == :new ? :initialize : c.name
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == made }
+      block_run_anywhere if NAMED_LATER.include?(c.name) || @nodes.of(Prism::SymbolNode).any? { |n| n.unescaped.b == made.to_s.b } || (defs.empty? && !BUILTIN.key?(c.name) && !known_name?(c.name))
+      defs.each do |d|
+        inside = descendants(d)
+        inside.each { |x| heat(x) if x.is_a?(Prism::YieldNode) }
+        inside.each { |x| block_value(@parent[x]) if x.is_a?(Prism::BlockArgumentNode) && x.expression.nil? }
+        block_run_anywhere if inside.any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+        b = d.parameters&.block
+        inside.each { |x| block_read(x) if x.is_a?(Prism::LocalVariableReadNode) && x.name == b.name } if b.is_a?(Prism::BlockParameterNode) && b.name
+      end
+    end
+
+    # 呼ぶメソッドの名前を引数で受け取る呼び出し
+    NAMED_LATER = %i[send __send__ public_send].freeze
+    # Proc を動かすメソッド
+    RUNS = %i[call () yield [] ===].freeze
+
+    # `define_method(:f) { … }` のブロックの値は、f の値
+    def defined_value(c)
+      a = c.arguments&.arguments.to_a[0]
+      raise GiveUp unless a.is_a?(Prism::SymbolNode)
+
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).each do |n|
+        n.is_a?(Prism::CallNode) ? (heat(n) if n.name.to_s == a.unescaped) : (raise GiveUp if n.unescaped == a.unescaped && !n.equal?(a))
+      end
+    end
+
+    # 値のわからない部分を含むものを返すブロックを入れた変数を、読むところ
+    def block_read(x)
+      up = @parent[x]
+      case up
+      when Prism::CallNode
+        return heat(up) if up.receiver.equal?(x) && RUNS.include?(up.name)
+        return if up.receiver.equal?(x) && %i[nil? arity lambda? class is_a? parameters !].include?(up.name)
+      when Prism::BlockArgumentNode then return block_value(@parent[up])
+      when Prism::IfNode, Prism::UnlessNode then return if up.predicate.equal?(x)
+      end
+      block_run_anywhere
+    end
+
+    # ほかの所に渡って、どの呼び出しが動かすかわからないブロック
+    def block_run_anywhere
+      return if @anywhere
+
+      @anywhere = true
+      raise GiveUp if @nodes.of(Prism::SymbolNode).any? { |n| RUNS.include?(n.unescaped.to_sym) }
+
+      @nodes.of(Prism::YieldNode).each { |n| heat(n) }
+      @nodes.grep(Prism::CallNode).each do |n|
+        heat(n) if n.receiver && RUNS.include?(n.name)
+        block_value(n) if n.block.is_a?(Prism::BlockArgumentNode)
       end
     end
 
@@ -505,15 +591,14 @@ module SourceRewrite
 
       if model_call?(c)
         raise GiveUp unless ALL_PATHS.include?(c.name) || args.arguments.first.equal?(n) || (c.receiver.name == :Dir && c.name == :[])
-        return parameters(c.block.is_a?(Prism::BlockNode) ? c.block.parameters : raise(GiveUp)) if %i[glob chdir].include?(c.name) && c.block
+        return c.block.is_a?(Prism::BlockNode) ? parameters(c.block.parameters) : handed_block(c) if %i[glob chdir].include?(c.name) && c.block
         return @checked[c] = true if @checked && %i[basename readlink].include?(c.name)
 
         heat(c) if PATH_VALUES.include?(c.name) || c.name == :mktmpdir
       elsif c.name == :+ then heat(c)
       elsif cut?(c) || compared?(c) then nil
       elsif c.name == :call
-        # どの lambda かはわからないので、全部を見る
-        @nodes.of(Prism::LambdaNode, Prism::BlockNode).each { |x| parameters(x.parameters) if x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::BlockNode) && %i[lambda proc new].include?(@parent[x].name)) }
+        any_proc
       elsif c.name == :open && c.receiver.nil? && args.arguments.first.equal?(n) then nil
       elsif %i[p puts print].include?(c.name) && c.receiver.nil? && !n.is_a?(Prism::SplatNode)
         # 中身に、わからない部分があれば、動いたときに止める
@@ -522,10 +607,25 @@ module SourceRewrite
         made = c.name == :new ? :initialize : c.name
         defs = @nodes.grep(Prism::DefNode).select { |d| d.name == made }
         # 組み込みのクラスにない名前なら、受け手が何でも、このファイルの def のどれかを呼ぶ
-        raise GiveUp if defs.empty? || (c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode) && c.name != :new && (BUILTIN.key?(c.name) || known_name?(c.name)))
+        raise GiveUp if defs.empty? || (c.receiver && !c.receiver.is_a?(Prism::SelfNode) && !c.receiver.is_a?(Prism::ConstantReadNode) && c.name != :new && !(c.name == :open && defs.all? { |d| apart_open?(d) }) && (BUILTIN.key?(c.name) || known_name?(c.name)))
 
         defs.each { |d| (one = receiving(n, args, d.parameters)) ? name(:local, one.name) : parameters(d.parameters) }
       end
+    end
+
+    # どの Proc が受け取るかわからないので、全部を見る。`&block` で受け取ったブロックも Proc になる
+    def any_proc
+      kept = @nodes.of(Prism::DefNode).select { |d| d.parameters&.block.is_a?(Prism::BlockParameterNode) }.map(&:name)
+      @nodes.of(Prism::LambdaNode, Prism::BlockNode).each do |x|
+        parameters(x.parameters) if x.is_a?(Prism::LambdaNode) || (x.is_a?(Prism::BlockNode) && (%i[lambda proc new].include?(@parent[x].name) || kept.include?(@parent[x].name)))
+      end
+    end
+
+    # `Dir.chdir(dir, &block)` が、渡されたブロックに渡す dir
+    def handed_block(c)
+      raise GiveUp unless c.block.is_a?(Prism::BlockArgumentNode) && c.block.expression.is_a?(Prism::LocalVariableReadNode)
+
+      any_proc
     end
 
     # 引数 n を受け取る仮引数。必ず渡す引数だけの def で、位置から決まるときだけ
