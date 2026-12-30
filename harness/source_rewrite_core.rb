@@ -911,7 +911,8 @@ module SourceRewrite
 
     # 開いたクラスのメソッドの中の、レシーバのない呼び出し
     def own_call(m, x)
-      return if @late_lists&.key?(x)
+      # ほかの段が置いた補助の関数は、組み込みのクラスにもこのファイルにもない
+      return if @late_lists&.key?(x) || x.name.start_with?(PREFIX)
 
       k = core(m.klass)
       # Kernel の関数（puts・raise など）と、トップレベルのメソッド
