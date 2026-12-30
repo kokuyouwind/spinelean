@@ -10,6 +10,15 @@ Struct と Data の代わりのクラス（`harness/library_sources/core_struct.
 Struct をクラスに書き換えたファイルでは、`instance_variable_get` があると、表を足していないのに「もう足した」と読み違え、
 定義のない関数を呼んで、対象外で止まっていた。ValueIvarPass の関数の名前を `__sr_ivar_row` に変えた。
 
+## 同じ回に、種を変えた検査で見つけたこと
+
+- `socket-check`: `getc` などで先読みした後の `recv_nonblock`・`recvfrom_nonblock` の IOError は、CRuby では「recvfrom for buffered IO」。
+  書き換えのクラスは、待つ `recv` と同じ「recv for buffered IO」と答えていた。前からの誤り
+- `proc-check`: `f[*xs, k: 1]` で数が合わない lambda の given は、CRuby では `&b` の有無で1つ違う。意味論はこの形を対象外で止めるが、
+  検査は「読めない文面」のときしか、この違いを認めていなかった。意味論を動かして、対象外で止まることを確かめてから認める
+- `regexp-syntax-check`: CRuby の `scan` が ArgumentError（negative string size）になる正規表現があり、検査が止まった。CRuby が断る正規表現と
+  同じに捨てる
+
 ## 検査
 
 - PR の検査で見つからなかったのは、`struct-base-check` が書き換えたファイルを10本に1本だけ動かしていたため。どのファイルが当たるかは並びで

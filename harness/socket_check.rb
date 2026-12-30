@@ -139,7 +139,7 @@ def endings
 end
 
 # 種を変えた検査で見つかった形。続けて書いた小さい分は、相手の ACK が来るまで送られないことがあるので、届いた分だけを読むと対象外になる
-FOUND = [<<~'HELD'].freeze
+FOUND = [<<~'HELD', <<~'BUFFERED'].freeze
   require "socket"
   v = TCPServer.new("127.0.0.1", 0)
   a = TCPSocket.new("127.0.0.1", v.addr[1])
@@ -156,6 +156,16 @@ FOUND = [<<~'HELD'].freeze
   b.write("xyz")
   p a.recv_nonblock(4)
 HELD
+  require "socket"
+  def t; yield; rescue IOError => x; p x.class, x.message; end
+  a, b = Socket.pair(Socket::AF_UNIX, Socket::SOCK_STREAM, 0)
+  b.write("abc")
+  p a.getc
+  t { a.recv(5) }
+  t { a.recv_nonblock(5) }
+  t { a.recvfrom(5) }
+  t { a.recvfrom_nonblock(5) }
+BUFFERED
 
 if $PROGRAM_NAME == __FILE__
   opts = { seed: 7, count: 200 }

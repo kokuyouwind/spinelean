@@ -121,7 +121,8 @@ while cases.size < count
     # 後戻りが爆発するものは、CRuby でも終わらない
     Timeout.timeout(1) { text.scan(Regexp.new(src, opts)) }
     cases << [src, opts, text]
-  rescue RegexpError, Timeout::Error
+  rescue RegexpError, Timeout::Error, ArgumentError
+    # CRuby の scan が、当たりの始まりと終わりを取り違えて「negative string size」の ArgumentError になる正規表現がある
     rejected += 1
   end
 end

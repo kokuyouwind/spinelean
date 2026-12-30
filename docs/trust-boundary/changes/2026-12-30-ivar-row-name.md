@@ -18,3 +18,4 @@
 
 - `source_rewrite_value_ivars.rb`: 値のインスタンス変数を引く関数の名前を `__sr_slot` から `__sr_ivar_row` に変えた。Struct と Data の代わりの
   クラスのメソッドと重ならない。信頼する内容は変わらない
+- `harness/library_sources/sockets.rb`: 先読みがあるときの IOError の文を、待たない受け取りでは「recvfrom for buffered IO」にした
