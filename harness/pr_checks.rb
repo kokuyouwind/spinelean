@@ -38,7 +38,7 @@ class PrChecks
     "ast_private.rb" => %w[missing-method-check object-method-check own-name-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check],
     "exception_identity.rb" => %w[error-fields-check object-identity-check],
-    "exception_names.rb" => %w[error-fields-check],
+    "exception_names.rb" => %w[error-fields-check exception-range-check],
     "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check str-sym-check string-form-check string-identity-check],
     "library_sources/block_calls.rb" => %w[block-form-check],
     "library_sources/core_calls.rb" => %w[core-call-check late-call-check],

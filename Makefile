@@ -171,6 +171,7 @@ check-multi: enum-block-value-check
 check-multi: enum-maker-check
 check-multi: error-fields-check
 check-multi: exc-cause-check
+check-multi: exception-range-check
 check-multi: exit-check
 check-multi: fiber-check
 check-multi: file-check
@@ -1085,6 +1086,12 @@ bare-call-check: $(LEAN_DEP)
 .PHONY: error-fields-check
 error-fields-check: $(LEAN_DEP)
 	$(CRUBY) harness/error_fields_check.rb
+
+# Symbol でない札の catch / throw、例外の name、Range の cover?・step・% の、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-30-exception-range-rest.md）
+.PHONY: exception-range-check
+exception-range-check: $(LEAN_DEP)
+	$(CRUBY) harness/exception_range_check.rb
 
 # クラスや名前を実行時に決める呼び出しの書き換え（harness/source_rewrite_kinds.rb・source_rewrite_class_texts.rb・source_rewrite_list_values.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-27-reflection-calls.md）
 .PHONY: reflection-call-check

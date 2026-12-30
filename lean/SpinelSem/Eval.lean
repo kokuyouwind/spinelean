@@ -23437,7 +23437,11 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
   | .frange (.int a) .nil x, "step", [.obj "Rational" fs] =>
     if mode = .spinel then (.error (.outOfModel "an endless Range#step with a Rational (Spinel mode)"), st)
     else numObjStepO blk bound v (.int a) .nil (.obj "Rational" fs) x st
-  | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
+  | .frange lo hi x, "step", [s] =>
+    -- 同じ文字列の端では幅を足さないので、幅の種類によらず始まりだけを渡す
+    if let .str b := (if lo = hi then lo else .nil) then
+      catchBrkO (blockLoop blk (strPlusNext b "" (some b) x) 0 bound st) (fun _ st' => (.ok v, st'))
+    else fstepO blk bound v lo.toValue hi.toValue s x st
   -- 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
   | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
