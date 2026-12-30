@@ -24,7 +24,7 @@ module SourceRewrite
                   respond_to_missing? const_missing superclass ancestors _load call to_proc].freeze
     # 値を作るメソッドを置き換えてよいクラス。どれも、リテラルや組み込みのメソッドが値を作るときには、置き換えたものを呼ばない
     # （Set.new は Enumerable#to_set が、例外の new は raise が呼ぶ）
-    MAKES = { new: %i[Array Hash String Range Time Regexp Random File Dir], allocate: %i[Array Hash String], :[] => %i[Array Hash String Dir],
+    MAKES = { new: %i[Array Hash String Range Time Regexp Random File Dir Enumerator], allocate: %i[Array Hash String], :[] => %i[Array Hash String Dir],
               open: %i[File Dir IO] }.freeze
     # `allocate` が作る値
     BLANKS = { Array: "[]", Hash: "{}", String: "String.new" }.freeze
@@ -60,17 +60,20 @@ module SourceRewrite
       # `File` などの中身を、ほかの段が置いたクラス
       raise GiveUp if n.body.body.first.then { |d| d.is_a?(Prism::DefNode) && d.name == :__sr_library }
       # private は、クラスを開き直すと元に戻る
-      raise GiveUp if heredocs_in?(n) || n.body.body.any? { |d| !d.is_a?(Prism::DefNode) && !d.is_a?(Prism::AliasMethodNode) }
+      raise GiveUp if heredocs_in?(n) || n.body.body.any? { |d| !d.is_a?(Prism::DefNode) && !d.is_a?(Prism::AliasMethodNode) && !mixes?(d) }
 
       found.map { |d| Method.new(n.name, d.name, d, n) }
     end
+
+    # `include M`。フックのあるモジュールは、plan があきらめている
+    def mixes?(d) = d.is_a?(Prism::CallNode) && d.name == :include && d.receiver.nil? && d.block.nil? && d.arguments&.arguments.to_a.all?(Prism::ConstantReadNode)
 
     def core(name) = Object.const_get(name)
 
     def check_order
       @early = {}.compare_by_identity
       @methods.group_by(&:name).each do |name, ms|
-        raise GiveUp if IMPLICIT.include?(name) || !(name == :[] || name.match?(/\A[a-z]\w*[?!]?\z/)) || ms.any? { |m| moved?(m) }
+        raise GiveUp if IMPLICIT.include?(name) || !(name == :[] || name.match?(/\A[a-z]\w*[?!]?\z/) || operator?(name)) || ms.any? { |m| moved?(m) }
 
         at = ms.map { top_index(_1.open) }
         raise GiveUp if called_before(at.max).include?(name)
@@ -85,6 +88,9 @@ module SourceRewrite
         end
       end
     end
+
+    # `def self.=~(x)`・`def self.+(x)` など、`K + x` と書いて呼ぶもの。クラスを値にしていれば、値の `+` と区別しない
+    def operator?(name) = CorePass::OPERATORS.include?(name) && !CorePass::UNARY.key?(name) && name != :[]= && !class_values?
 
     # 前の段が、組み込みの K.f の呼び出しを足したか、別の形に直したか
     def moved?(m)
@@ -114,13 +120,28 @@ module SourceRewrite
           next choose(n) if n.receiver.is_a?(Prism::ConstantReadNode) && stored?(n.receiver.name)
           raise GiveUp if n.receiver.is_a?(Prism::ConstantPathNode)
           raise GiveUp if n.receiver.is_a?(Prism::ConstantReadNode) && target(n).nil? && !separate?(n.receiver.name)
-        when Prism::SymbolNode, Prism::StringNode then raise GiveUp if names.include?(n.unescaped.b.to_sym) && !member?(n) && class_values?
+        when Prism::SymbolNode, Prism::StringNode then raise GiveUp if names.include?(n.unescaped.b.to_sym) && !member?(n) && class_values? && sendable?(n)
         when Prism::DefinedNode then raise GiveUp if descendants(n).any? { |x| x.is_a?(Prism::CallNode) && names.include?(x.name) }
         else raise GiveUp if called_names(n).any? { names.include?(_1) } && (class_values? || n.respond_to?(:receiver) && n.receiver.is_a?(Prism::ConstantReadNode))
         end
         # 名前が文面にない呼び出し
         raise GiveUp if n.is_a?(Prism::CallNode) && NAMED.include?(n.name) && n.arguments && !%i[inject reduce].include?(n.name) && !n.arguments.arguments[0].respond_to?(:unescaped) && class_values?
       end
+    end
+
+    # Symbol か文字列のリテラル n が、呼ぶメソッドの名前になりうるか。名前を渡して呼ぶ所と、名前がわからない呼び出しのほかでは、ただの値
+    TAKES_NAMES = (NAMED + %i[public_send define_method alias_method instance_method singleton_method define_singleton_method private_class_method public_class_method try]).freeze
+    def sendable?(n)
+      up = @parent[n]
+      up = @parent[up] while [Prism::ArgumentsNode, Prism::ParenthesesNode, Prism::StatementsNode].include?(up.class)
+      return true if up.is_a?(Prism::BlockArgumentNode) || up.is_a?(Prism::AliasMethodNode) || (up.is_a?(Prism::CallNode) && TAKES_NAMES.include?(up.name))
+
+      @computed_names ||= [code.match?(/\b(?:to_proc|method_missing)\b/n) || @nodes.of(Prism::CallNode, Prism::BlockArgumentNode).any? do |c|
+        next !c.expression.is_a?(Prism::SymbolNode) if c.is_a?(Prism::BlockArgumentNode)
+
+        TAKES_NAMES.include?(c.name) && c.arguments && !c.arguments.arguments[0].respond_to?(:unescaped)
+      end]
+      @computed_names[0]
     end
 
     # `Struct.new(:f)` のメンバーの名前か
@@ -282,6 +303,8 @@ module SourceRewrite
     # 呼び出し n の引数とブロックの、括弧の付いた文面
     def arguments_text(n)
       return "(".b + inner_arguments(n) + ")".b if n.name == :[] && n.opening_loc&.slice == "["
+      # `K =~ x`
+      return "(".b + render(n.message_loc.end_offset, n.location.end_offset, [n.arguments]) + ")".b if n.call_operator_loc.nil? && n.receiver && n.opening_loc.nil? && n.arguments
 
       "#{"()" if n.opening_loc.nil? && n.arguments.nil?}".b + render(n.message_loc.end_offset, n.location.end_offset, [n.arguments, n.block].compact)
     end

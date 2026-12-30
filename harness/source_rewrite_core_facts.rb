@@ -148,11 +148,19 @@ module SourceRewrite
       end
     end
 
+    # 前の段が足したクラスのメソッド d で、クラスの名前を last 番目の文より前に読まないもの。値がまだないので、呼ばれない
+    def unmade?(d, last)
+      c = enclosing(d, Prism::ClassNode)
+      return false unless c && c.name.to_s.include?(PREFIX) && @parent[@parent[c]].is_a?(Prism::ProgramNode)
+
+      @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode).none? { |x| x.name == c.name && !x.equal?(c.constant_path) && top_index(x) < last }
+    end
+
     def reach(nodes, last)
       defs = Hash.new { |h, k| h[k] = [] }
       @nodes.of(Prism::DefNode, Prism::AliasMethodNode, Prism::CallNode).each do |n|
         case n
-        when Prism::DefNode then defs[n.name] << n if top_index(n) < last
+        when Prism::DefNode then defs[n.name] << n if top_index(n) < last && !unmade?(n, last)
         when Prism::AliasMethodNode then defs[n.new_name.unescaped.to_sym] << n if n.new_name.is_a?(Prism::SymbolNode)
         when Prism::CallNode
           as = n.arguments&.arguments || []

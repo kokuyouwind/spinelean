@@ -184,6 +184,19 @@ module SourceRewrite
     # 値 x が、クラス k そのものか
     def same(k, x) = @methods.key?(:==) || @nodes.grep(Prism::DefNode).any? { |d| d.name == :== } ? "#{k}.equal?(#{x})" : "#{k} == #{x}"
 
+    # 中身のないクラス k の定義より前に、呼び出しなどの文があるか。そこから足した関数に来ると、k の名前はまだ読めない
+    def later?(k)
+      return false if @bodies.key?(k)
+
+      tops = @root.statements.body
+      at = tops.index { |x| x.is_a?(Prism::ClassNode) && x.name == k }
+      return false if at && tops.first(at).all? { |x| [Prism::ClassNode, Prism::ModuleNode, Prism::DefNode].include?(x.class) }
+      # `k.to_s` で見分けるので、名前を変えるクラスがあれば読まない
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| %i[name to_s].include?(d.name) && (d.receiver || enclosing(d, Prism::SingletonClassNode)) }
+
+      true
+    end
+
     # --- 例外の写しと凍結 ---
 
     # `e.dup`・`e.exception(m)`・`e.freeze`・`e.frozen?`。e は例外でないかもしれない
@@ -232,7 +245,7 @@ module SourceRewrite
       caused = ->(x) { @causes ? "#{s}_caused(#{x})" : x }
       each = lambda do |args|
         # 意味論は、値にした自作の例外クラスを raise できない
-        (@bodies.keys.map { |k| [k, caused[raised(k, args)]] } + @plain.map { |k| [k, "#{k}.new#{args}"] }).map { |k, e| "raise(#{e}) if #{same(k, "k")}; " }.join
+        (@bodies.keys.map { |k| [k, caused[raised(k, args)]] } + @plain.map { |k| [k, "#{k}.new#{args}"] }).map { |k, e| "raise(#{e}) if #{later?(k) ? "k.class == Class && k.to_s == \"#{k}\"" : same(k, "k")}; " }.join
       end
       out << "def #{s}_raise0(k); #{each["()"]}#{"raise(#{caused["k"]}) if k.is_a?(Exception); " if @causes}raise(k); end" if keys.include?(:raise0)
       if keys.include?(:raise1)

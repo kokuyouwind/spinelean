@@ -659,6 +659,7 @@ module SourceRewrite
       @code ||= @tree.code ||= (@tree.comments || Prism.parse(@src.dup.force_encoding(@enc)).comments).each_with_object(@src.dup) { |c, out| out[c.location.start_offset, c.location.length] = " " * c.location.length }
                      .then { |t| without_prose(t) }
                      .gsub(ADDED_TEXT) { |t| " " * t.size }
+                     .gsub(/%w\[Class Module\](?=\.in(?:dex|clude\?)\()/n) { |t| " " * t.size }
                      .gsub(/(?<=def #{PREFIX}public\(n\); )%w\[[^\]]*\]/n) { |t| " " * t.size }
                      .then { |t| t.include?("\"Basic#{PREFIX}new\"") ? t.gsub("\"BasicObject\"", " " * 13) : t }.then { Code.new(_1).freeze }
     end

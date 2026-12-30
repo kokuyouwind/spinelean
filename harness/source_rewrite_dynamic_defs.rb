@@ -445,6 +445,9 @@ module SourceRewrite
 
     def same_visibility?(ds) = ds.none? { published?(_1) } && ds.map { visibility(_1) }.uniq.size == 1 && ds.map { enclosing(_1, *SCOPES) }.uniq(&:__id__).size == 1
 
+    # 組み込みの名前に、このファイルが別の値を入れるか
+    def own_core?(name) = @nodes.of(Prism::ConstantWriteNode, Prism::ConstantTargetNode).any? { |n| n.name == name }
+
     # 定義 text を、文 at の前に置くための形
     def opened(key, d, at, text)
       # at がクラスの文なら、その外側に置く
@@ -453,7 +456,10 @@ module SourceRewrite
       return "class #{key.path[0]}; #{text}; end" if here.empty? && core?(key)
       raise GiveUp unless here.empty? && key.path.size == 1
 
-      c = @nodes.find { |n| SPACES.include?(n.class) && path(n) == key.path } || raise(GiveUp)
+      c = @nodes.find { |n| SPACES.include?(n.class) && path(n) == key.path }
+      # `def m = Integer.class_eval do def f … end` だけで開く、組み込みのクラス（new_core_method? が、もとにない名前と確かめた）
+      return "class #{key.path[0]}; #{text}; end" if c.nil? && REOPENED.include?(key.path[0]) && !own_core?(key.path[0])
+      raise GiveUp if c.nil?
       raise GiveUp unless start(c) < start(at) || @before.key?(anchor(c))
       "#{c.is_a?(Prism::ClassNode) ? "class" : "module"} #{key.path[0]}; #{text}; end"
     end

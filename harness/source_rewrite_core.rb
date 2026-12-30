@@ -658,7 +658,7 @@ module SourceRewrite
           next if up.is_a?(Prism::BlockArgumentNode)
 
           up = @parent[up] if up.is_a?(Prism::ArgumentsNode)
-          next if asks?(up)
+          next if asks?(up) || listed_later?(n, up)
           raise GiveUp if up.is_a?(Prism::AliasMethodNode) || symbol_to_proc? || @nodes.grep(Prism::BlockArgumentNode).any? { |b| !b.expression.is_a?(Prism::SymbolNode) && !block_parameter?(b) } || (up.is_a?(Prism::CallNode) && BY_NAME.include?(up.name))
         when Prism::CallNode
           # 呼ぶ名前が文面にない。RespondPass の関数は、組み込みのクラスを継いだクラスの値には、足した名前も含む表で先に答えている
@@ -684,6 +684,16 @@ module SourceRewrite
         end
       end
       raise GiveUp if @nodes.grep(Prism::ConstantWriteNode).any? { |n| CORE_NAMES.include?(n.name) }
+    end
+
+    # 足したメソッドの中の `to_enum(:f)`。ほかの段が Enumerator を作れなかったものは、そこに来たら止まる
+    def listed_later?(n, c)
+      return false unless c.is_a?(Prism::CallNode) && %i[to_enum enum_for].include?(c.name) && c.arguments.arguments[0].equal?(n) && (c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode)) && !@groups.key?(c.name) &&
+                          !heredocs_in?(c) && @methods.any? { |m| m.node && enclosing(c, Prism::DefNode).equal?(m.node) }
+
+      (@late_lists ||= {}.compare_by_identity)[c] = true
+      @edits[c] = -> { "#{PREFIX}out_of_model(\"an Enumerator of a method added to a core class\")" }
+      true
     end
 
     # トップレベルの def d と、開いたクラスの同じ名前のメソッドを、別々に扱えるか。レシーバのない呼び出しは、クラスとモジュールの外にだけあり、
@@ -735,18 +745,35 @@ module SourceRewrite
     def guard_name(n)
       a = n.arguments.arguments[0]
       a = a.expression if (rest = a.is_a?(Prism::SplatNode))
-      raise GiveUp if n.name == :alias_method || @edits[a] || heredocs_in?(n) || @subs.any? || code.match?(/\bmethod_missing\b/n)
+      raise GiveUp if n.name == :alias_method || @edits[a] || heredocs_in?(n) || code.match?(/\bmethod_missing\b/n)
 
       t = a.name.to_s if a.is_a?(Prism::LocalVariableReadNode)
       made = a.is_a?(Prism::InterpolatedSymbolNode) || a.is_a?(Prism::InterpolatedStringNode) || a.is_a?(Prism::CallNode) && a.name == :to_sym && a.receiver && a.arguments.nil? && a.block.nil? && !@groups.key?(:to_sym)
-      raise GiveUp unless t || (made && !rest)
+      raise GiveUp unless t || ((made || table_entry?(a)) && !rest)
 
-      asked = ->(v) { @groups.keys.flat_map { |k| [k.inspect, k.to_s.inspect] }.map { "#{_1} == #{v}" }.join(" || ") }
+      (@guarded ||= {}.compare_by_identity)[n] = true
+      names = @subs.empty? ? @groups.keys : (@groups.keys + SUB_NAMES + @class_functions.keys.map(&:last)).uniq
+      asked = ->(v) { names.flat_map { |k| [k.inspect, k.to_s.inspect] }.map { "#{_1} == #{v}" }.join(" || ") }
       stop = "#{PREFIX}out_of_model(\"a call of a method added to a core class by a computed name\")"
       return @edits[a] = -> { "((#{asked["#{t}#{"[0]" if rest}"]}) && #{stop}; #{t})" } if t
 
       t = temp
       @edits[a] = -> { "(#{t} = #{render(a.location.start_offset, a.location.end_offset, a.compact_child_nodes)}; (#{asked[t]}) && #{stop}; #{t})" }
+    end
+
+    # 継承したクラスの値とクラスに、書き換えで別に扱う名前。計算した名前がこれなら、組み込みのメソッドを呼ぶだけでは足りない
+    SUB_NAMES = (%i[is_a? kind_of? instance_of? class new allocate [] []= store -@ +@ dedup encode merge compact group_by tally to_set equal? method public_method methods singleton_methods respond_to? send __send__ public_send
+                    instance_eval instance_exec instance_variables instance_variable_get instance_variable_set instance_variable_defined? remove_instance_variable singleton_class extend
+                    superclass ancestors subclasses instance_methods instance_method === grep grep_v any? all? none? one? slice_before slice_after to_h transform_keys transform_keys! invert to_a to_s to_str dup clone]).freeze
+
+    # `TABLE[k]`。TABLE は1度だけ代入した Hash のリテラル
+    def table_entry?(a)
+      return false unless a.is_a?(Prism::CallNode) && a.name == :[] && a.receiver.is_a?(Prism::ConstantReadNode) && a.block.nil? && !@groups.key?(:[]) && !@subs.key?(a.receiver.name)
+
+      ws = @nodes.grep(Prism::ConstantWriteNode).select { _1.name == a.receiver.name }
+      v = ws[0]&.value
+      v = v.receiver if v.is_a?(Prism::CallNode) && v.name == :freeze && v.receiver
+      ws.size == 1 && v.is_a?(Prism::HashNode)
     end
 
     # 足した名前の値が、このファイルで作られうるか（リテラルにも、組み立てた文字列にも出てこなければ、`send(m)` の m にはならない）
@@ -884,6 +911,8 @@ module SourceRewrite
 
     # 開いたクラスのメソッドの中の、レシーバのない呼び出し
     def own_call(m, x)
+      return if @late_lists&.key?(x)
+
       k = core(m.klass)
       # Kernel の関数（puts・raise など）と、トップレベルのメソッド
       return if Object.private_method_defined?(x.name) && !k.public_method_defined?(x.name)
@@ -925,6 +954,8 @@ module SourceRewrite
       # 上のクラスの定義が置き換わると、行き先が呼び出しの時で変わる
       ups = up ? @groups[m.name].select { _1.klass == up.klass } : []
       raise GiveUp if ups.size > 1 && !@flags.key?(m.name)
+      return comparable_equal(m, x) if up.nil? && m.name == :== && %i[Integer String].include?(m.klass) && %i[<=> zero?].none? { redefined?(_1) }
+
       view = viewed?(m, owner)
       @viewed ||= view
       raise GiveUp if (owner.equal?(k) && !view) || (owner.nil? && up.nil?) || (up && owner && !(core(up.klass) <= owner))
@@ -954,6 +985,15 @@ module SourceRewrite
         text = ups.drop(1).reverse.map { |u| "#{flag_of(u)} ? #{invoke(u, SELF, args, body)} : " }.join + invoke(ups[0], SELF, args, body)
         ups.size > 1 ? "(#{text})" : text
       end
+    end
+
+    # `class Integer; def ==(o) = … super; end` の super は、上の Comparable#==。`<=>` が 0 を返すかを見る（同じ値なら、いつも 0）
+    def comparable_equal(m, x)
+      as = x.is_a?(Prism::SuperNode) ? x.arguments&.arguments || [] : passed_on(m)
+      raise GiveUp if x.block || as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || heredocs_in?(x) || m.params&.block
+
+      t, u = temp, temp
+      @edits[x] = -> { "(#{t} = #{as[0].is_a?(String) ? as[0] : argument_text(as[0])}; (#{u} = (#{SELF} <=> #{t})).nil? ? false : #{u}.zero?)" }
     end
 
     # ブロックがないと Enumerator を返すメソッド。`index` などは、引数もないとき
@@ -1061,7 +1101,8 @@ module SourceRewrite
       return "#{PREFIX}core_to_s(#{r})" if name == :to_s && @spelled && @groups.key?(:inspect) && args.empty? && block.nil?
       return kept_copy(r, name, "#{r}.#{name}#{"(#{Array(args).join(", ")})" unless args.empty?}#{block}") unless OPERATORS.include?(name)
 
-      raise GiveUp if args.is_a?(Array) && args.size != (UNARY.key?(name) ? 0 : 1) && !%i[[] []=].include?(name)
+      # `m.-(1, 2)` のように、数の合わない引数を足したメソッドだけが受け取る形。組み込みの演算子に届いたら止まる
+      return "(#{[*args, "#{PREFIX}out_of_model(\"an operator called with a wrong number of arguments\")"].join("; ")})" if args.is_a?(Array) && args.size != (UNARY.key?(name) ? 0 : 1) && !%i[[] []=].include?(name)
 
       case name
       when :[] then "#{r}[#{args.join(", ")}]"
@@ -1179,9 +1220,23 @@ module SourceRewrite
     # 引数の数が合うか（合わないときの ArgumentError は、受け手を引数にしたぶん数がずれる）
     def accepts?(m, as)
       return true if m.node.nil? && m.ivar.nil?
+      # 足りないことのない数を渡せば、数の例外は起きない
+      return true if m.params&.rest && given_at_least(m, as) >= m.requireds
       return m.params&.rest && m.requireds.zero? || (@subs.key?(m.klass) && @nodes.of(Prism::RescueNode, Prism::RescueModifierNode).none? { |n| n.is_a?(Prism::RescueNode) || n.is_a?(Prism::RescueModifierNode) }) if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
 
       m.takes?(as.count { |a| !(m.keywords? && a.is_a?(Prism::KeywordHashNode)) })
+    end
+
+    # m に渡る引数の、文面からわかる少ないほうの数
+    def given_at_least(m, as)
+      as.sum do |a|
+        case a
+        when Prism::SplatNode then a.expression.is_a?(Prism::ArrayNode) ? a.expression.elements.count { |x| !x.is_a?(Prism::SplatNode) } : 0
+        when Prism::KeywordHashNode then !m.keywords? && a.elements.any?(Prism::AssocNode) ? 1 : 0
+        when Prism::ForwardingArgumentsNode then 0
+        else 1
+        end
+      end
     end
 
     # 受け手の文面。書き換えなくてよい呼び出し（トップレベルのメソッド・クラスの関数など）は nil
@@ -1691,15 +1746,34 @@ module SourceRewrite
         return if n.receiver && literal_class(n.receiver)
         # ブロックを渡す to_h は、いつも新しい Hash を作る
         return if n.name == :to_h && n.block.is_a?(Prism::BlockNode)
-        raise GiveUp if n.block || n.safe_navigation? || (n.arguments && n.name != :to_s)
+        raise GiveUp if n.block || n.safe_navigation?
+        return (d_of(n); copy_with_arguments(n)) if n.arguments && n.name != :to_s
         return if n.arguments
 
         @plain[n.name] = true
-        d = enclosing(n, Prism::DefNode) if n.receiver.nil?
-        raise GiveUp if n.receiver.nil? && @methods.none? { _1.node.equal?(d) }
+        d_of(n)
         @edits[n] = -> { "#{PREFIX}copy_#{n.name}(#{n.receiver ? text(n.receiver) : SELF})" }
       end
       raise GiveUp if n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && %w[class dup clone to_a to_str to_h compact dedup -@ encode].include?(n.block.expression.unescaped)
+    end
+
+    # レシーバのない呼び出し n を書いた、足したメソッド
+    def d_of(n)
+      return if n.receiver
+
+      d = enclosing(n, Prism::DefNode)
+      raise GiveUp if @methods.none? { _1.node.equal?(d) }
+      d
+    end
+
+    # `to_a(*xs)`。引数がなければ写し、あれば組み込みのメソッドの例外
+    def copy_with_arguments(n)
+      as = n.arguments.arguments
+      raise GiveUp if heredocs_in?(n) || %i[dup clone].include?(n.name) || as.any? { |a| a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+
+      @plain[n.name] = true
+      r, t = temp, temp
+      @edits[n] = -> { "(#{r} = #{n.receiver ? text(n.receiver) : SELF}; #{t} = [#{as.map { |a| text(a) }.join(", ")}]; #{t}.empty? ? #{PREFIX}copy_#{n.name}(#{r}) : #{r}.#{n.name}(*#{t}))" }
     end
 
     # 組み込みの name が、継承したクラスの値を写して元のクラスの値にするもので、このファイルがその name を定義し直しているか

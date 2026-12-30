@@ -321,6 +321,8 @@ module SourceRewrite
         next n.conditions.any? { |c| class_like?(c) } if n.is_a?(Prism::WhenNode)
         next false unless n.is_a?(Prism::CallNode)
         next class_like?(n.receiver) && !n.receiver.nil? if n.name == :===
+        # 計算した名前が `is_a?` などなら、guard_name が止める
+        next false if @guarded&.key?(n)
 
         (CLASS_ARGUMENTS - %i[new raise < <= > >= <=> include? extend define_method]).include?(n.name) && (a = n.arguments&.arguments&.first) && class_like?(a) && !(a.is_a?(Prism::CallNode) && %i[send __send__ public_send].include?(n.name))
       end

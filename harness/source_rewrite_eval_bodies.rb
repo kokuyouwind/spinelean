@@ -450,12 +450,17 @@ module SourceRewrite
              end
       raise GiveUp unless kind
 
+      stmts = b.body&.body || []
+      # `Integer.class_eval { 3 }` は 3
+      if !top.equal?(n) && stmts.any? && arguments(n).empty? && b.parameters.nil? && !heredocs_in?(n) && stmts.all? { |s| constant?(s) && [s, *descendants(s)].none?(Prism::SelfNode) }
+        return splice(n, fitted(n, b, "(".b, inner(b.body)) + ")")
+      end
+
       constants(n, b, r)
       # 渡す値は、クラスの本体の中で読むことになる
       raise GiveUp if arguments(n).any? { |a| descendants(a).any? { |x| x.is_a?(Prism::SelfNode) || x.class.name.include?("::InstanceVariable") || (x.is_a?(Prism::CallNode) && x.receiver.nil?) || (x.is_a?(Prism::ConstantReadNode) && scoped_constant?(x.name)) } }
       captured(n)
       setup = locals(n, b)
-      stmts = b.body&.body || []
       body = b.body ? inner(b.body) : "".b
       value = "nil"
       if !top.equal?(n) && stmts.any?
@@ -482,6 +487,8 @@ module SourceRewrite
         ok = case up
              when Prism::LocalVariableWriteNode, Prism::GlobalVariableWriteNode, Prism::ConstantWriteNode, Prism::ParenthesesNode, Prism::StatementsNode, Prism::InstanceVariableWriteNode then !up.is_a?(Prism::StatementsNode) || up.body.size == 1
              when Prism::CallNode then up.receiver.equal?(n) || false
+             when Prism::ArrayNode, Prism::HashNode then up.elements.take_while { !_1.equal?(n) }.all? { |e| constant?(e) }
+             when Prism::AssocNode then up.key.equal?(n) || constant?(up.key)
              when Prism::ArgumentsNode then @parent[up].is_a?(Prism::CallNode) && @parent[up].block.nil? && [@parent[up].receiver, *up.arguments.take_while { !_1.equal?(n) }].compact.all? { |e| constant?(e) || steady_global?(e, n) }
              else false
              end

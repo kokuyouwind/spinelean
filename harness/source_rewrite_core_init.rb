@@ -109,7 +109,8 @@ module SourceRewrite
     UNSEEN = /\b(?:refine|protected|using|allocate|ancestors|instance_method|method_defined\?|private_method_defined\?|included_modules|include\?\s*\(?[A-Z]|instance_methods|method_added|prepended|initialize_copy|super_method|class_eval|class_exec|instance_eval|instance_exec|module_eval|const_get|Marshal|ObjectSpace|TracePoint|alias_method|define_method|undef_method|remove_method|binding|eval)\b/n
 
     def check_file(ks)
-      raise GiveUp if code.match?(UNSEEN) || code.include?(PREFIX)
+      # `__sr_1` は、前の段が値を置いた変数
+      raise GiveUp if code.match?(UNSEEN) || code.gsub(/#{PREFIX}\d+\b/n, "").include?(PREFIX)
 
       @nodes.of(Prism::ClassNode, Prism::DefNode, Prism::CallNode, Prism::SymbolNode, Prism::ConstantReadNode).each do |n|
         case n
@@ -395,6 +396,7 @@ module SourceRewrite
 
     # String.new は、キーワードがあれば initialize を呼ばずに String を作る。引数の数も、initialize より先に見る
     def text_start(ls, values, keys, block, target)
+      return text_splat(ls, values, block, target) if values.any? { splat?(_1) } && keys.empty?
       raise GiveUp if values.any? { splat?(_1) }
       return "(#{[*values, *("{#{keys.join(", ")}}" if keys.any?)].map { "(#{_1}); " }.join}raise(ArgumentError, \"wrong number of arguments (given #{values.size}, expected 0..1)\"))" if values.size > 1
       return chain_start(:String, ls, values, [], block, target) if keys.empty?
@@ -404,6 +406,12 @@ module SourceRewrite
       plain = "(#{strict}#{native(:String, values.map { v }, ["**#{h}"], nil, target)})"
       chain = chain_start(:String, ls, values.map { v }, [], block, target)
       "(#{"#{v} = (#{values[0]}); " if values.any?}#{h} = {#{keys.join(", ")}}; #{h}.empty? ? #{chain} : #{plain})"
+    end
+
+    # `String.new(*a)`。引数の数は、a を配列にしてから見る
+    def text_splat(ls, values, block, target)
+      a = temp
+      "(#{a} = [#{values.join(", ")}]; #{a}.size > 1 ? raise(ArgumentError, \"wrong number of arguments (given \#{#{a}.size}, expected 0..1)\") : #{chain_start(:String, ls, ["*#{a}"], [], block, target)})"
     end
 
     def chain_start(k, ls, values, keys, block, target)
