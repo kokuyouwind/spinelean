@@ -11707,7 +11707,7 @@ def enumrFwdNames : List String := ["map", "collect", "flat_map", "filter_map", 
 /-- ブロックの値で、止まるか、比べるか、分けるメソッドのうち、ブロックなしで Enumerator を返すようにしたもの
 （docs/decisions/2026-12-29-blockless-enumerable.md）。 -/
 def enumrSteerNames : List String :=
-  ["find", "detect", "take_while", "drop_while", "find_index", "sort_by", "group_by", "minmax_by",
+  ["find", "detect", "take_while", "drop_while", "find_index", "sort_by", "group_by", "minmax_by", "min_by", "max_by",
    "index", "rindex", "bsearch", "bsearch_index", "rfind", "transform_values", "transform_keys"] ++ enumrChangeNames
 
 /-- この Enumerator がブロックに値を2つ渡すか（`%two`）: `enumrKinds` の3つ目が true のものか、`enumrFwdNames` のもので
