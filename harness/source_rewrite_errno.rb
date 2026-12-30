@@ -165,7 +165,8 @@ module SourceRewrite
       "class SystemCallError < StandardError; end; " \
         "#{"module Errno; def self.#{PREFIX}library = nil; #{used.map { |k| "class #{k} < SystemCallError; #{own_text(k)}end; " }.join}end; " if used.any?}" \
         "def #{PREFIX}errno_text(t, m); return t if m.nil?; #{"#{PREFIX}out_of_model(\"the message of a system call error that is converted\") if !m.is_a?(String) && m.respond_to?(:to_str); " if code.include?("to_str")}" \
-        "raise(TypeError, \"no implicit conversion of \#{true == m ? \"true\" : false == m ? \"false\" : m.class} into String\") unless m.is_a?(String); \"\#{t} - \#{m}\"; end; " \
+        "raise(TypeError, \"no implicit conversion of true into String\") if true == m; raise(TypeError, \"no implicit conversion of false into String\") if false == m; " \
+        "raise(TypeError, \"no implicit conversion of \#{m.class} into String\") unless m.is_a?(String); \"\#{t} - \#{m}\"; end; " \
         "#{"def #{PREFIX}errno(e); #{used.map { |k| "return #{ERRORS[k][0]} if e.is_a?(Errno::#{k}); " }.join}#{own_errno? ? "e.errno" : "#{PREFIX}out_of_model(\"errno of this value\")"}; end; " if asked}"
     end
   end

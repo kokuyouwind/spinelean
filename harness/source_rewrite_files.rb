@@ -93,7 +93,7 @@ module SourceRewrite
         # File.basename の値は、わからない部分があれば動いたときに止めることにして、もう1度調べる
         @names = Hash.new { |h, k| h[k] = {} }
         @checked = {}.compare_by_identity
-        @valued = nil
+        @valued = @anywhere = nil
         taint
       end
       @reads.each { |n| constant(n) unless @reopened.key?(@parent[n]) }
@@ -192,7 +192,6 @@ module SourceRewrite
       (@keyword_calls ||= []) << [:File, [true, :"#{PREFIX}#{made}"]] unless dir
       # `Dir.glob("*", 1, flags: 0)` は、キーワードの方を使う
       over = made == :glob && as.size == 2 && given[0] && simple_value?(as[1])
-      # 位置を入れ替えるなら、計算する値が、ほかの値の変数を書き換えうる
       # 位置を入れ替えるなら、書いた順に計算する値は1つまで
       raise GiveUp if given.keys != given.keys.sort && (given.values.count { |v| !simple_value?(v) } > 1 || (given.values.any? { |v| !simple_value?(v) } && given.values.any?(Prism::LocalVariableReadNode)))
       raise GiveUp if given.size != hash.elements.size || (given.keys.min < as.size - 1 && !over)
@@ -515,21 +514,41 @@ module SourceRewrite
       end
     end
 
-    # 呼び出し c に渡したブロックの値が行く先。c の値と、このファイルのメソッドなら、その中の yield と `b.call`
+    # 呼び出し c に渡したブロックの値が行く先。c の値と、このファイルのメソッドなら、その中の yield と `b.call`。
+    # どのメソッドがブロックを受け取るかが名前からわからなければ、ブロックを動かしうる所の全部
     def block_value(c)
       return if (@valued ||= {}.compare_by_identity)[c]
 
       @valued[c] = true
       heat(c)
-      return unless c.is_a?(Prism::CallNode)
+      return block_run_anywhere unless c.is_a?(Prism::CallNode)
+      return defined_value(c) if %i[define_method define_singleton_method].include?(c.name)
 
       made = c.name == :new ? :initialize : c.name
-      @nodes.grep(Prism::DefNode).select { |d| d.name == made }.each do |d|
+      defs = @nodes.grep(Prism::DefNode).select { |d| d.name == made }
+      block_run_anywhere if NAMED_LATER.include?(c.name) || @nodes.of(Prism::SymbolNode).any? { |n| n.unescaped.b == made.to_s.b } || (defs.empty? && !BUILTIN.key?(c.name) && !known_name?(c.name))
+      defs.each do |d|
         inside = descendants(d)
         inside.each { |x| heat(x) if x.is_a?(Prism::YieldNode) }
         inside.each { |x| block_value(@parent[x]) if x.is_a?(Prism::BlockArgumentNode) && x.expression.nil? }
+        block_run_anywhere if inside.any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
         b = d.parameters&.block
         inside.each { |x| block_read(x) if x.is_a?(Prism::LocalVariableReadNode) && x.name == b.name } if b.is_a?(Prism::BlockParameterNode) && b.name
+      end
+    end
+
+    # 呼ぶメソッドの名前を引数で受け取る呼び出し
+    NAMED_LATER = %i[send __send__ public_send].freeze
+    # Proc を動かすメソッド
+    RUNS = %i[call () yield [] ===].freeze
+
+    # `define_method(:f) { … }` のブロックの値は、f の値
+    def defined_value(c)
+      a = c.arguments&.arguments.to_a[0]
+      raise GiveUp unless a.is_a?(Prism::SymbolNode)
+
+      @nodes.of(Prism::CallNode, Prism::SymbolNode).each do |n|
+        n.is_a?(Prism::CallNode) ? (heat(n) if n.name.to_s == a.unescaped) : (raise GiveUp if n.unescaped == a.unescaped && !n.equal?(a))
       end
     end
 
@@ -538,13 +557,26 @@ module SourceRewrite
       up = @parent[x]
       case up
       when Prism::CallNode
-        return heat(up) if up.receiver.equal?(x) && %i[call () yield [] ===].include?(up.name)
-        return if up.receiver.equal?(x)
+        return heat(up) if up.receiver.equal?(x) && RUNS.include?(up.name)
+        return if up.receiver.equal?(x) && %i[nil? arity lambda? class is_a? parameters !].include?(up.name)
       when Prism::BlockArgumentNode then return block_value(@parent[up])
       when Prism::IfNode, Prism::UnlessNode then return if up.predicate.equal?(x)
       end
-      # ほかの所に渡るので、どの Proc の呼び出しかわからない
-      @nodes.grep(Prism::CallNode).each { |c| heat(c) if %i[call ()].include?(c.name) }
+      block_run_anywhere
+    end
+
+    # ほかの所に渡って、どの呼び出しが動かすかわからないブロック
+    def block_run_anywhere
+      return if @anywhere
+
+      @anywhere = true
+      raise GiveUp if @nodes.of(Prism::SymbolNode).any? { |n| RUNS.include?(n.unescaped.to_sym) }
+
+      @nodes.of(Prism::YieldNode).each { |n| heat(n) }
+      @nodes.grep(Prism::CallNode).each do |n|
+        heat(n) if n.receiver && RUNS.include?(n.name)
+        block_value(n) if n.block.is_a?(Prism::BlockArgumentNode)
+      end
     end
 
     def argument(n, args)

@@ -175,8 +175,9 @@ class ThreadFileStopCase
       require "tmpdir"
       def f = (x = yield; #{shown = pick(["x == \"abc\"", "x.class", "File.basename(x)", "x.end_with?(\"a\")", "p x", "puts x", "puts \"<\#{x}>\"", "x.size"])})
       def g(&b) = (x = b.call; #{shown})
+      #{pick(["alias aka f", "def aka(&b) = send(:g, &b)", "def aka(&b) = keep(b)\ndef keep(q) = (x = q[]; #{shown})", "def aka(&b) = [1].each { x = b.(); #{shown} }", "define_singleton_method(:aka) { |&b| x = b.call; #{shown} }", "def aka(&b) = f(&b)"])}
       pr = proc { #{v} }
-      #{lines(2) { "try { #{pick(["f { #{v} }", "g { #{v} }", "f(&pr)", "pr.call.class", "g(&pr)"])} }" }}
+      #{lines(2) { "try { #{pick(["f { #{v} }", "g { #{v} }", "f(&pr)", "pr.call.class", "g(&pr)", "aka { #{v} }", "aka(&pr)"])} }" }}
     RUBY
   end
 
