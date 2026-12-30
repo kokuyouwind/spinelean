@@ -12024,7 +12024,7 @@ def enumrRunE : Expr :=
      .assign "%fin" (.bool false),
      .ensure (.seq (.assign enumrRes (.sendBlock .self "%each_pack" [] [enumX] [enumX, enumY, cmpVar]
        -- 値を渡して抜けるあいだに、`ensure` がまた値を渡した
-       (.ite (.var enumF) (outOfModelE "Enumerator#next on an object whose each has an ensure that yields") <|
+       (.ite (.var enumF) (.send .nil "%conv" [.str "%run_raised", .var "%run", .var "%held"]) <|
        .ite (.binop .eq (.var enumI) (.var enumrK))
          (enumSeqs [.assign "%held" (.send .nil "%conv" [.str "%run_held", .var "%run", .var enumX]), .assign enumR (.var enumX), .assign enumF (.bool true), .brk .nil])
          (enumSeqs [.assign "%run" (.send .nil "%conv" [.str "%run_step", .var "%run", .var enumX]),
@@ -20077,9 +20077,9 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
   | "%conv", [.str "%run_end", .ref _ a, r, held, v] => runEndO a r held v st
   -- 最後まで回った時（`v` は `StopIteration#result`）と、例外で抜ける時（例外が持つものは調べず、通り過ぎた値があれば止める）
   | "%conv", [.str "%run_done", .ref _ a, r, v] => if runStray a r v st then (.error strayErr, st) else (.ok ((runSame? r v).getD v), st)
-  -- 値を渡して抜けるあいだに `ensure` が例外を起こしたなら、CRuby ではまだ起きていない
+  -- 値を渡して抜けるあいだに `ensure` が例外を起こすか、また値を渡したなら、CRuby ではまだ起きていないので、出力も除いて止める
   | "%conv", [.str "%run_raised", r, held] => match held with
-    | .obj _ _ => (.error (.outOfModel "Enumerator#next on an object whose each has an ensure that raises"), { st with out := st.out.drop (runAfter 0 held st).1 })
+    | .obj _ _ => (.error (.outOfModel "Enumerator#next on an object whose each has an ensure that raises or yields"), { st with out := st.out.drop (runAfter 0 held st).1 })
     | _ => if (runPairs r "gone").isEmpty then (.ok .nil, st) else (.error strayErr, st)
   | "%conv", [.str "%struct_len", v, .sym f] =>
     (.ok (if ["each", "each_pair", "select", "filter"].contains f then ((structMembersH st.heap v.className).map fun xs => .int xs.length).getD .nil else .nil), st)

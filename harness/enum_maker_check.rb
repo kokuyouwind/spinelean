@@ -125,7 +125,7 @@ class ChangedNextCase
           yield a
           yield a.size
           #{pick(["yield a", "yield [a]", "a << 1", "yield 3"])}
-          #{pick(["yield [4]", "yield [4]", "begin; yield a; ensure; #{pick(["a << 6", "raise \"left\"", "yield 7", "a.size"])}; end"])}
+          #{pick(["yield [4]", "yield [4]", "begin; yield a; ensure; #{pick(["a << 6", "raise \"left\"", "yield 7", "puts 5; yield 7", "puts 5", "a.size"])}; end"])}
           #{pick(%w[a nil self])}
         end
         def inspect = "keep"
