@@ -3301,8 +3301,8 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   | "cover?", [.frange c d y] => if lo = .nil ∨ hi = .nil ∨ c = .nil ∨ d = .nil ∨ c.isStr = true ∨ d.isStr = true then coverAny c d y else .ok (.bool (coverRangeR lo hi x c d y))
   | "cover?", [.ref "Range__sr_v" _] => .error (.outOfModel "Range#cover? with a Range whose ends are not numbers")
   | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] =>
-    -- 端のどちらもない Range の `include?` は、何も繰り返せず比べる種類もわからない（`range_include_internal`）
-    if lo = .nil ∧ hi = .nil ∧ (f = "include?" ∨ f = "member?") then .error (.exc "TypeError" "cannot determine inclusion in beginless/endless ranges")
+    -- 端のどちらもない Range の `include?` は、数でない値なら、何も繰り返せず比べる種類もわからない（`range_include_internal`）
+    if lo = .nil ∧ hi = .nil ∧ (f = "include?" ∨ f = "member?") ∧ !["Integer", "Float", "Rational", "Complex"].contains v.className then .error (.exc "TypeError" "cannot determine inclusion in beginless/endless ranges")
     else (frangeCover lo hi x v).map .bool
   -- 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
   | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
@@ -12350,7 +12350,9 @@ def aseqLen1E : Expr := .assign aseqLenV (.binop .div (.binop .sub (aseqAt 2) (a
 `step(終わり, 幅)`。値は元のレシーバ）。 -/
 def aseqEachE : Expr :=
   .ite (.isA (aseqAt 0) "Range")
-    (.sendBlock (aseqAt 0) "step" [aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
+    -- 始まりのない列は回せない（CRuby の TypeError の文面は幅の種類による）
+    (.ite (.isA (aseqAt 1) "NilClass") (outOfModelE "iterating a beginless ArithmeticSequence")
+      (.sendBlock (aseqAt 0) "step" [aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX])))
     (.sendBlock (aseqAt 0) "step" [aseqAt 2, aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
 
 /-- `%aseq_size`（`arith_seq_size`）: どれも Integer なら `len_1 < 0` で 0、端を含まずに `始まり + 幅 * len_1` が終わりなら
@@ -12369,8 +12371,8 @@ def aseqSizeE : Expr :=
 /-- `%aseq_first`（`arith_seq_first` の引数なし）: 幅が正で始まりが終わりより大きいか、幅が負で始まりが終わりより小さいなら nil、
 ほかは始まり（Float の列でも、始まりが Integer なら Integer のまま。端を含まない `(1...1)` でも 1）。 -/
 def aseqFirstE : Expr :=
-  -- 終わりのない列は始まり
-  .ite (.isA (aseqAt 2) "NilClass") (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
+  -- 終わりのない列は始まり。始まりのない列は nil
+  .ite (.orOp (.isA (aseqAt 2) "NilClass") (.isA (aseqAt 1) "NilClass")) (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
               (.andOp (.binop .lt (aseqAt 3) (.int 0)) (.binop .lt (aseqAt 1) (aseqAt 2))))
     .nil (aseqAt 1)
 
@@ -12455,18 +12457,19 @@ def aseqStuckE (e s : Expr) : Expr := enumrNewE numStepName (.arr [e, s])
 /-- ArithmeticSequence を作る式（`num_step`・`range_step` のブロックなし）: 幅が数でなければ（NaN も）意味論の対象外、0（`0.0`・
 `-0.0` を含む）なら ArgumentError「step can't be 0」、ほかは内部の配列を受け手にした Enumerator に書き方の印 `form` を残したもの。 -/
 def aseqMakeE (b e s x form : Expr) : Expr :=
+  let mk : Expr := .send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form]
   .ite (.notOp (.orOp (.isA s "Integer") (.isA s "Float")))
     (.ite (.isA s "Rational")
-      (.ite (.binop .eq (.send s "numerator" []) (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
-        (.send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form]))
+      (.ite (.binop .eq (.send s "numerator" []) (.int 0)) (.ite (.isA b "NilClass") mk (.raiseC "ArgumentError" (.str "step can't be 0"))) mk)
       -- 数でない幅の `r.step(s)` は、ふつうの Enumerator（回すと TypeError）
       (.ite (.andOp (.isA .self "Range") (.notOp (.isA s "Complex"))) (.send (enumrNewE "step" s) aseqFormName [form])
         (.ite (.orOp (.isA .self "Range") (.isA s "Complex")) (outOfModelE "step with a step that is not a number")
           -- 数の `step(終わり, nil)` の幅は 1（`inspect` は書いた nil を出すので意味論の対象外）。ほかの値は、回すと例外になる Enumerator
           (.ite (.isA s "NilClass") (.send (.send .self "step" [e, .int 1]) aseqFormName [.sym "?"]) (aseqStuckE e s)))))
     (.ite (.binop .ne s s) (outOfModelE "step with a NaN step")
-      (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
-        (.send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form])))
+      -- 始まりのない Range だけは、幅が 0 でも作れる
+      (.ite (.binop .eq s (.int 0)) (.ite (.isA b "NilClass") mk (.raiseC "ArgumentError" (.str "step can't be 0")))
+        mk))
 
 /-- Integer・Float の `step` の2つ目の引数の既定値: 省いたら `%v` に true を入れて 1。 -/
 def aseqOptStep : Expr := .seq (.assign enumV (.bool true)) (.int 1)
@@ -13092,6 +13095,25 @@ def enumFallback (c f : String) (blk : Bool) : Bool :=
 def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
   -- 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
   enumFallback "Range" f false && !(hi = .nil && (f = "to_a" || f = "entries"))
+
+/-- 端が数でも文字列でもない Range の、幅を省いた `step`。 -/
+def stepRequiredErr : Error := .exc "ArgumentError" "step is required for non-numeric ranges"
+
+/-- 始まりのない Range のブロックなしの `step`・`%`（CRuby 4.0.4 の `range_step`）: 終わりと幅が数なら ArithmeticSequence（`none`）。
+ほかは例外で、幅を省けるのは終わりが数のときだけ。 -/
+def headlessStepErr (hi : RangeEnd) (f : String) (vs : List Value) : Option Error :=
+  let num : Bool := match hi with | .int _ | .float _ => true | _ => false
+  let bad : Error := .exc "ArgumentError" "#step for non-numeric beginless ranges is meaningless"
+  if f = "step" ∨ f = rangeModName then
+    match vs with
+    | [] => if num || f ≠ "step" then none else some stepRequiredErr
+    | [.int _] | [.float _] | [.obj "Rational" _] | [.obj "Complex" _] => if num then none else some bad
+    | [.ref "Array" _] | [.ref "Hash" _] | [.ref "String" _] => some bad
+    | [.ref _ _] | [.obj _ _] =>
+      if num then some (.outOfModel "a beginless Range#step with an object") else some bad
+    | [_] => some bad
+    | _ => none
+  else none
 
 /-- 端が Integer か（始まりのない Range の `reverse_each`）。 -/
 def RangeEnd.isInt : RangeEnd → Bool
@@ -22174,7 +22196,8 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
   -- String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>
-    if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then inv (methodKey "Range" f) (v :: vs) st
+    if let some e := (if lo = .nil then headlessStepErr hi f vs else none) then (.error e, st)
+    else if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then inv (methodKey "Range" f) (v :: vs) st
     -- その `step` は Enumerator を作る `strStepEnumrM`
     else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
     else if rangeStrArg f vs = true then primSendO mode inv v f (vs.map (strDeref st.heap)) st
@@ -22881,9 +22904,11 @@ def numObjStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv 
   let isF : Value → Bool | .float _ => true | _ => false
   let isRange := match recv with | .range .. | .frange .. => true | _ => false
   let bad : Outcome Value := (.error (if isRange then rangeStepErr b e s else stepArgErr b [e, s]), st)
-  let zero : Bool := match s with
-    | .obj "Complex" fs => (fs.lookup "@re" == some (Value.int 0)) && (fs.lookup "@im" == some (Value.int 0))
-    | s => (exactNum? s).any (fun p => p.1 == 0) || (match s with | .float x => isZero x | _ => false)
+  let zero : Bool := match b, s with
+    -- 0 を断るのは始まりが数のときだけ（String の始まりは `+` が断る）
+    | .str _, _ => false
+    | _, .obj "Complex" fs => (fs.lookup "@re" == some (Value.int 0)) && (fs.lookup "@im" == some (Value.int 0))
+    | _, s => (exactNum? s).any (fun p => p.1 == 0) || (match s with | .float x => isZero x | _ => false)
   if zero then (.error (.exc "ArgumentError" "step can't be 0"), st)
   else match s with
   | .obj "Complex" _ => if isRange then (.error (.outOfModel "Range#step with a Complex"), st) else bad
@@ -23398,6 +23423,7 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
   | .frange (.int a) .nil _, "step", [.int d] => infStepO blk bound v a d st
   -- 始まりのない Range のブロックつきの `step` は ArgumentError（`range_step` の `NIL_P(b)`）。String の Range の `step` は、
   -- 幅が Integer（省略は 1）なら `rb_str_upto_each` の要素を `k` 個ごとに（`strStepO`）、String なら `+` で進む（`strPlusNext`）
+  | .frange .nil .nil _, "step", [] | .frange .nil (.str _) _, "step", [] => (.error stepRequiredErr, st)
   | .frange .nil _ _, "step", _ => (.error (.exc "ArgumentError" "#step iteration for beginless ranges is meaningless"), st)
   | .frange (.str b) (.str e) x, "step", [] => strStepO blk bound v b (some e) x 1 st
   | .frange (.str b) .nil x, "step", [] => strStepO blk bound v b none x 1 st

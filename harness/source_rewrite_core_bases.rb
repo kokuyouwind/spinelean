@@ -162,8 +162,9 @@ module SourceRewrite
     # --- 組み込みのメソッドに渡る値 ---
 
     # 引数に、kind の子クラスの値なら止まる印をつける
-    def checked(n, kind)
-      as = n.is_a?(Prism::CallNode) ? n.arguments&.arguments || [] : [n]
+    def checked(n, kind) = checked_values(n.is_a?(Prism::CallNode) ? n.arguments&.arguments || [] : [n], kind)
+
+    def checked_values(as, kind)
       as.each do |a|
         next if fixed_value?(a) || literal?(a)
         raise GiveUp if a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) || heredocs_in?(a)
@@ -290,10 +291,28 @@ module SourceRewrite
           mixes(n)
           raise GiveUp if n.name == :% && (n.receiver.is_a?(Prism::StringNode) || n.receiver.is_a?(Prism::InterpolatedStringNode))
         # Numeric の値の Range は、`include?` などの動きが違う
-        when Prism::RangeNode then [n.left, n.right].compact.each { checked(_1, :Numeric) }
+        when Prism::RangeNode then checked_values([n.left, n.right].compact, :Numeric)
         end
       end
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { |n| %i[hash eql?].include?(n.name) }
+
+      members if @nodes.grep(Prism::RangeNode).any?
+    end
+
+    # 数の Range に入るかを調べるもの。CRuby は子クラスの値の coerce を呼ぶ（Numeric#coerce は TypeError になりうる）
+    def members
+      @nodes.of(Prism::CallNode, Prism::CaseNode, Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode).each do |n|
+        case n
+        when Prism::CallNode
+          as = n.arguments&.arguments || []
+          raise GiveUp if PATTERNS.include?(n.name) && n.name != :=== && as.any?
+          next unless %i[=== cover? include? member?].include?(n.name) && as.size == 1 && !n.receiver.is_a?(Prism::ArrayNode) && !n.receiver.is_a?(Prism::ConstantReadNode)
+
+          @edits.key?(as[0]) || as[0].is_a?(Prism::RangeNode) ? raise(GiveUp) : checked_values(as, :Numeric)
+        when Prism::CaseNode then checked_values([n.predicate], :Numeric) if n.predicate && !@edits.key?(n.predicate)
+        else raise GiveUp if descendants(n).any?(Prism::RangeNode)
+        end
+      end
     end
   end
 end
