@@ -58,6 +58,10 @@ Spinel のテストのうち 164 本が、オブジェクトの表示・並べ�
   文面が空白1つの正規表現を、`x` の印があっても空白1文字で分ける。`sub`・`scan`・`partition` などでは、`x` の印の空白は空の正規表現のまま。
   意味論は `reSplitProgOf?` で区別する。Spinel はどれも空の正規表現として扱う
 - `"a\nb".to_enum(:each_line)` が、1行ずつでなく全体を1つ渡していた（途中の版の誤り）。引数のない `each_line` の区切り `"\n"` を覚えていなかった
+- `each` に `ensure` のあるクラスで、`next` が値を渡した後の `ensure` まで動かしていた（途中の版の誤り。rewrite-mix-check が見つけた）。CRuby の
+  止まった Fiber は、まだそこへ進んでいない。値を渡した所と、抜けた後とで、出力の数と受け手から届くものを比べ、違えば対象外で止める
+- `size` を定義していて nil を返すクラスの `each_slice(2**60)`・`each_cons(2**60)` は、CRuby では ArgumentError なのに、ふつうに回していた
+  （前からの誤り。同じ検査が見つけた）
 - Struct をクラスに書き換えた後のファイルで、`instance_variable_get` を組み込みの値に使うと、書き換えが置く `__sr_slot` の名前が
   Struct の中のものと重なり、定義が抜けて NoMethodError になっていた（前からの誤り）。組み込みの値の表の側を `__sr_value_slot` に変えた
 

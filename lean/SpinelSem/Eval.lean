@@ -11001,7 +11001,7 @@ def hashSliceLimitE : Expr :=
 
 /-- `size` を定義するクラスの `each_slice(n)`・`each_cons(n)` が呼ぶ `size`（CRuby 4.0.4 の `limit_by_enum_size`・`enum_size_over_p`。
 docs/decisions/2026-12-16-struct-regexp-string-rest.md）: `self.size` を `%w` に入れ、それが Fixnum（0 以上 2^62 未満。負の Fixnum は
-`FIX2ULONG` で大きな数になる）で n（`%a`）より小さければ `over`、そうでなければ `rest`。 -/
+`FIX2ULONG` で大きな数になる）で n（`%a`）より小さければ `over`、そうでなければ `rest`。`size` で抑えられなかった大きい n は、`size` のない受け手と同じ（`enumBufE`）。 -/
 def enumSizeLimitE (over rest : Expr) : Expr :=
   .seq (.assign enumW (.send .self "size" []))
     (.ite (.andOp (.isA (.var enumW) "Integer") (.andOp (.binop .le (.int 0) (.var enumW))
@@ -11057,7 +11057,7 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
            (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
              (.seq (.yield [.var enumR]) (.assign enumR (.arr []))) .nil)))
          (.seq (.ite (.binop .gt (.send (.var enumR) "length" []) (.int 0)) (.yield [.var enumR]) .nil) .self))
-     if sized then .seq (enumSizeLimitE (.assign cmpA (.var enumW)) .nil) core else
+     if sized then .seq (enumSizeLimitE (.assign cmpA (.var enumW)) .nil) (enumBufE core) else
      if c = "Hash" then .seq hashSliceLimitE core else enumBufOfE c core)) (!sized && !enumBuiltinName c)),
    enumMethod c "each_cons" [cmpA] [] (enumSizeArgE "each_cons" "invalid size" (enumNeedBlockE "each_cons"
      (let core : Expr := (.seq (.assign enumR (.arr []))
@@ -11068,7 +11068,7 @@ def enumMoreMethods (c : String) (sized : Bool) : Methods :=
                (.ite (.binop .eq (.send (.var enumR) "length" []) (.var cmpA))
                  (.seq (enumCopyE enumW enumR 0) (.yield [.var enumW])) .nil))))
          .self))
-     if sized then enumSizeLimitE .self core else enumBufOfE c core)) (!sized && !enumBuiltinName c)),
+     if sized then enumSizeLimitE .self (enumBufE core) else enumBufOfE c core)) (!sized && !enumBuiltinName c)),
    flatM "flat_map", flatM "collect_concat",
    enumMethod c "reverse_each" [] [] (enumNeedBlockE "reverse_each"
      (.seq enumToAE (.seq (.assign enumJ (.send (.var enumR) "length" []))
@@ -19907,20 +19907,31 @@ def runBeginO (a : Nat) (st : St) : Outcome Value :=
         | some (HeapObj.hash _ _ n) => if n = 0 then none else some (toString i, Value.int (Int.ofNat n))
         | _ => none
       let clean := Env.ivarUpd (Env.ivarUpd (Env.ivarUpd fs "@%live" .nil) "@%held" .nil) "@%pos" (.int 0)
-      (.ok (.obj "%run" [("image", now), ("out", .int st.out.length), ("iters", .obj "%iters" iters)]), st1.setHeap a (.fields clean))
+      (.ok (.obj "%run" [("self", .ref "Enumerator" a), ("image", now), ("out", .int st.out.length), ("iters", .obj "%iters" iters)]), st1.setHeap a (.fields clean))
   | none, _ => (.error (frozenErr st.heap (.ref "Enumerator" a)), st)
   | _, none => (.error (.outOfModel "Enumerator#next on an object that holds too many values"), st)
 
-/-- 値を渡して止まった所で、`%run_begin` の後に回し始めた Hash（回している数だけ並べる）。 -/
-def runHeld (h : Heap) (run : Value) : Value :=
+/-- 値を渡して止まった所で、`%run_begin` の後に回し始めた Hash（回している数だけ並べる）と、その時の出力の数・写し（`runAfter`）。 -/
+def runHeld (st : St) (run : Value) : Value :=
+  let h := st.heap
+  let now : Value := match run with
+    | .obj _ rs => match rs.lookup "self" with | some (.ref _ a) => (liveImage? h a).getD .nil | _ => .nil
+    | _ => .nil
   let was (i : Nat) : Nat := match run with
     | .obj _ rs => match rs.lookup "iters" with
       | some (.obj _ is) => match is.lookup (toString i) with | some (.int n) => n.toNat | _ => 0
       | _ => 0
     | _ => 0
-  .obj "%held" ((List.range h.length).flatMap fun (i : Nat) => match h[i]? with
+  .obj "%held" (("", .obj "%at" [("out", .int st.out.length), ("image", now)]) :: (List.range h.length).flatMap fun (i : Nat) => match h[i]? with
     | some (HeapObj.hash _ _ n) => List.replicate (n - was i) ("", Value.int (Int.ofNat i))
     | _ => [])
+
+/-- 値を渡して止まった所（`held`）から抜けるあいだに、`ensure` などが出力した数と、受け手から届くものを変えたか。CRuby の止まった Fiber は、
+まだそこへ進んでいない。 -/
+def runAfter (a : Nat) (held : Value) (st : St) : Nat × Bool :=
+  match held with
+  | .obj _ ((_, .obj _ [(_, .int n), (_, was)]) :: _) => (st.out.length - n.toNat, (liveImage? st.heap a).getD .nil != was)
+  | _ => (0, false)
 
 /-- 値が見つかった後: 写しを覚え（出力したら、もう回し直せない印）、止まった所で回していた Hash に、回している印を付ける。 -/
 def runEnd (a : Nat) (run held : Value) (st : St) : St :=
@@ -19930,8 +19941,15 @@ def runEnd (a : Nat) (run held : Value) (st : St) : St :=
     let st1 := match held with
       | .obj _ hs => hs.foldl (fun s (p : String × Value) => match p.2 with | .int b => hashIterSet (· + 1) b.toNat s | _ => s) st
       | _ => st
-    st1.setHeap a (.fields (Env.ivarUpd (Env.ivarUpd fs "@%live" image) "@%held" held))
+    let hashes := match held with | .obj c hs => .obj c (hs.drop 1) | v => v
+    st1.setHeap a (.fields (Env.ivarUpd (Env.ivarUpd fs "@%live" image) "@%held" hashes))
   | _, _ => st
+
+/-- `%run_end`: 抜けるあいだに効果があれば、その出力を除いて対象外、なければ `runEnd`。 -/
+def runEndO (a : Nat) (run held : Value) (st : St) : Outcome Value :=
+  match runAfter a held st with
+  | (0, false) => (.ok .nil, runEnd a run held st)
+  | (n, _) => (.error (.outOfModel "Enumerator#next on an object whose each has an ensure with a side effect"), { st with out := st.out.drop n })
 
 /-- `packRet?` を、`find`・`take_while` などの Enumerator（`enumrSteerNames`）に広げたもの。`frames` は、`%each_pack` を呼んだメソッドの変数から
 順に外側へ並ぶ。`with_index` を重ねた Enumerator の `%each_pack` から呼ばれていれば、その外側で決まる。 -/
@@ -19980,8 +19998,8 @@ def nilEnumrConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
   | "%conv", [.str "%vis", .ref _ a] => (.ok (.bool (enumrVisOn st.heap a)), st)
   | "%conv", [.str "%own_run", .ref _ a] => (.ok (.bool (enumrOwnRun st.heap a)), st)
   | "%conv", [.str "%run_begin", .ref _ a] => runBeginO a st
-  | "%conv", [.str "%run_held", r] => (.ok (runHeld st.heap r), st)
-  | "%conv", [.str "%run_end", .ref _ a, r, held] => (.ok .nil, runEnd a r held st)
+  | "%conv", [.str "%run_held", r] => (.ok (runHeld st r), st)
+  | "%conv", [.str "%run_end", .ref _ a, r, held] => runEndO a r held st
   | "%conv", [.str "%enumr_none", v, .str f] =>
     if plainEnumr st.heap v then (.error (.exc "NoMethodError" s!"undefined method '{f}' for an instance of Enumerator"), st)
     else (.error (.outOfModel s!"Enumerator#{f} of an Enumerator that is not an ArithmeticSequence"), st)

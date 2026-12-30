@@ -45,14 +45,15 @@ docs/decisions/2026-12-29-blockless-enumerable.md
   `next`・`peek`・`rewind`・`+`・`dup`・`hash`・`==` が使える
 - Enumerator が覚えたメソッドに返るブロックの値（`packRetIn?`）。途中で変わる組は対象外
 - `Enumerator::Chain`・`Enumerator::Product`・`Enumerator::Yielder` の値。`chain`・`Enumerator::Product.new`・`Enumerator.product`
-- `next` は、受け手から届くものの写しが前の `next` から変わらず、出力もないときだけ、回し直して求める。ほかは対象外
+- `next` は、受け手から届くものの写しが前の `next` から変わらず、出力もないときだけ、回し直して求める。渡した後の `ensure` に効果があるもの（`runAfter`）と、ほかは対象外
 - `to_enum`・`enum_for`（組み込みの値と Struct。`size` の3つの場合を分ける）
 - ArithmeticSequence を添字にした `Array#[]`・`slice`
 - Hash・Set・Struct・Data の `hash` を中身から作る
 - 受け手や引数にユーザーのオブジェクトを持つ Enumerator の表示
 - 誤りの修正: 凍結した配列への `a[i] = v` の、負の範囲外の添字（`frozenStoreName`）
 - 誤りの修正: `split` に渡した、文面が空白1つで `x` の印のある正規表現（`reSplitProgOf?`）。補題の前提は増えていない
-- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`・`to_enum_each_line.rb`
+- 誤りの修正: `size` が個数を決めないクラスの、大きい `each_slice`・`each_cons`（`enumBufE`）
+- テストプログラム: `relay_order.rb`・`enum_chain_product.rb`・`sealed_slots.rb`・`split_space_regexp.rb`・`to_enum_each_line.rb`・`next_beside_ensure.rb`・`each_slice_nil_size.rb`
 
 ## 信頼する基盤
 
