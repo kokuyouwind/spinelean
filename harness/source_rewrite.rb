@@ -405,6 +405,14 @@ module SourceRewrite
       end
     end
 
+    # 前の段が足した関数に例外を渡すところと、その関数の中。文面は `message` でだけ読む
+    def noted?(n)
+      c = @parent[@parent[n]]
+      (c.is_a?(Prism::CallNode) && c.receiver.nil? && c.name.match?(NOTES)) || enclosing(n, Prism::DefNode)&.name.to_s.match?(NOTES)
+    end
+
+    NOTES = /\A#{PREFIX}(?:error_(?:note|call|receiver|of_\w+)|quit)\z/
+
     # rescue で例外を受け取る変数か。同じ名前でも、別のメソッドの変数は別のもの
     def rescue_variable?(r) = r.is_a?(Prism::LocalVariableReadNode) && bindings(r)&.any? { |b| @parent[b].is_a?(Prism::RescueNode) }
 
@@ -593,7 +601,7 @@ module SourceRewrite
     # ノードの種類と名前の並び（位置を除いた木の形）
     def shape(text)
       r = Prism.parse(text, scopes: [[]])
-      raise GiveUp unless r.errors.all? { |e| e.message.match?(/\AInvalid (?:yield|break|next|redo)\z/) }
+      raise GiveUp unless r.errors.all? { |e| e.message.match?(/\AInvalid (?:yield|break|next|redo)\z/) || e.type == :argument_no_forwarding_ellipses }
 
       descendants(r.value).map { |n| [n.class, n.respond_to?(:name) ? n.name : nil, n.respond_to?(:unescaped) ? n.unescaped : nil] }
     end
@@ -2228,6 +2236,7 @@ require_relative "source_rewrite_mixin_forms"
 require_relative "source_rewrite_mixin_inspect"
 require_relative "source_rewrite_module_values"
 require_relative "source_rewrite_modules"
+require_relative "source_rewrite_name_texts"
 require_relative "source_rewrite_namesakes"
 require_relative "source_rewrite_namespace_missing"
 require_relative "source_rewrite_namespaces"
@@ -2325,6 +2334,7 @@ module SourceRewrite
     CoreMakerPass,       # 組み込みのクラスの関数を置き換える `class Array; def self.new(*a) = …; end`（source_rewrite_core_singleton.rb）
     CoreConstantPass,    # 開いた組み込みのクラスの本体の定数（source_rewrite_core_constants.rb）
     ErrorInitPass,       # 組み込みの例外クラスの initialize を置き換える def（source_rewrite_error_inits.rb）
+    NameTextPass,        # 送るメソッドの名前を組み立てる `o.public_send("pu" + "b")`（source_rewrite_name_texts.rb。名前を見る段の前に）
     LiteralSendPass,     # 組み込みのクラスに足したメソッドの `x.public_send(:f)`（source_rewrite_literal_sends.rb）
     CoreSendPass,        # 組み込みのメソッドの名前を書いた `xs.send(:first)`（source_rewrite_core_sends.rb）
     CoreEvalPass,        # 組み込みのクラスを継承したクラスの `x.instance_eval { … }`（source_rewrite_core_evals.rb）

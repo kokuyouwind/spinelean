@@ -284,6 +284,14 @@ module SourceRewrite
 
     def plan = (super if code.include?("def #{ErrorMakers::SUFFIX_NAME}_copy"))
 
+    # 組み込みの例外の写しは、自分で定義した allocate を呼ばない
+    def rename(n, m)
+      return super unless m == :allocate && enclosing(n, Prism::DefNode)&.name == :"#{ErrorMakers::SUFFIX_NAME}_copy"
+
+      @bare_used = true
+      @edits[n] = -> { "self.class.#{BARE_NAME}()" }
+    end
+
     def stray_init? = @nodes.grep(Prism::DefNode).any? { |d| d.name == :initialize && !@parent[@parent[d]].is_a?(Prism::ClassNode) }
 
     # 写すのは中身のクラスだけ

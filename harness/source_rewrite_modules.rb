@@ -584,10 +584,10 @@ module SourceRewrite
       raise GiveUp if descendants(m).grep(Prism::DefNode).size != names.size
       raise GiveUp if names.uniq.size != names.size || (picked - defs.map(&:name)).any? || defs.any? { |d| descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
 
-      # include したクラスの値の側には、private のメソッドとして残る。`x.f` と呼ばず、名前を値にもしなければ、public との違いは見えない
+      # module_function の def は、include したクラスの値の側には、private のメソッドとして残る（`extend self` なら public のまま）。`x.f` と呼ばず、名前を値にもしなければ、public との違いは見えない
       if mixed
-        raise GiveUp if all || picked.any? { |x| BUILTIN[x] || !x.match?(/\A[a-z_]\w*[?!]?\z/) }
-        raise GiveUp if @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::CallNode) && picked.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !(n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == m.name)) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && picked.include?(n.unescaped.b.to_sym) && !call?(@parent[@parent[n]], :module_function)) }
+        raise GiveUp if picked.any? { |x| BUILTIN[x] || !x.match?(/\A[a-z_]\w*[?!]?\z/) }
+        raise GiveUp if !all && @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::CallNode) && picked.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode) && !(n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == m.name)) || ((n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && picked.include?(n.unescaped.b.to_sym) && !call?(@parent[@parent[n]], :module_function)) }
       end
 
       stmts.each { |s| @edits[s] = -> { blank(s) } if call?(s, :module_function) || (all && s.equal?(all)) }

@@ -92,6 +92,21 @@ module SourceRewrite
 
     def frame(n) = enclosing(n, *FRAMES)
 
+    # `return`・`yield` が、d（def かブロック）を抜けるか、d に渡したブロックを呼ぶか。中の def や lambda、define_method のブロックの `return` は、そこだけを抜ける
+    def exits?(n, d)
+      up = frame(n)
+      until up.equal?(d)
+        return false if up.is_a?(Prism::DefNode)
+
+        c = @parent[up]
+        own = up.is_a?(Prism::LambdaNode) || (c.is_a?(Prism::CallNode) && (c.name == :define_method || (c.name == :lambda && c.receiver.nil?)))
+        return false if n.is_a?(Prism::ReturnNode) && own
+
+        up = frame(up)
+      end
+      true
+    end
+
     def self_call?(n) = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
     # n が動くときの self が、n を書いたクラスか。`base.class_eval do … end` の中は、書いた場所と違うクラス
@@ -329,7 +344,8 @@ module SourceRewrite
 
     def leaves?(x, b)
       case x
-      when Prism::NextNode, Prism::BreakNode, Prism::RedoNode, Prism::ReturnNode, Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode
+      when Prism::ReturnNode then exits?(x, b)
+      when Prism::NextNode, Prism::BreakNode, Prism::RedoNode, Prism::YieldNode, Prism::SuperNode, Prism::ForwardingSuperNode
         up = enclosing(x, Prism::DefNode, Prism::BlockNode, Prism::LambdaNode)
         up.equal?(b) || (!up.is_a?(Prism::DefNode) && !x.is_a?(Prism::NextNode) && !x.is_a?(Prism::BreakNode) && enclosing(x, Prism::DefNode).then { |d| d.nil? || d.location.start_offset < b.location.start_offset })
       else false

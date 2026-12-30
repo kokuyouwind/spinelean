@@ -69,6 +69,7 @@ module SourceRewrite
           raise GiveUp if n.unescaped == "class" && (up = @parent[@parent[n]]).is_a?(Prism::CallNode) && %i[send __send__ public_send method public_method].include?(up.name)
         when Prism::LocalVariableReadNode, Prism::GlobalVariableReadNode
           next if !exception?(n, caught) || (up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n) && CAUGHT.include?(up.name)
+          next if noted?(n)
           raise GiveUp if shown
 
           @edits[n] = -> { "(#{hidden.keys.map { |c| "#{inner(n)}.to_s.include?(\"#{c}\")" }.join(" || ")} ? #{PREFIX}out_of_model(\"an exception with the name of a class that the rewriting added\") : #{inner(n)})" }
@@ -115,7 +116,7 @@ module SourceRewrite
     # 足したクラスの値にはならない、リテラル
     def constant_value?(n) = !n.is_a?(Prism::SelfNode) && constant?(n)
 
-    def exception?(n, caught) = (n.is_a?(Prism::LocalVariableReadNode) && caught.include?(n.name)) || (n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!)
+    def exception?(n, caught) = (n.is_a?(Prism::LocalVariableReadNode) && caught.include?(n.name) && rescue_variable?(n)) || (n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!)
 
     # `def o.f` のあるオブジェクトのエラーは、メッセージに番地が出る（`undefined method 'g' for #<K:0x…>`）
     def shown_message(n, hidden)

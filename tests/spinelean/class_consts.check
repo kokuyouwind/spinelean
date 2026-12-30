@@ -6,7 +6,7 @@ spinelean: tests/spinelean/class_consts.rb は spinelean の Ruby の外です�
       32 |   Box.new.secret
          → レシーバなしで呼ぶか、`private` の前に定義してください
   36 行目: `private` の後に定義したメソッド `secret` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
-      36 |   [b].map(&:secret)
+      36 |   [b].flat_map(&:secret)
          → レシーバなしで呼ぶか、`private` の前に定義してください
   37 行目: `private` の後に定義したメソッド `r` を、self 以外のレシーバで呼ぶ形は読みません（Ruby では NoMethodError）
       37 |   b.r

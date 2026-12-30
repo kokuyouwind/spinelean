@@ -33,7 +33,7 @@ def run
   Array.new(2, x + 1)
   Array.new(1, 2, 3)
   b = Box.new
-  [b].map(&:secret)
+  [b].flat_map(&:secret)
   b.r
   b.w = 1
   b.a
