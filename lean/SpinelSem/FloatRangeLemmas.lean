@@ -119,24 +119,7 @@ theorem casePat_frange_float (m m' : Nat) (e e' : Int) (x : Bool) :
 theorem blockSendO_frange_step (blk : List Value → St → Outcome Value) (bound : Nat) (lo hi : RangeEnd) (x : Bool) (s : Value)
     (hn : hi ≠ .nil := by simp) (hl : lo ≠ .nil := by simp) (hs : lo.isStr = false := by simp) :
     blockSendO mode blk bound (.frange lo hi x) "step" [s] st = fstepO blk bound (.frange lo hi x) lo.toValue hi.toValue s x st := by
-  cases hi <;> first | exact absurd rfl hn | (cases lo <;> first
-    | exact absurd rfl hl
-    | rfl
-    | (rename_i a b
-       show (match (if RangeEnd.int b = RangeEnd.int a then RangeEnd.int b else .nil) with
-         | .str _ => _
-         | _ => fstepO blk bound _ (RangeEnd.int b).toValue (RangeEnd.int a).toValue s x st) = _
-       by_cases h : RangeEnd.int b = RangeEnd.int a
-       · rw [ite_eq_left h]
-       · rw [ite_eq_right h])
-    | (rename_i a b
-       show (match (if RangeEnd.float b = RangeEnd.float a then RangeEnd.float b else .nil) with
-         | .str _ => _
-         | _ => fstepO blk bound _ (RangeEnd.float b).toValue (RangeEnd.float a).toValue s x st) = _
-       by_cases h : RangeEnd.float b = RangeEnd.float a
-       · rw [ite_eq_left h]
-       · rw [ite_eq_right h])
-    | simp [RangeEnd.isStr] at hs)
+  cases hi <;> first | exact absurd rfl hn | (cases lo <;> first | exact absurd rfl hl | rfl | exact absurd hs (by simp))
 
 /-- **始まりが Float の Range の `each { ... }`** は、ブロックを呼ばずに TypeError「can't iterate from Float」。 -/
 theorem blockSendO_frange_each (blk : List Value → St → Outcome Value) (bound : Nat) (a : Float.Model) (hi : RangeEnd) (x : Bool) :

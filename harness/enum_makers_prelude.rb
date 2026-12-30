@@ -19,3 +19,9 @@ module Kernel
   # `size` を計算するブロックは文面に残らないので、`size` は意味論と同じように対象外で止める
   def __sr_to_enum_sized(r, m, *as) = r.to_enum(m, *as) { __sr_out_of_model("size") }
 end
+
+# 書き換えが文面で起こす NoMethodError。意味論は `name` を文面から読むので、CRuby でも同じ名前を持たせる
+# （docs/decisions/2026-12-30-exception-range-rest.md）
+module NoMethodError__sr_text
+  def self.exception(text) = NoMethodError.new(text, text[/'([^']+)'/, 1]&.to_sym)
+end

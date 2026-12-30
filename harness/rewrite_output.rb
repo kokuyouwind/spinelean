@@ -38,7 +38,7 @@ end
 # 作った Enumerator は、`each` が `yield` の値を使う印を外し、`size` を、終わらない `loop` なら無限大に、ほかは意味論と同じように対象外にする
 def cruby_text(text)
   sizes = text.b.match?(/\bsize\b/n)
-  text = made_enums(text.b, sizes).force_encoding(text.encoding)
+  text = made_enums(text.b, sizes).gsub("raise(NoMethodError, \"".b, "raise(NoMethodError__sr_text, \"".b).force_encoding(text.encoding)
   code = text.b
   names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
   names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})__sr_v\b/n) { $1 }.force_encoding(text.encoding)

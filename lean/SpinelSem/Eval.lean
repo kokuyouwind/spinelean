@@ -5543,7 +5543,7 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   -- Symbol でないタグの印は、受け止める catch の深さ（`$%catch` の長さ）を持つ（`throwO`）
   | .exc "%throw" t r, "%catch", [w, n] =>
     match r with
-    | .obj "%at" [(_, v)] => if n = .int (t.toNat?.getD 0) then .ok v else .error (.exc "%throw" t r)
+    | .obj "%at" [(_, at_), (_, v)] => if n = at_ then .ok v else .error (.exc "%throw" t r)
     | _ => if w = .sym t then .ok r else .error (.exc "%throw" t r)
   | .exc c _ r, f, [w] => excSend1 c r f w
   -- `C.new(m)`（`harness/ast.rb` が組み込みの例外クラスの new を `nil.%exc_new("C", m)` に読む。m を省けば nil）
@@ -12489,6 +12489,9 @@ def aseqNumMakeE : Expr :=
 
 /-- Range のブロックなしの `step(s = 1)`（CRuby 3.4 から、数の Range は幅を省くと 1）。 -/
 def aseqRangeMakeE : Expr :=
+  .seq (.ite (.isA (.send .self "begin" []) "NilClass")
+      (.ite (.var enumU) (.send .nil "%conv" [.str "%headless", .send .self "end" []])
+        (.send .nil "%conv" [.str "%headless", .send .self "end" [], .var cmpA])) .nil) <|
   .seq (.ite (.var enumU) (.assign cmpA (.int 1)) .nil)
     (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])
       (.ite (.var enumU) (.sym "step") (.sym "step:s")))
@@ -12602,7 +12605,9 @@ def enumrRecvSizeE : Expr :=
             -- Struct の `each`・`each_pair`・`select`・`filter` はメンバーの数（`struct_enum_size`。`size` というメンバーを読まない）
             (.ite (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) <|
             .ite (.send (.ivar enumrRecv) "respond_to?" [.sym "size"]) (.send (.ivar enumrRecv) "size" []) .nil)
-            (outOfModelE "Enumerator#size of an Enumerator of this receiver")))))
+            -- 終わりか幅が数でない `step` は、回したときと同じ例外
+            (.ite (.binop .eq (.ivar enumrMeth) (.sym numStepName)) (.sendBlock .self "each" [] [enumX] [enumX, enumY] .nil)
+              (outOfModelE "Enumerator#size of an Enumerator of this receiver"))))))
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
 `range_size` と同じ、始まりが nil で終わりが Integer なら Infinity、始まりが Float なら TypeError（終わりのクラスの名前）、
@@ -12658,7 +12663,7 @@ def enumrPlainSizeE : Expr :=
      [.sym "times"], [.sym "upto"],
      [.sym "downto"], [.sym "each_char"], [.sym "each_slice"], [.sym "each_cons"], [.sym "reverse_each"],
      [.sym "%lazy_y", .sym "%lazy_y2", .sym "%lazy_eager", .sym "cycle", .sym "combination", .sym "permutation",
-      .sym "repeated_combination", .sym "repeated_permutation"], [.sym numStepName]]
+      .sym "repeated_combination", .sym "repeated_permutation"]]
     [.nil,
      .ite (.binop .lt (.ivar enumrRecv) (.int 0)) (.int 0) (.ivar enumrRecv),
      .ite (.isA (.ivar enumrRecv) "String") .nil
@@ -12677,7 +12682,6 @@ def enumrPlainSizeE : Expr :=
        [outOfModelE "Enumerator#size of an Enumerator::Lazy or its eager",
         -- `cycle`・`combination` など: 受け手の数と引数から求める（`enumrCalcSizeE`）
         .send .nil "%math" [.str "%enum_size", .ivar enumrMeth, enumrRecvSizeE, .ivar enumrArg]],
-     .sendBlock .self "each" [] [enumX] [enumX, enumY] .nil,
      enumrRecvSizeE]
 
 /-- `Enumerator#size`: ArithmeticSequence なら `%aseq_size`、ほかは `enumrPlainSizeE`（それまでは意味論の対象外）。 -/
@@ -13099,21 +13103,17 @@ def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
 /-- 端が数でも文字列でもない Range の、幅を省いた `step`。 -/
 def stepRequiredErr : Error := .exc "ArgumentError" "step is required for non-numeric ranges"
 
-/-- 始まりのない Range のブロックなしの `step`・`%`（CRuby 4.0.4 の `range_step`）: 終わりと幅が数なら ArithmeticSequence（`none`）。
-ほかは例外で、幅を省けるのは終わりが数のときだけ。 -/
-def headlessStepErr (hi : RangeEnd) (f : String) (vs : List Value) : Option Error :=
+/-- 始まりのない Range のブロックなしの `step`・`%` を作る前の検査（CRuby 4.0.4 の `range_step`）。終わり `hi` と幅が数なら ArithmeticSequence に
+なるので nil。ほかは例外で、幅を省ける（`vs` が空）のは終わりが数のときだけ。`aseqRangeMakeE` が呼ぶ。 -/
+def headlessStepE (hi : Value) (vs : List Value) : Except Error Value :=
   let num : Bool := match hi with | .int _ | .float _ => true | _ => false
-  let bad : Error := .exc "ArgumentError" "#step for non-numeric beginless ranges is meaningless"
-  if f = "step" ∨ f = rangeModName then
-    match vs with
-    | [] => if num || f ≠ "step" then none else some stepRequiredErr
-    | [.int _] | [.float _] | [.obj "Rational" _] | [.obj "Complex" _] => if num then none else some bad
-    | [.ref "Array" _] | [.ref "Hash" _] | [.ref "String" _] => some bad
-    | [.ref _ _] | [.obj _ _] =>
-      if num then some (.outOfModel "a beginless Range#step with an object") else some bad
-    | [_] => some bad
-    | _ => none
-  else none
+  let bad : Except Error Value := .error (.exc "ArgumentError" "#step for non-numeric beginless ranges is meaningless")
+  match vs with
+  | [] => if num then .ok .nil else .error stepRequiredErr
+  | [.int _] | [.float _] | [.obj "Rational" _] | [.obj "Complex" _] => if num then .ok .nil else bad
+  | [.ref "Array" _] | [.ref "Hash" _] | [.ref "String" _] => bad
+  | [.ref _ _] | [.obj _ _] => if num then .error (.outOfModel "a beginless Range#step with an object") else bad
+  | _ => bad
 
 /-- 端が Integer か（始まりのない Range の `reverse_each`）。 -/
 def RangeEnd.isInt : RangeEnd → Bool
@@ -19872,7 +19872,7 @@ Spinel が文面にタグを書かない nil・true・false・数は対象外。
 def throwO (mode : IntMode) (ts : List Value) (t v : Value) (st : St) : Outcome Value :=
   match find ts.reverse with
   | .error e => (.error e, st)
-  | .ok (some n) => (.error (.exc "%throw" (toString n) (.obj "%at" [("", v)])), st)
+  | .ok (some n) => (.error (.exc "%throw" "" (.obj "%at" [("@at", .int n), ("@value", v)])), st)
   | .ok none =>
     let text : Option String := match strDeref st.heap t with
       | .str s => strInspect? s
@@ -19902,6 +19902,7 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
   -- 同一性を比べる `catch`・`throw` のタグ（`harness/ast.rb` の `tag_arg`）
   | "%conv", [.str "%tag", v] => (.ok v, st)
+  | "%conv", .str "%headless" :: hi :: vs => liftE st (headlessStepE hi vs)
   | "%conv", [.str "%throw", .ref "Array" a, t, v] =>
     match arrGet st.heap a with
     | some ts => throwO mode ts t v st
@@ -22196,10 +22197,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
   -- Float の Range も同じ（Enumerable の本体は `each` で TypeError になる。`frangeFallback`）
   -- String の Range のブロックなしの `step` は Enumerator（ArithmeticSequence でない）なので本体に渡さない
   | .frange lo hi _ =>
-    if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then
-      match (if lo = .nil then headlessStepErr hi f vs else none) with
-      | some e => (.error e, st)
-      | none => inv (methodKey "Range" f) (v :: vs) st
+    if frangeFallback hi f && !(lo.isStr && f = "step") || rangeNArg f vs then inv (methodKey "Range" f) (v :: vs) st
     -- その `step` は Enumerator を作る `strStepEnumrM`
     else if lo.isStr && f = "step" then inv (methodKey "Range" strStepName) (v :: vs) st
     else if rangeStrArg f vs = true then primSendO mode inv v f (vs.map (strDeref st.heap)) st
@@ -23441,9 +23439,11 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
     else numObjStepO blk bound v (.int a) .nil (.obj "Rational" fs) x st
   | .frange lo hi x, "step", [s] =>
     -- 同じ文字列の端では幅を足さないので、幅の種類によらず始まりだけを渡す
-    if let .str b := (if lo = hi then lo else .nil) then
-      catchBrkO (blockLoop blk (strPlusNext b "" (some b) x) 0 bound st) (fun _ st' => (.ok v, st'))
-    else fstepO blk bound v lo.toValue hi.toValue s x st
+    match lo with
+    | .str b =>
+      if hi = .str b then catchBrkO (blockLoop blk (strPlusNext b "" (some b) x) 0 bound st) (fun _ st' => (.ok v, st'))
+      else fstepO blk bound v lo.toValue hi.toValue s x st
+    | _ => fstepO blk bound v lo.toValue hi.toValue s x st
   -- 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
   | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
