@@ -66,7 +66,6 @@ module SourceRewrite
       RUBY
     }.freeze
     LITERAL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode].freeze
-    NUMERIC = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode].freeze
 
     # この呼び出しを書き換えの相手にするか（ast.rb が、書き換えた文面で読むかを決めるのにも使う）
     def self.wanted?(n)

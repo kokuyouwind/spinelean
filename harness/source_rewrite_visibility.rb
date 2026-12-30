@@ -708,7 +708,7 @@ module SourceRewrite
       list = checks(n, n.name, "x")
       return if list.empty?
 
-      raise GiveUp if n.safe_navigation? || heredocs_in?(n)
+      raise GiveUp if n.safe_navigation? || heredocs_in?(n) || converted_block?(n.block)
       ready(n, list)
       t = temp
       @raises = true
@@ -734,6 +734,12 @@ module SourceRewrite
 
         "(".b + out.sub(t.b, "(#{t} = ".b + text(r) + ")".b) + ")".b
       end
+    end
+
+    # `&v` の v が、断られる前に to_proc を呼ばれる値か（Proc でないと TypeError）かもしれないか
+    def converted_block?(b)
+      e = b.expression if b.is_a?(Prism::BlockArgumentNode)
+      !(e.nil? || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || e.is_a?(Prism::NilNode) || e.is_a?(Prism::LocalVariableReadNode) && bindings(e)&.all?(Prism::BlockParameterNode))
     end
 
     # `public_send(:f, 1)` は、self からでも private と protected のメソッドを断る

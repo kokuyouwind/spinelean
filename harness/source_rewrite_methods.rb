@@ -816,8 +816,8 @@ module SourceRewrite
       elsif n.name == :respond_to? && value?(r) && !r.nil? && !n.safe_navigation? && !heredocs_in?(n) && n.arguments
         t = temp
         @edits[n] = -> { "(#{t} = (#{text(r)}); #{t}.is_a?(#{BOUND}) || #{t}.is_a?(#{UNBOUND}) || #{t}.is_a?(#{MODULE}) ? #{oom("Method#respond_to?")} : #{t}.respond_to?(#{text(n.arguments)}))" }
-      elsif %i[name receiver].include?(n.name) && n.arguments.nil? && !n.safe_navigation? && r.is_a?(Prism::LocalVariableReadNode) && rescued.include?(r.name)
-        # この段が書く raise には、例外の name と receiver がない
+      elsif n.name == :receiver && n.arguments.nil? && !n.safe_navigation? && r.is_a?(Prism::LocalVariableReadNode) && rescued.include?(r.name)
+        # この段が書く raise には、例外の receiver がない
         @edits[n] = -> { "(#{r.name}.is_a?(StandardError) && #{r.name}.message.match?(/\\Aundefined method '.*' for (?:class|module|an instance of (?:Unbound)?Method)/) ? #{oom("NameError##{n.name}")} : #{r.name}.#{n.name})" }
       else
         hand(n, n.name)
