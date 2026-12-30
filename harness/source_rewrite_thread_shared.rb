@@ -117,8 +117,15 @@ module SourceRewrite
       (@unread ||= {}).fetch(key) do
         ws = @writes[key]
         @unread[key] = ws.size == 1 && ws[0].is_a?(Prism::LocalVariableWriteNode) && void?(ws[0]) && !parameter?(key) && table?(ws[0].value) && %i[[] []=].none? { |m| @defs.key?(m) } &&
-                       reads_of(key).all? { |r| row_write?(r) }
+                       reads_of(key).all? { |r| row_write?(r) } && reads_of(key).each { |r| check_slot(arguments(@parent[@parent[r]])[0]) }.then { true }
       end
+    end
+
+    # `c[i][j] = v` の j。負の数だと、ほかのスレッドが先に行を伸ばしたかで IndexError になるかが変わるので、対象外で止める
+    def check_slot(j)
+      was = @edits[j]
+      @edits[j] = -> { "#{PREFIX}slot((".b + (was ? instance_exec(&was) : inner(j)) + "))".b }
+      @checked_slots = true
     end
 
     # `Array.new(n) { Array.new(m, 0) }`
@@ -132,7 +139,7 @@ module SourceRewrite
       row = @parent[r]
       set = @parent[row]
       row.is_a?(Prism::CallNode) && row.name == :[] && r.equal?(row.receiver) && arguments(row).size == 1 && row.block.nil? && !row.safe_navigation? &&
-        set.is_a?(Prism::CallNode) && set.name == :[]= && row.equal?(set.receiver) && arguments(set).size == 2 && !set.safe_navigation? && void?(set)
+        set.is_a?(Prism::CallNode) && set.name == :[]= && row.equal?(set.receiver) && arguments(set).size == 2 && !heredocs_in?(set) && !set.safe_navigation? && void?(set)
     end
 
     # 変数のある所に直接書いた使い方か

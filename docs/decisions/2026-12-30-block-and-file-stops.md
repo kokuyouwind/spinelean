@@ -36,7 +36,7 @@
 | 繰り返しのブロックの引数を、1つの Fiber か Thread の中だけで変える | 回ごとに新しい変数なので読む |
 | いくつかのスレッドが入れる Queue | 合計・並べ替え・個数のように、順によらない取り出し方だけを読む。入る数と取り出す数が違えば止める |
 | 独立なスレッドの中の `@x \|\|= v` | もう値が入っていれば読む。スレッドが初めて入れることになれば止める |
-| 書くだけで読まない、入れ子の表 | どの順で書いても結果に出ないので読む |
+| 書くだけで読まない、入れ子の表 | どの順で書いても結果に出ないので読む。負の添字は、行の長さで IndexError になるかが変わるので止める |
 | `class Object; def tag = …; end` のあるファイルの File | 足す名前がファイルのメソッドの名前でなければ読む |
 | 一時ファイルの名前かもしれない値の `p`・`puts`・`end_with?` | 動いたときに、わからない部分があるかを調べて止める |
 | 警告を出さない `$stderr` の付け替えと、`write` の引数が1つのクラス | `$VERBOSE` や `Warning` を使わなければ読む |
@@ -57,5 +57,5 @@ main に前からあった誤りを1つ直した。`Fiber.yield` で止まって
 ## 検査
 
 - `harness/block_stop_check.rb`（`make check` の `block-stop-check`）: 狭めた条件の境目の両側を作るランダムなプログラムを、CRuby と意味論で比べる
-- `tests/programs/` の `stop_*.rb` 20 本と、順によるので読まない `tests/thread_order/` の 3 本
+- `tests/programs/` の `stop_*.rb` 20 本と、順によるので読まない `tests/thread_order/` の 4 本
 - `make changed-programs` と、種を変えた `harness/rewrite_mix_check.rb`

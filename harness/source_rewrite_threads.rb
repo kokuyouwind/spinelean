@@ -565,6 +565,7 @@ module SourceRewrite
       out << queue_text(stop) if @queues&.any?
       out << shared_text(stop) if apart
       out << " def #{PREFIX}first_write; #{stop["a variable that several Threads may set first"]} if #{g["apart"]}; end;" if @made_before
+      out << " def #{PREFIX}slot(j); #{stop["an index that may depend on how far another Thread has extended the Array"]} unless j.is_a?(Integer) && j >= 0; j; end;" if @checked_slots
       if @sums.any? || out.include?("#{PREFIX}sum_at")
         out << " def #{PREFIX}sum(a, b); #{stop["a sum of values other than small non-negative Integers under a Mutex"]} unless a.is_a?(Integer) && b.is_a?(Integer) && b >= 0 && a + b < 4611686018427387904; a + b; end;"
       end

@@ -29,7 +29,7 @@
 - `source_rewrite_dispatch.rb`: Hash と Array の `values_at` は、渡されたブロックを使わないこと
 - `source_rewrite_fiber_control.rb`: ほかのスレッドの Fiber を動かしたときの例外を調べる順
 - `source_rewrite_fibers.rb`: 繰り返しのブロックの引数は、回ごとに別の変数であること
-- `source_rewrite_thread_queues.rb`・`source_rewrite_thread_shared.rb`・`source_rewrite_thread_effects.rb`: 入れた数だけ取り出した値の合計・並べ替え・個数、読まれない表への書き込み、もう入っている変数への `||=` は、切り替わる順によらないこと
+- `source_rewrite_thread_queues.rb`・`source_rewrite_thread_shared.rb`・`source_rewrite_thread_effects.rb`: 入れた数だけ取り出した値の合計・並べ替え・個数、読まれない表への、負でない添字の書き込み、もう入っている変数への `||=` は、切り替わる順によらないこと
 - `source_rewrite_files.rb`・`library_sources/files.rb`: Object に足したメソッドは、名前がファイルのクラスのものと違えば、ファイルの動きを変えないこと
 
 main に前からあった違う値を1つ直した。`Fiber.yield` で止まっている Fiber に、ほかのスレッドから `transfer` したときの FiberError の文。
