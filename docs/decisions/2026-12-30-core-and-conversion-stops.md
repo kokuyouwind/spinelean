@@ -47,11 +47,13 @@
 
 ## main に前からあった誤り
 
-ランダム検査で、main にも前からある違う値が3つ見つかったので、一緒に直した。
+ランダム検査で、main にも前からある違う値が5つ見つかったので、一緒に直した。
 
 - `to_str` と自作の `==` を持つ値 `k` について、`"a" == k` と `["b"].include?(k)` が `k` の `==` に聞いていなかった
 - `to_str` などを持ち、Comparable を include したクラスの `k == k` が、`<=>` が 0 を返さないと false になっていた。CRuby は先に同じものかを見る
 - `f(*$list, &v)` で、`v.to_proc` が `$list` を書き換えると、CRuby は書き換えた後の中身を渡す。意味論は前の中身を渡していた。この形は対象外で止める
+- 自作の `initialize` を持つ例外を値で `raise e, m` すると、後で書く例外クラスの名前をまだないうちに読んで NameError になっていた
+- 自作の `call` があるファイルで、`:f.to_proc.call(x, k: 1)` のキーワードが、値の Hash として f に渡っていた。この形は対象外で止める
 
 ## 残り（どれも読まないか、対象外で止まる）
 
@@ -66,5 +68,5 @@
 ## 検査
 
 - `harness/core_stop_check.rb`（`make check` の `core-stop-check`）: 狭めた条件の境目の両側を作る 18 種類のランダムなプログラムを、CRuby と意味論で比べる
-- `tests/programs/` の `core_stop_*.rb` 17 本と、Spinel が CRuby と違う `spinel_bug_include_to_str.rb`・`spinel_bug_string_new_splat_count.rb`
+- `tests/programs/` の `core_stop_*.rb` 17 本・`raise_before_class.rb`・`symbol_proc_beside_call.rb` と、Spinel が CRuby と違う `spinel_bug_include_to_str.rb`・`spinel_bug_string_new_splat_count.rb`
 - `make changed-programs` と、種を変えた `harness/rewrite_mix_check.rb`

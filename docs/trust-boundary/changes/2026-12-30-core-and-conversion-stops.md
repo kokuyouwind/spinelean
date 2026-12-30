@@ -29,8 +29,9 @@
 - `source_rewrite_convert.rb`・`source_rewrite_operators.rb`: 文字列の `==` は、右辺が to_str を持つときだけ右辺の `==` に聞き、`===` には聞かないこと
 - `source_rewrite_to_proc.rb`: 書き出し・Proc を作ること・文字列の例外のほかに何もしない to_proc は、いつ呼んでも引数の配列を変えないこと
 - `source_rewrite_uncalled.rb`: 値を捨てる `K.new` にしか名前が出てこないクラスの def は、だれも呼べないこと
+- `source_rewrite_error_makers.rb`: 後で書く例外クラスは、名前を変えていなければ `to_s` で見分けられること
 - `ast_implicit.rb`: Comparable の `==` は、`<=>` の前に同じものかを見ること
 
-main に前からあった違う値を3つ直した（to_str と自作の `==` を持つ値と文字列の比較、to_str を持つ Comparable の値どうしの `==`、`f(*a, &x)` の to_proc が `a` を書き換える形）。
+main に前からあった違う値を5つ直した（to_str と自作の `==` を持つ値と文字列の比較、to_str を持つ Comparable の値どうしの `==`、`f(*a, &x)` の to_proc が `a` を書き換える形、値で raise する例外と後で書く例外クラス、Symbol から作った Proc に渡すキーワード）。
 
 確かめているのは `harness/core_stop_check.rb`・`harness/changed_programs.rb`・`harness/source_rewrite_check.rb`・`harness/rewrite_mix_check.rb`。

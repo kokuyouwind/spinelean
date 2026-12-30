@@ -199,7 +199,7 @@ module SourceRewrite
 
     # name が、変数の名前としてしか出てこないか
     def variable_only?(name)
-      @nodes.any? { |n| n.class.name.include?("LocalVariable") && n.name == name } &&
+      @nodes.any? { |n| n.respond_to?(:name) && n.name == name && n.class.name.include?("LocalVariable") } &&
         @nodes.of(Prism::CallNode, Prism::SymbolNode, Prism::StringNode, Prism::DefNode).none? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) ? n.unescaped : n.name.to_s) == name.to_s }
     end
 

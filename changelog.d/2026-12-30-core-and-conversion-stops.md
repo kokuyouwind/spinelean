@@ -14,3 +14,6 @@
 - `"a" == x` and `["a"].include?(x)` now ask `x == "a"` when `x` has both `to_str` and its own `==`, as in CRuby.
 - `x == x` is now true for a `Comparable` object that has a conversion method such as `to_str`, even when `<=>` does not return 0.
 - `f(*list, &x)` now stops as out of model when `x.to_proc` can change `list`. Before, the call could receive the old elements.
+- `raise e, message` with an exception held in a variable no longer raises `NameError` when another exception class is defined later in the file.
+- Keywords given to a `Proc` made from a `Symbol` now stop as out of model in a file that defines its own `call`. Before, the method received a `Hash`.
+- A file that uses `it` and compares a string with a local variable no longer stops the reader with an internal error.

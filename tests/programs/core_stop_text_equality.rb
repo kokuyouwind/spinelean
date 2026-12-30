@@ -7,3 +7,5 @@ class Plain
   def ==(o) = true
 end
 p "a" == Any.new, "a" == Plain.new, "a" != Any.new
+size = 2
+p "ab" == size, [1, 2].map { it * size }

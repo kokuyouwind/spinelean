@@ -1016,7 +1016,9 @@ module SourceRewrite
         pre << "raise(ArgumentError, \"no keywords accepted\") unless #{blank}" if l.refuses_keywords?
       end
       pre << "#{t} = #{t}[0] if #{"#{unsplit} && " if h}#{t}.size == 1 && #{t}[0].is_a?(Array)" if splats?(l, p)
-      pre << "#{t} = #{t} + [#{h}] unless #{blank}" if h && !l.keyed?
+      # `:f.to_proc.call(x, k: 1)` は、f にキーワードとして渡す。値の Hash にすると違うものになる
+      forwards = %I[#{PREFIX}symbol_proc #{PREFIX}to_proc].include?(enclosing(l.node, Prism::DefNode)&.name)
+      pre << (forwards ? "#{PREFIX}out_of_model(\"keywords given to a Proc made from a Symbol or a Method\") unless #{blank}" : "#{t} = #{t} + [#{h}] unless #{blank}") if h && !l.keyed?
       if l.lambda
         tests = [("#{t}.size < #{need}" if need.positive?), ("#{t}.size > #{most}" if most)].compact
         tests = ["#{t}.size != #{need}"] if need == most
