@@ -20,8 +20,16 @@ module Kernel
   def __sr_to_enum_sized(r, m, *as) = r.to_enum(m, *as) { __sr_out_of_model("size") }
 end
 
-# 書き換えが文面で起こす NoMethodError。意味論は `name` を文面から読むので、CRuby でも同じ名前を持たせる
-# （docs/decisions/2026-12-30-exception-range-rest.md）
+# 書き換えが文面で起こす NameError・NoMethodError（harness/rewrite_output.rb の named_raises）。意味論は `name` を文面から読むので、
+# CRuby でも同じ名前を持たせる（docs/decisions/2026-12-30-exception-range-rest.md）
 module NoMethodError__sr_text
-  def self.exception(text) = NoMethodError.new(text, text[/'([^']+)'/, 1]&.to_sym)
+  def self.exception(text) = NoMethodError.new(text, text[/'(.+?)' (?:for|called for) /, 1]&.to_sym)
+end
+
+module NameError__sr_text
+  def self.exception(text)
+    name = text[/\Auninitialized constant (?:.*::)?(\w+)\z/, 1] || text[/\Auninitialized class variable (@@\w+)/, 1] ||
+           text[/\Aundefined (?:local variable or )?method '(.+?)' for /, 1]
+    name ? NameError.new(text, name.to_sym) : NameError.new(text)
+  end
 end

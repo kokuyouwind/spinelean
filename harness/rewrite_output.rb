@@ -34,11 +34,19 @@ def made_enums(text, sizes)
   text
 end
 
+# 書き換えが文面で起こす例外に、意味論と同じ `name` を持たせる（harness/enum_makers_prelude.rb）。
+# 書き換える前の文面 original にある `raise` は、プログラムが自分で起こす例外なので変えない
+def named_raises(text, original)
+  text.b.gsub(/\braise(\((?:\w+_none_in\()?| )(NameError|NoMethodError)(\)?), "(?=undefined |uninitialized |private |protected |super: |\#\{\$__sr_vis)([^"\n]*)/n) do |found|
+    original.b.include?($4) ? found : "raise#{$1}#{$2}__sr_text#{$3}, \"#{$4}"
+  end.force_encoding(text.encoding)
+end
+
 # 書き換えた文面を CRuby で動かすための文面。モジュール M の値 `M__sr_v`（harness/source_rewrite_module_values.rb）は M そのもの。
 # 作った Enumerator は、`each` が `yield` の値を使う印を外し、`size` を、終わらない `loop` なら無限大に、ほかは意味論と同じように対象外にする
-def cruby_text(text)
+def cruby_text(text, original = "")
   sizes = text.b.match?(/\bsize\b/n)
-  text = made_enums(text.b, sizes).gsub("raise(NoMethodError, \"".b, "raise(NoMethodError__sr_text, \"".b).force_encoding(text.encoding)
+  text = named_raises(made_enums(text.b, sizes), original).force_encoding(text.encoding)
   code = text.b
   names = code.scan(/\bmodule\s+([A-Z]\w*)/n).flatten.uniq
   names.empty? ? text : code.gsub(/\b(#{Regexp.union(names)})__sr_v\b/n) { $1 }.force_encoding(text.encoding)

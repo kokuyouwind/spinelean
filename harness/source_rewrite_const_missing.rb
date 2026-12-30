@@ -23,6 +23,10 @@ module SourceRewrite
       @written = @nodes.filter_map { |n| n.is_a?(Prism::ConstantPathNode) || n.is_a?(Prism::ConstantReadNode) ? nil : (SPACES.include?(n.class) ? n.constant_path.slice.split("::").last.to_sym : n.name) if n.class.name.match?(/Constant|ClassNode|ModuleNode/) && n.respond_to?(:name) }
       @written += @nodes.grep(Prism::ConstantPathWriteNode).map { _1.target.name }
       defs.each { |d| raise GiveUp unless hook?(d) && early?(d) }
+      # `Goods = Shop::Item; class Goods` の本体は、別の名前のクラスを開き直す
+      names = @nodes.grep(Prism::ConstantWriteNode).map(&:name)
+      raise GiveUp if @nodes.of(*SPACES).any? { names.include?(_1.name) }
+
       @hooked = defs.map { path(owner(_1)) }.uniq
       defs.each { |d| define(d) }
       @nodes.of(Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::CallNode).each do |n|
