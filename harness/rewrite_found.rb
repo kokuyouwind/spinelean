@@ -1318,5 +1318,16 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   def tell(o, *xs) = o.update(*xs)
   tell(Watch.new, :a, 2)
   p tell({ size: 3 }, { b: 4 }, Tint.new)
+  #---
+  S = Struct.new(:a, :b) do
+    def tag(o) = o.instance_variable_get(:@t)
+  end
+  class T < S
+    def initialize(a) = super(a, 2)
+  end
+  s = T.new(1)
+  x = "q"
+  p x.instance_variable_get(:@t)
+  p s.tag(x)
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
