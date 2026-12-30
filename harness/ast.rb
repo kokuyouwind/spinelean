@@ -4352,7 +4352,8 @@ module SpinelAst
       when Prism::CallNode
         used << bare.(n.receiver) if n.receiver && !%i[tap then yield_self itself dup clone freeze].include?(n.name)
         n.arguments&.arguments&.each { used << bare.(_1) } if n.name == :[]
-      when Prism::WhenNode, Prism::InNode then nodes_of(n.is_a?(Prism::WhenNode) ? n.conditions.first : n.pattern).each { used << _1 }
+      when Prism::WhenNode then n.conditions.each { |c| used << bare.(c) }
+      when Prism::InNode then nodes_of(n.pattern).each { used << _1 }
       when Prism::ForNode then used << bare.(n.collection)
       end
     end
