@@ -41,7 +41,7 @@ def Thread.«join» : MethodDef where
 def Thread.«value» : MethodDef where
   name := "value"
   params := []
-  body := (.seq (.send .self "join" []) (.seq (.ite (.binop .eq (.ivar "@value") (.sym "__sr_queue")) (.send .nil "%oom:a Queue as the value of a Thread" []) .nil) (.ivar "@value")))
+  body := (.seq (.send .self "join" []) (.seq (.ite (.binop .eq (.sym "__sr_queue") (.ivar "@value")) (.send .nil "%oom:a Queue as the value of a Thread" []) .nil) (.ivar "@value")))
 
 /-- `class Thread` の `def inspect()` -/
 def Thread.«inspect» : MethodDef where
@@ -232,7 +232,7 @@ theorem Thread.«join_eq» (call : Callee) : denote call ThreadRelay.Thread.«jo
 /-- `class Thread` の `def value()` を翻訳した Lean のコード。 -/
 def Thread.«value» (call : Callee) : RubyM Value := do
   let _ ← dispatch call (← selfVal) "join" []
-  let _ ← if (← binop .eq (← ivar "@value") (← symLit "__sr_queue")).truthy then (do
+  let _ ← if (← binop .eq (← symLit "__sr_queue") (← ivar "@value")).truthy then (do
       dispatch call .nil "%oom:a Queue as the value of a Thread" []
     ) else (do
       pure .nil

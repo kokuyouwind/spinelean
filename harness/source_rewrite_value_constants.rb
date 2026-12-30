@@ -305,13 +305,13 @@ module SourceRewrite
         when *SPACES
           raise GiveUp unless always?(n)
           up = n.superclass if n.is_a?(Prism::ClassNode)
-          ConstantStates::Event.new(start(n), :open, path(n), [n.is_a?(Prism::ModuleNode) ? :module : :class, up && !record?(up) ? resolve(up, path(n)[0..-2]) : nil])
+          ConstantStates::Event.new(start(n), :open, path(n), [n.is_a?(Prism::ModuleNode) ? :module : :class, up && !record?(up) ? resolve(up) : nil])
         when Prism::ConstantWriteNode
           next ConstantStates::Event.new(start(n), :open, [n.name], [:class, nil]) if owner(n).nil? && record?(n.value)
 
           ConstantStates::Event.new(n.location.end_offset, :const, path(owner(n)), n.name) if owner(n)
         when Prism::CallNode
-          ConstantStates::Event.new(start(n), :mix, path(owner(n)), [n.name, arguments(n).map { |a| resolve(a, path(owner(n))) }]) if MIXES.include?(n.name) && n.receiver.nil?
+          ConstantStates::Event.new(start(n), :mix, path(owner(n)), [n.name, arguments(n).map { |a| resolve(a) }]) if MIXES.include?(n.name) && n.receiver.nil?
         end
       end
     end
@@ -320,8 +320,8 @@ module SourceRewrite
     def mix?(c) = c.receiver.nil? && SPACES.include?(@parent[@parent[c]].class) && always?(owner(c)) || c.name == :prepend && c.receiver && constant?(arguments(c)[0] || c)
 
     # 前のクラスの別名でなく、Struct などの名前も知っている
-    def resolve(k, scope)
-      scope.size.downto(0) { |i| return scope.take(i) + [k.name] if k.is_a?(Prism::ConstantReadNode) && records.include?(scope.take(i) + [k.name]) }
+    def resolve(k)
+      [*lexical(k), []].each { |at| return at + [k.name] if k.is_a?(Prism::ConstantReadNode) && records.include?(at + [k.name]) }
       super
     end
   end

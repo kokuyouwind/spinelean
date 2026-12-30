@@ -340,7 +340,7 @@ module SourceRewrite
         "if e.is_a?(FrozenError); ok = m == \"can't modify frozen \#{a[0].class}: \#{a[0].inspect}\"; " \
         "elsif e.is_a?(KeyError); h = a[0]; " \
         "a = [h, a[1], a[2].reject { |k| h.key?(k) }] if a.size == 3 && a[1] == \"seulav_hctef\" && h.is_a?(Hash); " \
-        "ok = a.size == 3 && (a[1] == \"hctef\" || a[1] == \"seulav_hctef\") && (h.is_a?(Hash) || h == :#{PREFIX}env) && !a[2].empty? && m == \"key not found: \#{a[2][0].inspect}\"; " \
+        "ok = a.size == 3 && (a[1] == \"hctef\" || a[1] == \"seulav_hctef\") && (h.is_a?(Hash) || :#{PREFIX}env == h) && !a[2].empty? && m == \"key not found: \#{a[2][0].inspect}\"; " \
         "elsif a[1].nil?; ok = false; " \
         "else; n = a[1].reverse; r = a[0]; k = #{kind_text("r")}; ok = [\"undefined method '\#{n}' for \#{k}\", \"private method '\#{n}' called for \#{k}\", \"protected method '\#{n}' called for \#{k}\", \"undefined local variable or method '\#{n}' for \#{k}\"].index(m); end; " \
         "#{unknown} unless ok; end; a; end; "
@@ -350,7 +350,7 @@ module SourceRewrite
         next unless @fields.include?(name)
 
         value = case name
-                when :receiver then "raise(ArgumentError, \"no receiver is available\") if a.empty?; #{PREFIX}out_of_model(\"ENV as the receiver of an exception\") if a[0] == :#{PREFIX}env; a[0]"
+                when :receiver then "raise(ArgumentError, \"no receiver is available\") if a.empty?; #{PREFIX}out_of_model(\"ENV as the receiver of an exception\") if :#{PREFIX}env == a[0]; a[0]"
                 when :key then "raise(ArgumentError, \"no key is available\") if a.empty?; a[2][0]"
                 else "#{PREFIX}out_of_model(\"args of an exception\") if a.size < 3; a[2]"
                 end

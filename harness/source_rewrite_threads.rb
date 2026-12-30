@@ -500,7 +500,7 @@ module SourceRewrite
       if apart
         out << "if @state == 2; #{stop["Thread#join with a time limit"]} unless limit.nil?; #{stop["Thread#join in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; "
       end
-      out << "raise @error if @error; self; end; def value; join; #{"#{stop["a Queue as the value of a Thread"]} if @value == :#{PREFIX}queue; " if @hidden}@value; end; "
+      out << "raise @error if @error; self; end; def value; join; #{"#{stop["a Queue as the value of a Thread"]} if :#{PREFIX}queue == @value; " if @hidden}@value; end; "
       busy = apart ? "#{stop["the state of a Thread that may still run"]} if @state == 2#{" || @state == 4" if late}; " : ""
       out << "def alive?; #{busy}@state < 2; end; " if used[:alive?] || used[:"#{PREFIX}alive"]
       out << "def #{PREFIX}finish; #{"#{PREFIX}start; " if late}#{"if @state == 2; #{stop["waiting in a Thread that runs side by side"]} if #{g["apart"]}; @state = 3; #{g["live"]} -= 1; end; " if apart}alive?; end; " if @waits
