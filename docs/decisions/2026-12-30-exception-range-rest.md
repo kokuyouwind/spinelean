@@ -49,3 +49,6 @@ Spinel のテストのうち、例外の中身を読む形で 52 本、Range の
 - 端が数でない Range の `each` と `sort`、`Range#step` を引数もブロックもなしで呼ぶ形
 - `KeyError.new("m", key:, receiver:)`、`backtrace` の中身、`cause` を付け替える形、書き換えできる String の `message`、例外どうしの `==`
 - Spinel モードの、捕まえられない数・nil の札の文面（Spinel は札を書かない）
+- 一致しなくなった Spinel のテストは3本。どれも読まない側か対象外で止まる
+  - `compile_time_attributes`・`compile_time_attribute_singular`: クラスの本体の、ないメソッドの呼び出し。CRuby もそこで例外になって終わる
+  - `send_name_from_built_name_table`: 計算した名前を `send` に渡して、`name` を読む。名前が文面にないので、Symbol か String かを決めない
