@@ -62,7 +62,7 @@ module SourceRewrite
       # オブジェクトは、定義のほかの文が動く前に作る（def の中のクラスの名前は、先に作ったものだけを harness/ast.rb が読む）。
       # 同じ文の前に両方を置くときは、後で足すクラスが前に来る
       stmts = @root.statements.body
-      before(stmts.find { |s| !quiet?(s) } || stmts[-1], "#{VALUE} = #{OBJECT}.new; ")
+      before(stmts.find { |s| !quiet?(s) || !s.is_a?(Prism::DefNode) && descendants(s).any? { |n| n.is_a?(Prism::SelfNode) && selfs.include?(n) } } || stmts[-1], "#{VALUE} = #{OBJECT}.new; ")
       before(stmts[0], "class #{OBJECT}; def to_s = \"main\"; def inspect = \"main\"; end; ")
     end
 

@@ -3,6 +3,26 @@
 require_relative "source_rewrite_method_table"
 
 module SourceRewrite
+  # `Pt = Struct.new(:x)` の Pt は自分の new を持つので、`def Pt.new` はそれを置き換え、中の super はクラスを作る Struct.new になる
+  module RecordSupers
+    private
+
+    def record_supers
+      made = ->(v) { v.is_a?(Prism::CallNode) && v.receiver&.slice&.match?(/\A(::)?(Struct|Data)\z/) && v.name == (v.receiver.slice.end_with?("Data") ? :define : :new) }
+      records = @nodes.grep(Prism::ConstantWriteNode).select { made.(_1.value) }.map(&:name)
+      @nodes.grep(Prism::DefNode).select { |d| d.name == :new }.flat_map do |d|
+        home = @parent[@parent[d]]
+        next [] unless d.receiver || home.is_a?(Prism::SingletonClassNode)
+
+        c = d.receiver.is_a?(Prism::ConstantReadNode) ? d.receiver : home
+        c = @parent[@parent[c]] if c.is_a?(Prism::SingletonClassNode)
+        next [] unless c.is_a?(Prism::BlockNode) ? made.(@parent[c]) : c.respond_to?(:name) && records.include?(c.name)
+
+        descendants(d).select { |s| s.is_a?(Prism::SuperNode) || s.is_a?(Prism::ForwardingSuperNode) }
+      end
+    end
+  end
+
   # クラスが自分で定義する `new`・`allocate` と、`initialize` を動かさない `C.allocate` を、別の名前のクラスの関数に書き換える
   # （docs/decisions/2026-12-24-own-new.md）。意味論の `C.new` は、いつも組み込みの new。
   #
@@ -19,6 +39,7 @@ module SourceRewrite
   #                                                def self.__sr_allocate = ($__sr_bare = true; t = new(nil); $__sr_bare = false; t)
   class OwnNewPass < Pass
     include MethodTable
+    include RecordSupers
     include OneLine
 
     NAMES = { new: "#{PREFIX}new", allocate: "#{PREFIX}allocate" }.freeze
@@ -29,6 +50,11 @@ module SourceRewrite
     private
 
     def plan
+      own_names
+      record_supers.each { |s| @edits[s] = -> { "#{PREFIX}out_of_model(\"super in a new of a Struct\")".b + blank(s) } }
+    end
+
+    def own_names
       @own = NAMES.keys.to_h { |m| [m, owners(m)] }
       bare = @nodes.grep(Prism::CallNode).any? { |n| calls?(n, :allocate) && (kind = receiver_kind(n)) != :other && !(kind.is_a?(Symbol) && !spaces[kind]) }
       return if @own.values.all?(&:empty?) && !bare
@@ -90,12 +116,27 @@ module SourceRewrite
     def named_elsewhere?
       return true if @own.values.any? { _1.key?(:unknown) }
 
-      named = @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::XStringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode) || n.is_a?(Prism::XStringNode)) && (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) }
+      named = @nodes.of(Prism::SymbolNode, Prism::StringNode, Prism::XStringNode).any? { |n| (n.unescaped == "allocate" || n.unescaped == "new" && @own[:new].any?) && !def_value?(n) }
       return named if @own.values.all?(&:empty?)
 
-      named ||
-        @nodes.grep(Prism::CallNode).any? { |n| %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) } ||
+      named || @nodes.grep(Prism::CallNode).any? { |n| unknown_name?(n) } ||
         @nodes.any?(Prism::AliasMethodNode) && @nodes.grep(Prism::AliasMethodNode).any? { |n| NAMES.key?(n.old_name.slice.to_sym) }
+    end
+
+    # 名前の値を、文面からは決まらない式で渡すか。RespondPass が置いた関数の中では、置いたところが渡す名前だけを尋ねる
+    def unknown_name?(n)
+      return !names_of(arguments(n)[1, 1]) if n.receiver.nil? && n.name == RespondPass::ASK.to_sym && !generated?(n)
+
+      %i[send __send__ public_send method respond_to?].include?(n.name) && !names_of(arguments(n).first(1)) && !(n.name == :respond_to? && enclosing(n, Prism::DefNode)&.name&.start_with?(RespondPass::ASK))
+    end
+
+    # DynamicDefPass が書いた `($__sr_1 = 2; :new)` の `:new`。def の値で、名前としては使わない
+    def def_value?(n)
+      ss = @parent[n]
+      return false unless n.is_a?(Prism::SymbolNode) && ss.is_a?(Prism::StatementsNode) && @parent[ss].is_a?(Prism::ParenthesesNode) && ss.body.size == 2 && ss.body[1].equal?(n)
+
+      ss.body[0].is_a?(Prism::GlobalVariableWriteNode) && ss.body[0].name.start_with?("$#{PREFIX}") && !code.match?(/\b(?:to_proc|inject|reduce|to_enum|enum_for|instance_method|define_method)\b/n) &&
+        @nodes.grep(Prism::BlockArgumentNode).all? { |b| b.expression.nil? || b.expression.is_a?(Prism::SymbolNode) || own_block?(b) }
     end
 
     def calls?(n, m) = n.is_a?(Prism::CallNode) && n.name == m && !n.variable_call? || (n.is_a?(Prism::CallNode) && n.name == m && n.receiver.nil? && !enclosing(n, Prism::ClassNode, Prism::ModuleNode).nil?)
@@ -116,8 +157,9 @@ module SourceRewrite
       (@line ||= {})[k] ||= begin
         out = [k]
         while spaces[out.last]&.first.is_a?(Prism::ClassNode) && (up = spaces[out.last].filter_map(&:superclass).first)
-          raise GiveUp unless up.is_a?(Prism::ConstantReadNode) && (spaces[up.name] || up.name == :Object) && !out.include?(up.name)
-          break if up.name == :Object
+          raise GiveUp unless up.is_a?(Prism::ConstantReadNode) && (spaces[up.name] || up.name == :Object || CORE_ERRORS.include?(up.name)) && !out.include?(up.name)
+          # 組み込みの例外クラスは、開いていなければ、new も allocate も組み込みのもの（`raise E` は、自作の new を呼ばない）
+          break if up.name == :Object || !spaces[up.name]
 
           out << up.name
         end

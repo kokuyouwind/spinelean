@@ -50,8 +50,31 @@ module SourceRewrite
     private
 
     def plan
+      read_marks
+      hidden_inits if @edits.empty? && instance_of?(VisibilityPass)
+    end
+
+    def init_alias?(n)
+      n.is_a?(Prism::AliasMethodNode) ? n.old_name.slice.delete_prefix(":") == "initialize" : n.is_a?(Prism::CallNode) && n.name == :alias_method && names_of(arguments(n))&.last&.to_sym == :initialize
+    end
+
+    # `alias f initialize` の f は private。可視性を書き下せなかったファイルでは、外からの呼び出しで止める
+    def hidden_inits
+      names = @nodes.of(Prism::AliasMethodNode, Prism::CallNode).select { init_alias?(_1) }.map { |n| (n.is_a?(Prism::CallNode) ? names_of(arguments(n)).first : n.new_name.slice.delete_prefix(":")).to_sym }
+      return if names.empty?
+
+      @nodes.grep(Prism::CallNode).each do |n|
+        outside = names.include?(n.name) && n.receiver && !n.receiver.is_a?(Prism::SelfNode)
+        asked = %i[respond_to? public_send].include?(n.name) && names_of(arguments(n).first(1))&.any? { |m| names.include?(m.to_sym) }
+        next unless outside || asked || n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && names.include?(n.block.expression.unescaped.to_sym)
+
+        @edits[n] = -> { "#{PREFIX}out_of_model(\"a call of a copy of initialize\")".b + blank(n) }
+      end
+    end
+
+    def read_marks
       @marks = @nodes.grep(Prism::CallNode).select { |n| n.receiver.nil? && (MARKS + CLASS_MARKS).include?(n.name) }
-      return if @marks.empty? || shown? || helpers_redefined? || missing_method?
+      return if @marks.empty? && @nodes.of(Prism::AliasMethodNode, Prism::CallNode).none? { init_alias?(_1) } || shown? || helpers_redefined? || missing_method?
       # クラスの本体の `private_class_method :f` は、トップレベルに同じ名前の def があっても Module のもの
       return if @nodes.grep(Prism::DefNode).any? { |d| (MARKS + CLASS_MARKS + HOOK_DEFS + %i[class respond_to?]).include?(d.name) && !(CLASS_MARKS.include?(d.name) && d.receiver.nil? && @parent[@parent[d]].is_a?(Prism::ProgramNode)) }
 
@@ -256,7 +279,7 @@ module SourceRewrite
         record(table, name, s.name, default) if s.receiver.nil?
       when Prism::AliasMethodNode
         names = [s.new_name, s.old_name].map { |x| x.respond_to?(:unescaped) ? x.unescaped.to_sym : raise(GiveUp) }
-        aliased(table, name, *names)
+        names[1] == :initialize ? copied_init(table, name, s, names[0]) : aliased(table, name, *names)
       when Prism::CallNode
         return default if s.receiver
         return mark(table, name, s, default) if MARKS.include?(s.name)
@@ -348,6 +371,21 @@ module SourceRewrite
       end
     end
 
+    # `alias f initialize` の f は private。`public :f` で見えるようにできるよう、initialize と同じ本体の def に書き下す
+    def copied_init(table, name, s, new)
+      # RespondPass は、別名の可視性を読むだけ
+      raise GiveUp unless instance_of?(VisibilityPass) && table.equal?(@entries) && new.match?(/\A[a-z_]\w*[?!]?\z/) && new != :initialize
+
+      inits = spaces[name].flat_map { |c| body_of(c) }.select { |d| d.is_a?(Prism::DefNode) && d.receiver.nil? && d.name == :initialize }
+      d = inits[0]
+      raise GiveUp unless inits.one? && @parent[d].equal?(@parent[s]) && d.location.start_offset < s.location.start_offset && !heredocs_in?(d)
+      # 上のクラスの呼び先と、メソッドの名前は、別名の中でも initialize のもの
+      raise GiveUp if descendants(d).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) || x.is_a?(Prism::DefNode) && !x.equal?(d) || x.is_a?(Prism::CallNode) && %i[__method__ caller caller_locations binding].include?(x.name) }
+
+      record(table, name, new, :private)
+      @edits[s] = -> { one_line("def #{new}".b + render(d.name_loc.end_offset, d.location.end_offset, d.compact_child_nodes)) }
+    end
+
     def aliased(table, name, new, old)
       from = table[old].find { _1.owner == name }
       # `alias f initialize` の f は private で、書き換えた後の CRuby でも private のまま
@@ -370,16 +408,27 @@ module SourceRewrite
         @nodes.grep(Prism::ClassNode).none? { |c| c.superclass&.slice&.delete_prefix("::") == k.to_s } && @nodes.grep(Prism::DefNode).none? { |d| d.name.start_with?(PREFIX) && descendants(d).any? { |x| x.is_a?(Prism::CallNode) && x.name == :new && x.receiver&.slice == k.to_s } }
     end
 
+    MIXED = %i[Enumerable Comparable].freeze
+
+    # Enumerable・Comparable に足した公開のメソッドと、名前が同じだけの private のメソッドか。断るクラスの上に組み込みのクラスがなければ、
+    # どちらが先に見つかるかは、文面の include で決まる
+    def shared_name?(k)
+      MIXED.include?(k) && @singles.each_value.none? { |es| es.any? { _1.owner == k } } &&
+        @entries.each_value.select { |es| es.any? { _1.owner == k } }.all? { |es| es.all? { |e| e.owner == k ? !e.refusing? : MIXED.include?(e.owner) || own_line?(e.owner) } }
+    end
+
+    def refusing_module? = (@entries.values + @singles.values).flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) && !(MIXED.include?(e.owner) && !e.refusing?) }
+
     def check_names
       names = @entries.keys + @singles.keys
       names -= CONVERSIONS if @nodes.grep(Prism::DefNode).none? { %i[== <=>].include?(_1.name) } && !code.match?(/\b(?:alias|alias_method|define_method|def_delegators?|delegate)\b[^;\n]*(?:==|<=>)/n)
-      raise GiveUp if names.any? { |m| IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/) }
+      raise GiveUp if names.any? { |m| (IMPLICIT.include?(m) || !m.match?(/\A[A-Za-z_]\w*[?!=]?\z/)) && !unasked?(m) }
       raise GiveUp if @entries.key?(:new) || @nodes.grep(Prism::CallNode).any? { |n| %i[public_send respond_to? to_proc].include?(n.name) && !names_of(arguments(n).first(1)) && !added?(n) }
       # 定義を取り消すと、上のクラスの可視性に戻る。`respond_to?` などの別名は、名前では見つからない
       raise GiveUp if @nodes.any? { |n| n.is_a?(Prism::UndefNode) || n.is_a?(Prism::CallNode) && %i[remove_method undef_method].include?(n.name) || (old = aliased_name(n)) && (NAMED + %i[is_a?]).include?(old) }
       # 組み込みのクラスに足した private は、リテラルからの呼び出しも断られる。モジュールから入ることもある
       owners = (@entries.values + @singles.values).flatten.map(&:owner)
-      raise GiveUp if owners.any? { CORE_NAMES.include?(_1) && !maker_only?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && owners.any? { spaces[_1][0].is_a?(Prism::ModuleNode) }
+      raise GiveUp if owners.any? { CORE_NAMES.include?(_1) && !maker_only?(_1) && !shared_name?(_1) } || spaces.each_key.any? { CORE_NAMES.include?(_1) } && refusing_module?
       # extend は、クラスの値にモジュールのメソッドを持たせる
       raise GiveUp if @entries.values.flatten.any? { |e| spaces[e.owner][0].is_a?(Prism::ModuleNode) } && @nodes.grep(Prism::CallNode).any? { |n| n.name == :extend }
       raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { |n| (n.is_a?(Prism::SymbolNode) || n.is_a?(Prism::StringNode)) && n.unescaped.valid_encoding? && hidden?(n.unescaped.to_sym) && !harmless?(n) }
@@ -394,6 +443,17 @@ module SourceRewrite
       end
     end
 
+    # Ruby が中で呼んでも、可視性で動きが変わらない名前か。`case`・`grep`・`rescue` の `===` は、private でも呼ばれる。
+    # `step` を中で呼ぶのは、組み込みの Range と数の Enumerator だけ
+    def unasked?(m)
+      return !@singles.key?(m) && @nodes.grep(Prism::CallNode).none? { |n| n.name == :=== } if m == :===
+
+      m == :step && (@entries[m] + @singles[m]).all? { |e| own_line?(e.owner) }
+    end
+
+    # 組み込みのクラスを継承していないか（Object と、値を並べるだけのモジュールは別）
+    def own_line?(k) = [k, *ups(k)].all? { |u| spaces.key?(u) && !CORE_NAMES.include?(u) || MIXED.include?(u) || u == :Object }
+
     def aliased_name(n)
       old = n.is_a?(Prism::AliasMethodNode) ? n.old_name : (n.is_a?(Prism::CallNode) && n.name == :alias_method ? arguments(n)[1] : nil)
       old.unescaped.to_sym if old.respond_to?(:unescaped)
@@ -404,7 +464,7 @@ module SourceRewrite
     # 名前の値 n から、可視性を見る呼び出しが起きないか
     def harmless?(n)
       up = @parent[n]
-      return true if up.is_a?(Prism::AssocNode) && up.key.equal?(n) || up.is_a?(Prism::AliasMethodNode)
+      return true if up.is_a?(Prism::AssocNode) && up.key.equal?(n) || up.is_a?(Prism::AliasMethodNode) || up.is_a?(Prism::BlockArgumentNode) && walked?(up)
 
       up = @parent[up] if up.is_a?(Prism::ArrayNode)
       call = @parent[up] if up.is_a?(Prism::ArgumentsNode)
@@ -420,10 +480,38 @@ module SourceRewrite
       blocks = @nodes.grep(Prism::BlockParameterNode).filter_map(&:name)
       @nodes.of(Prism::BlockArgumentNode, Prism::CallNode).any? do |n|
         case n
-        when Prism::BlockArgumentNode then hidden_block?(n.expression, blocks)
+        when Prism::BlockArgumentNode then hidden_block?(n.expression, blocks) && !walked?(n)
         when Prism::CallNode then %i[inject reduce enum_for to_enum].include?(n.name) && arguments(n).any? { |a| !a.is_a?(Prism::SymbolNode) && !a.is_a?(Prism::IntegerNode) }
         end
       end
+    end
+
+    # 要素を1つずつブロックに渡すもの
+    WALKS = %i[map collect sort_by group_by partition min_by max_by sum find detect].freeze
+    # 1度に2つ以上の値を渡しうるもの
+    SEVERAL = /\b(?:Enumerable|Enumerator|enum_for|to_enum|each_with_index|each_with_object|with_index|with_object|each_pair|each_entry|zip)\b/n
+
+    # `xs.map(&:f)` の `&:f`。値を1つずつ渡すので、`{ |x| x.f }` と同じ
+    def walked?(b)
+      call = @parent[b]
+      b.expression.is_a?(Prism::SymbolNode) && call.is_a?(Prism::CallNode) && WALKS.include?(call.name) && call.receiver && call.arguments.nil? && !hidden?(call.name) &&
+        !method_names.include?(call.name) && !code.match?(SEVERAL) && @nodes.grep(Prism::YieldNode).none? { |y| y.arguments && (y.arguments.arguments.size > 1 || y.arguments.arguments.any?(Prism::SplatNode)) }
+    end
+
+    # `xs.map(&:f)` を `xs.map { |x| x.f }` にして、断られる呼び出しなら例外にする
+    def refuse_block(b)
+      m = b.expression.unescaped.to_sym
+      return if !hidden?(m) || @parent[b].is_a?(Prism::SuperNode)
+
+      n = @parent[b]
+      raise GiveUp unless m.match?(/\A[a-z_]\w*[?!]?\z/) && walked?(b) && !heredocs_in?(n)
+      list = everywhere { [instance_check(b, m, "x"), single_check(b, m, "x")].compact }
+      return if list.empty?
+
+      ready(n, list)
+      t = temp
+      @raises = true
+      @edits[n] = -> { render(n.location.start_offset, n.message_loc.end_offset, [n.receiver]) + " { |#{t}| #{guarded(everywhere { [instance_check(b, m, t), single_check(b, m, t)].compact }, "#{t}.#{m}")} }".b }
     end
 
     def hidden_block?(e, blocks)
@@ -441,6 +529,8 @@ module SourceRewrite
         return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || !hidden?(n.name)
 
         refuse(n)
+      elsif n.is_a?(Prism::BlockArgumentNode)
+        refuse_block(n) if n.expression.is_a?(Prism::SymbolNode)
       elsif n.respond_to?(:read_name) && n.respond_to?(:write_name)
         return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode)
 
@@ -576,7 +666,7 @@ module SourceRewrite
       return nil unless @entries.key?(m)
 
       # 近いほうの定義から
-      es = @entries[m].sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
+      es = @entries[m].sort_by { |e| [MIXED.include?(e.owner) ? 1 : 0, -@entries[m].count { |o| ups(e.owner).include?(o.owner) }] }
       bad = es.map { |e| refusal(n, e) }
       return nil if bad.none?
 
@@ -707,9 +797,25 @@ module SourceRewrite
 
       last = tops.rindex { |s| space?(s) && ks.include?(s.name) && spaces[s.name][0].equal?(s) }
       return if n.location.start_offset > tops[last].location.end_offset
+      # クラスの名前は本体の前にできるので、本体で何も動かなければ、その中の def が動くときにはできている
+      return if n.location.start_offset > tops[last].location.start_offset && still_body?(tops[last])
 
-      raise(@flags ? GiveUp : Changing) unless tops[0..last].all? { quiet?(_1) || space?(_1) && quiet_marks?(_1) }
+      raise(@flags ? GiveUp : Changing) unless tops[0..last].all? { quiet?(_1) || space?(_1) && still_body?(_1) }
     end
+
+    def still_body?(c) = quiet_marks?(c) || body_of(c).all? { |s| still_member?(s) }
+
+    # このファイルのメソッドを動かさない、本体の文か。`def f = 1 if ARGV.empty?` のような条件つきの定義も数える
+    def still_member?(s)
+      return quiet?(s) || s.is_a?(Prism::CallNode) && s.receiver.nil? && CLASS_MARKS.include?(s.name) && arguments(s).all? { quiet?(_1) } unless s.is_a?(Prism::IfNode) || s.is_a?(Prism::UnlessNode)
+
+      asked = descendants(s.predicate)
+      asked.grep(Prism::CallNode).all? { |x| x.receiver && !method_names.include?(x.name) && still_receiver?(x.receiver) } && asked.none? { |x| x.is_a?(Prism::YieldNode) || x.class.name.match?(/Super|Write|Interpolated/) } &&
+        [s.statements, s.is_a?(Prism::IfNode) ? s.subsequent : s.else_clause].compact.all? { |x| (x.is_a?(Prism::ElseNode) ? x.statements&.body.to_a : x.is_a?(Prism::StatementsNode) ? x.body : [x]).all? { |y| still_member?(y) } }
+    end
+
+    # 条件に書く、起動したときの引数・環境変数と、値の決まった式
+    def still_receiver?(r) = constant?(r) || r.is_a?(Prism::ConstantReadNode) && %i[ARGV ENV].include?(r.name) || r.is_a?(Prism::CallNode)
 
     # RespondPass が足した関数の中か。見えないメソッドは、もう答えから除いてある
     def added?(n) = enclosing(n, Prism::DefNode)&.name&.start_with?("#{PREFIX}responds") || false
@@ -726,7 +832,7 @@ module SourceRewrite
         return @edits[n] = -> { cond.nil? ? n.slice : cond == "true" ? "false" : "(#{cond} ? false : #{n.slice})" }
       end
 
-      es = (@entries.key?(m) ? @entries[m] : []).sort_by { |e| -@entries[m].count { |o| ups(e.owner).include?(o.owner) } }
+      es = (@entries.key?(m) ? @entries[m] : []).sort_by { |e| [MIXED.include?(e.owner) ? 1 : 0, -@entries[m].count { |o| ups(e.owner).include?(o.owner) }] }
       single = everywhere { single_check(n, m, "x") }
       raise GiveUp if single && es.any?
       es.each { use(_1) if _1.flag }

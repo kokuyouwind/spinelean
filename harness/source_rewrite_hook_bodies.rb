@@ -75,7 +75,7 @@ module SourceRewrite
       base = ps.requireds[0].name
       raise GiveUp if native?(d, base) && !core_site?(m, d)
 
-      raise GiveUp if descendants(d.body).any? { |n| n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::YieldNode) || n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && n.name == base) }
+      raise GiveUp if descendants(d.body).any? { |n| (n.is_a?(Prism::ReturnNode) || n.is_a?(Prism::YieldNode)) && exits?(n, d) || n.is_a?(Prism::ClassVariableReadNode) || n.is_a?(Prism::ClassVariableWriteNode) || (n.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && n.name == base) }
       # 文字列の中でも include や継承をしているかもしれない
       raise GiveUp if named_in_text?(@root, [m.constant_path.slice.split("::").last])
       locals = descendants(d).select { |n| n.class.name.include?("::LocalVariable") && home(n).equal?(d) }.map(&:name).uniq

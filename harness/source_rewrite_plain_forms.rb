@@ -22,6 +22,7 @@ module SourceRewrite
   #   proc { x }.ruby2_keywords        proc { x }                             （`*r` のない Proc）
   #   f(a: x, b: y, a: z)              f(b: (x; y), a: z)
   #   f(*a, a.pop, k: 1)               f(*a, (__sr_out_of_model(…); a.pop), k: 1)
+  #   class C; begin; def f = 1; end; end   class C; def f = 1; end
   #   $_・String === $0                nil・true                               （代入も `gets` もないとき）
   class PlainFormPass < Pass
     include MethodTable
@@ -59,7 +60,17 @@ module SourceRewrite
       when Prism::IfNode then jit(n)
       when Prism::GlobalVariableReadNode then global(n)
       when Prism::KeywordHashNode then repeated_keys(n)
+      when Prism::BeginNode then plain_begin(n)
       end
+    end
+
+    # クラスの本体に文として書いた、rescue も ensure もない `begin … end` は、中の文を並べるのと同じ。def があるときだけ外す
+    def plain_begin(n)
+      up = @parent[n]
+      return unless n.begin_keyword_loc && [n.rescue_clause, n.else_clause, n.ensure_clause].none? && n.statements&.body&.any?(Prism::DefNode)
+      return unless up.is_a?(Prism::StatementsNode) && space?(@parent[up])
+
+      @edits[n] = -> { render(n.begin_keyword_loc.end_offset, n.end_keyword_loc.start_offset, [n.statements]) }
     end
 
     # `f(a: x, b: y, a: z)` の、後ろに同じキーがある組は、値を読むだけで渡らない（渡る Hash の並びは b、a）。

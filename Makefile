@@ -152,6 +152,7 @@ check-multi: case-eq-check
 check-multi: class-body-check
 check-multi: class-form-check
 check-multi: class-statement-check
+check-multi: class-stop-check
 check-multi: clock-value-check
 check-multi: constant-block-check
 check-multi: constant-lookup-check
@@ -907,6 +908,11 @@ definition-rest-check: $(LEAN_DEP)
 .PHONY: mark-stop-check
 mark-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/mark_stop_check.rb --count 400
+
+# クラス・モジュールの本体、可視性、自作の new、フックの書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-class-body-stops.md）の、ランダムな差分テスト
+.PHONY: class-stop-check
+class-stop-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_stop_check.rb --count 400
 
 # 引数・ブロック・列挙・ファイル・スレッドの書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-block-and-file-stops.md）の、ランダムな差分テスト
 .PHONY: block-stop-check
