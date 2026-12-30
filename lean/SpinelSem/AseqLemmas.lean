@@ -141,6 +141,8 @@ theorem arr_aseq_y_stopsE {W : Nat → Prop} {ms : Methods} {k w : Nat} {r : Val
   simp only [hpr, withHomeO_false]
   simp [aseqEachE, aseqAt, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     dispatch_array, arraySendO, hw', arrIndex, blockMarker, normIndex]
+  have hnil : ∀ n, isAVH st.heap (Value.int n) "NilClass" = false := fun _ => rfl
+  simp only [hnil, Bool.false_eq_true, ite_false]
   let P0 : Env := [("%block", Value.bool true), ("self", Value.ref "Array" w)]
   let c' : Ctx := { mode := c.mode, fuel := c.fuel, blk := some y }
   let blk : List Value → St → Outcome Value := fun ws s =>

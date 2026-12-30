@@ -92,10 +92,10 @@ theorem dispatch_range_cover_frange (call : Callee) (a b : Int) (c' d' : RangeEn
 /-- Range を要素として比べる `include?`・`===` は false（`<=>` が nil）。端が String でない前提をつけた
 （終わりのない String の Range の `include?` は TypeError）。 -/
 theorem dispatch_frange_include_range (call : Callee) (lo hi c' d' : RangeEnd) (x y : Bool)
-    (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) :
+    (hls : lo.isStr = false := by simp) (hhs : hi.isStr = false := by simp) (hb : ¬ (lo = .nil ∧ hi = .nil) := by simp) :
     dispatch call (.frange lo hi x) "include?" [.frange c' d' y] c st = (.ok (.bool false), st) := by
   rw [dispatch_frange (f := "include?") (vs := [.frange c' d' y])]
-  simp [liftE, frangeSend, hls, hhs, frangeCover, frangeCover.frangeCoverN, Except.map]
+  cases lo <;> cases hi <;> simp_all [liftE, frangeSend, RangeEnd.isStr, RangeEnd.isNil, frangeCover, frangeCover.frangeCoverN, Except.map]
 
 end Run
 
