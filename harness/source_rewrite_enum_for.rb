@@ -108,6 +108,9 @@ module SourceRewrite
 
       near = defs_of(t.name).select { |x| ancestors(at).include?(container(x)) }
       if near.empty?
+        # 開き直した組み込みのクラスの中の、組み込みのメソッド（`class Integer; def ticks = to_enum(:times); end`）
+        return explicit(t) if at.is_a?(Prism::ClassNode) && BLOCKLESS.key?(at.constant_path.slice.to_sym) && defs_of(t.name).empty?
+
         raise GiveUp unless at.is_a?(Prism::ClassNode) && enumerable?(at)
 
         return wrapper(t, defs_of(:each), "self", "@#{PREFIX}r", count: enumerable_count(t))
@@ -189,7 +192,7 @@ module SourceRewrite
       body = "if (#{asks.(kinds)})#{check} then #{call} else #{body} end" unless kinds.empty?
       body = "if #{asks.(mixed)} then #{@made} else #{body} end" unless mixed.empty?
       body = "if #{asks.(owners.map(&:name).uniq)} then #{new} else #{body} end" unless defs.empty?
-      @edits[t.node] = -> { "#{f}(#{[text(t.node.receiver), *values(t)].join(", ")})" }
+      @edits[t.node] = -> { "#{f}(#{[t.node.receiver ? text(t.node.receiver) : "self", *values(t)].join(", ")})" }
       "#{made}def #{f}(#{params.join(", ")}); #{body}; end; ".b
     end
 
@@ -218,7 +221,7 @@ module SourceRewrite
     # recv は to_enum を呼ぶところでの受け手の文面、held は `each` の中での受け手の文面（どちらもなければトップレベルのメソッド）
     def wrapper(t, defs, recv, held, inside: false, count: nil)
       raise GiveUp if defs.empty? || defs.any? { |d| hidden?(d) }
-      raise GiveUp if @external && !(defs.all? { |d| repeats?(d) } && no_outer_mutation?([]) && fixed_ivars?)
+      raise GiveUp if @external && !beside_next?(t.node) && !(defs.all? { |d| repeats?(d) } && no_outer_mutation?([]) && fixed_ivars?)
 
       raise GiveUp if defs.any? { |d| answers_seen?(d) } && !answered?(t) && collects?
 
@@ -620,6 +623,57 @@ module SourceRewrite
 
         (PURE.include?(n.name) && (n.receiver || n.name == :loop || core_body?(d))) || !mine.empty? || (reader?(n.name) && n.arguments.nil?)
       end
+    end
+
+    # この Enumerator が、`next` などで少しずつ回すものになりえないか。どの `next` の受け手も、次の形で、ほかのメソッドの Enumerator だと
+    # 文面から決まるときだけ
+    #
+    #   def walk; return to_enum(:walk) unless block_given?; …; end
+    #   K.new(…).walk.next、または e = k.walk; e.next（k は K.new(…) だけを入れる変数）
+    def beside_next?(node)
+      at = enclosing(node, Prism::DefNode)
+      return false if at.nil?
+
+      @stepped = stepped_methods if @stepped.nil?
+      @stepped && !@stepped.include?(at.name)
+    end
+
+    # `next` などの受け手になるメソッドの名前。文面から決まらなければ false
+    def stepped_methods
+      uses = @nodes.of(Prism::CallNode, Prism::SymbolNode).select { |n| names?(n, EXTERNAL) }
+      return false unless uses.all? { |n| n.is_a?(Prism::CallNode) && n.name != :zip && n.receiver && !n.safe_navigation? }
+
+      uses.map { |n| written_values(n.receiver)&.map { |v| guarded_walk(v) } }.then { |found| found.all? && found.flatten.all? ? found.flatten.uniq : false }
+    end
+
+    # 式 n の値になりうる式。変数なら、このファイルでその名前に入れる値の全部。引数や `a, b = …` の名前なら nil
+    def written_values(n)
+      return [n] unless n.is_a?(Prism::LocalVariableReadNode)
+
+      named = @nodes.select { |x| x.respond_to?(:name) && x.name == n.name && x.class.name.match?(/LocalVariable|Parameter/) && !x.is_a?(Prism::LocalVariableReadNode) }
+      named.map(&:value) if named.any? && named.all?(Prism::LocalVariableWriteNode)
+    end
+
+    # ブロックのない `k.walk` で、walk のはじめの文が `return to_enum(…) unless block_given?` なら、walk
+    def guarded_walk(n)
+      return unless n.is_a?(Prism::CallNode) && n.receiver && n.block.nil? && !n.safe_navigation? && written_values(n.receiver)&.all? { |v| own_object?(v) }
+
+      defs = defs_of(n.name)
+      n.name if defs.any? && defs.all? { |d| container(d).is_a?(Prism::ClassNode) && blockless_guard?(d) }
+    end
+
+    # このファイルのクラスの `K.new(…)`
+    def own_object?(n)
+      n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.block.nil? && @nodes.grep(Prism::DefNode).none? { |d| d.name == :new } &&
+        (cs = @nodes.grep(Prism::ClassNode).select { |c| c.name == n.receiver.name }).any? && cs.all? { |c| c.superclass.nil? } && !CORE_NAMES.include?(n.receiver.name)
+    end
+
+    def blockless_guard?(d)
+      first = d.body.is_a?(Prism::StatementsNode) ? d.body.body[0] : nil
+      return false unless first.is_a?(Prism::UnlessNode) && first.else_clause.nil? && first.predicate.is_a?(Prism::CallNode) && first.predicate.name == :block_given? && first.statements&.body&.size == 1
+
+      back = first.statements.body[0]
+      back.is_a?(Prism::ReturnNode) && arguments(back).size == 1 && (made = arguments(back)[0]).is_a?(Prism::CallNode) && NAMES.include?(made.name) && (made.receiver.nil? || made.receiver.is_a?(Prism::SelfNode))
     end
 
     # `return self.dup`。写しは呼び出した側に返るだけで、回す値には入らない

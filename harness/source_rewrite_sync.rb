@@ -132,15 +132,27 @@ module SourceRewrite
       @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathNode, Prism::CallNode).each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
-          raise GiveUp if used.include?(n.name) || (n.is_a?(Prism::ClassNode) && n.superclass && sync_constant(n.superclass))
+          raise GiveUp if (used.include?(n.name) && !apart?(n.constant_path)) || (n.is_a?(Prism::ClassNode) && n.superclass && sync_constant(n.superclass))
           raise GiveUp if includes_mixin?(n) && bare_initialize?(n)
         when Prism::ConstantWriteNode, Prism::ConstantTargetNode then raise GiveUp if NAMES.key?(n.name)
-        when Prism::ConstantPathNode then raise GiveUp if NAMES.key?(n.name) && !sync_constant(n)
+        when Prism::ConstantPathNode then raise GiveUp if NAMES.key?(n.name) && !sync_constant(n) && !apart?(n)
         when Prism::CallNode
           # `q.pop(**o)`
           raise GiveUp if n.receiver && TIMED.key?(n.name) && !timed?(n) && arguments(n).last.is_a?(Prism::KeywordHashNode) && @nodes.grep(Prism::DefNode).none? { |d| d.name == n.name }
         end
       end
+    end
+
+    # `class Thread::Monitor` が作る、組み込みの Monitor と別の定数か。Thread の本体を開くファイルでは、短い名前でも読めるので数えない。
+    # 定義より前に書いた所は、まだない定数を読むかもしれない
+    def apart?(n)
+      return false unless n.is_a?(Prism::ConstantPathNode) && !SCOPED.include?(n.name) && n.parent.is_a?(Prism::ConstantReadNode) && n.parent.name == :Thread
+
+      opened = @nodes.of(Prism::ClassNode, Prism::ModuleNode)
+      return false if opened.any? { |c| (c.is_a?(Prism::ClassNode) || c.is_a?(Prism::ModuleNode)) && c.constant_path.slice.match?(/\A(?:::)?Thread\z/) }
+
+      first = @root.statements.body.find { |c| c.is_a?(Prism::ClassNode) && c.constant_path.slice == n.slice }
+      !first.nil? && first.location.start_offset <= n.location.start_offset
     end
 
     def includes_mixin?(c)

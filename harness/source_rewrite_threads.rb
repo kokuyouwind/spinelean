@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "source_rewrite_added_methods"
+require_relative "source_rewrite_awaited_threads"
 require_relative "source_rewrite_thread_effects"
 require_relative "source_rewrite_thread_queues"
 require_relative "source_rewrite_thread_shared"
@@ -22,6 +24,8 @@ module SourceRewrite
   # 決まらないので、書き換えうる式に `__sr_still(…)` の印を付け、待っていないスレッドがある間に通ったら対象外で止める。
   class ThreadPass < Pass
     include Prelude
+    include AddedMethods
+    include AwaitedThreads
     include ThreadEffects
     include ThreadQueues
     include ThreadShared
@@ -31,7 +35,6 @@ module SourceRewrite
       instance_exec class_eval class_exec module_eval module_exec eval last_match callcc BasicObject refine exit exit! abort at_exit trap throw SystemExit Interrupt SignalException
       Ractor Timeout Monitor MonitorMixin ConditionVariable SizedQueue ThreadGroup Process IO File Dir Socket local_variables instance_variables instance_variable_get
       instance_variable_set instance_methods methods remove_method undef_method remove_const].join("|")})(?![\\w?!])|\\$(?:[@~&'`+1-9<>]|_\\b)|\\$(?:ERROR_POSITION|LAST_MATCH_INFO)", Regexp::NOENCODING)
-    STARTS = %i[new start fork].freeze
     # 代わりのクラスにあるクラスの関数
     CLASS_METHODS = %i[current main pass report_on_exception report_on_exception= abort_on_exception abort_on_exception=].freeze
     LOCALS = %i[[] []= key? keys thread_variable_get thread_variable_set thread_variable?].freeze
@@ -41,6 +44,8 @@ module SourceRewrite
                  public_class_method include extend prepend alias_method define_method raise loop report_on_exception= yield call abort_on_exception= flush sync=].freeze
     # オブジェクトのインスタンス変数を見せるもの
     SHOWS = %i[inspect p pp dup clone dump format sprintf printf %].freeze
+    # Thread に足すメソッドの中から、受け手なしで呼んでよいもの
+    ADDED_CALLS = %i[value join alive? name].freeze
     LOCKS = %i[synchronize lock unlock try_lock locked? owned?].freeze
     # 自分だけが持つ入れ物（`ts = []`）に使ってよい呼び出し。値が入れ物そのものになるものは、値を使わないときだけ
     ASKS = %i[size length empty? count sum min max first last [] at dig fetch include? any? all? none? map collect flat_map select filter reject find sort sort_by reverse uniq compact zip
@@ -54,7 +59,7 @@ module SourceRewrite
 
       threads = @nodes.grep(Prism::CallNode).select { |n| thread?(n) }
       return if threads.empty? && @nodes.grep(Prism::ConstantReadNode).none? { |n| n.name == :Thread && !@parent[n].is_a?(Prism::ConstantPathNode) }
-      raise GiveUp if visible_code.match?(HIDDEN)
+      raise GiveUp if without_value_evals(visible_code(threads)).match?(HIDDEN)
 
       # `Thread::Mutex`・`Thread::Queue`
       @nodes.grep(Prism::ConstantPathNode).each { |n| @edits[n] = -> { n.name.to_s } if thread_const?(n.parent) && %i[Mutex Queue].include?(n.name) }
@@ -90,21 +95,20 @@ module SourceRewrite
       end
     end
 
-    # SyncPass が置いた代わりのクラスの Monitor と、対象外で止めるときの説明、`m.exit`（Monitor か、対象外で止める Thread#exit）を除いた文面
-    def visible_code
+    # SyncPass が置いた代わりのクラスの Monitor と、対象外で止めるときの説明、`m.exit`（Monitor か、対象外で止める Thread#exit）を除いた文面。
+    # どのスレッドもすぐに待つなら、FilePass が置いた代わりのクラスのファイルも、1本のプログラムと同じ順に使うので、IO・File・Dir も除く
+    def visible_code(threads)
       own = code.gsub(/#{PREFIX}out_of_model\("[^"]*"\)/n, "nil").gsub(/(?:(?<!Kernel)\.|\bdef )exit\b(?!!)/n, ".nil?")
+      own = own.gsub(/\b(?:IO|File|Dir)\b/n, "nil") if own.include?("class FileData__sr") && threads.all? { |n| at_once?(n) }
       own.include?("class Monitor; def #{PREFIX}library") ? own.gsub(/\bMonitor(?:Mixin)?\b/n, "nil") : own
     end
-
-    def thread_const?(n) = n.is_a?(Prism::ConstantReadNode) && n.name == :Thread
-
-    def thread?(n) = n.is_a?(Prism::CallNode) && STARTS.include?(n.name) && thread_const?(n.receiver)
 
     # Thread の定数と、代わりのクラスにないものの使い方
     def check_uses
       @nodes.each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
+          next if adds_methods?(n, ::Thread, ADDED_CALLS)
           raise GiveUp if %w[Thread Object Kernel Mutex Queue BasicObject Class Module].include?(n.constant_path.slice) || (n.is_a?(Prism::ClassNode) && thread_const?(n.superclass))
         when Prism::ConstantPathNode then raise GiveUp if n.name == :Thread || (thread_const?(n.parent) && !%i[Mutex Queue].include?(n.name))
         when Prism::ConstantWriteNode then raise GiveUp if n.name == :Thread
@@ -153,6 +157,7 @@ module SourceRewrite
 
     def named_use?(n)
       up = @parent[n]
+      return true if up.is_a?(Prism::ClassNode) && up.constant_path.equal?(n)
       return true if up.is_a?(Prism::WhenNode) || up.is_a?(Prism::ConstantPathNode) || (up.is_a?(Prism::CallNode) && n.equal?(up.receiver))
 
       up.is_a?(Prism::ArgumentsNode) && (c = @parent[up]).is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of? === ==].include?(c.name)
@@ -175,38 +180,6 @@ module SourceRewrite
     end
 
     # --- すぐに待つスレッド ---
-
-    def waits?(n) = n.is_a?(Prism::CallNode) && %i[join value].include?(n.name) && n.arguments.nil? && n.block.nil? && !n.safe_navigation?
-
-    def at_once?(n)
-      up = @parent[n]
-      return true if waits?(up) && up.receiver.equal?(n)
-      return false unless up.is_a?(Prism::LocalVariableWriteNode) && (list = @parent[up]).is_a?(Prism::StatementsNode)
-
-      # t が本体の中で見えると、代入が済んだかどうかで変わる
-      following = list.body[list.body.index { |s| s.equal?(up) } + 1]
-      first = following && first_step(following)
-      waits?(first) && first.receiver.is_a?(Prism::LocalVariableReadNode) && first.receiver.name == up.name && first.receiver.depth == up.depth &&
-        n.block && descendants(n.block).none? { |x| x.respond_to?(:name) && x.name == up.name && x.class.name.include?("LocalVariable") }
-    end
-
-    # n を動かすとき、いちばん先に動く `t.join`・`t.value`
-    def first_step(n)
-      return n if waits?(n) && n.receiver.is_a?(Prism::LocalVariableReadNode)
-
-      case n
-      when Prism::CallNode then n.receiver ? first_step(n.receiver) : (arguments(n)[0] && first_step(arguments(n)[0]))
-      when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode then first_step(n.value)
-      when Prism::ArrayNode then n.elements[0] && first_step(n.elements[0])
-      when Prism::ParenthesesNode, Prism::BeginNode
-        s = n.is_a?(Prism::BeginNode) ? n.statements : n.body
-        s.is_a?(Prism::StatementsNode) ? first_step(s.body[0]) : nil
-      when Prism::RescueModifierNode then first_step(n.expression)
-      when Prism::InterpolatedStringNode
-        part = n.parts.find { |x| !x.is_a?(Prism::StringNode) }
-        part.is_a?(Prism::EmbeddedStatementsNode) && part.statements ? first_step(part.statements.body[0]) : nil
-      end
-    end
 
     # --- 文面 ---
 
