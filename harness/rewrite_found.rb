@@ -1329,5 +1329,111 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   x = "q"
   p x.instance_variable_get(:@t)
   p s.tag(x)
+  #---
+  def f(r, &b) = r.count(&b)
+  p f(Enumerator.new { |y| y.yield 1, 2 }) { |x, y| p [x, y]; 3 }
+  #---
+  def gen; yield 1, 2; end
+  def f(r, &b) = r.count(&b)
+  p f(to_enum(:gen)) { |x, y| p [x, y]; 3 }
+  #---
+  def f(r, &b) = r.count(&b)
+  f({ a: 1 }.select) { |x, y| p [x, y] }
+  #---
+  class C
+    V = 2
+    module A
+      class ::D
+        def m8 = C::V
+      end
+    end
+    module C
+      V = 12
+    end
+  end
+  class C
+    V = 18
+  end
+  p D.new.m8
+  #---
+  class P
+    module C
+      V = 5
+    end
+  end
+  class C
+    V = 1
+    V = 2
+  end
+  class Q < P
+    def m = C::V
+  end
+  p Q.new.m
+  #---
+  module A
+    class B; end
+    module C
+      V = 3
+    end
+  end
+  module C
+    V = 1
+    V = 2
+  end
+  class A::B
+    def m = C::V
+  end
+  p A::B.new.m
+  #---
+  class B
+    @@n = 1
+    def b = @@n
+  end
+  module M
+    class B
+      @@n = 7
+      def b = @@n
+    end
+    class ::D < B
+      def d = @@n
+    end
+  end
+  p D.new.d, D.new.b, B.new.b
+  #---
+  def sz(en)
+    en.size
+  rescue TypeError => ex
+    ex.message
+  end
+  p sz((1.5..5).reverse_each), sz((1..).reverse_each)
+  e = Enumerator.new { |y| y << 1 }
+  p sz(e)
+  f = Fiber.new { loop { e.first; Fiber.yield(1) } }
+  p f.resume
+  begin
+    (1.5..5).each.next
+  rescue TypeError => ex
+    p ex.message
+  end
+  #---
+  r = (:a..:c)
+  p r.each.size, r.reverse_each.size
+  q = (:a..)
+  p q.each.size, q.each.next
+  p q.reverse_each.size
+  #---
+  class Weight
+    include Comparable
+    attr_reader :grams
+    def initialize(grams) = @grams = grams
+    def <=>(other) = grams <=> other.grams
+    def inspect = "W"
+  end
+  box = Weight.new(1)
+  begin
+    box.zork(1, 2)
+  rescue NoMethodError => e
+    p e.args, e.receiver
+  end
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

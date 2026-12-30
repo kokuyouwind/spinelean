@@ -462,8 +462,9 @@ module SourceRewrite
 
       out << "$#{PREFIX}asking = false; "
       # e が BODY の Enumerator なら、その BODY。each_with_index などをはさんでいれば、対象外で止める
+      # 回すだけで例外になるもの（`(1.5..5).reverse_each` など）は組み込みの Enumerator。BODY の each は、聞くときは例外を出さない
       out << "def #{PREFIX}enum_body(e); return nil unless e.is_a?(Enumerator); r = nil; s = nil; $#{PREFIX}asking = true; " \
-             "begin; e.each { |x| r = x; break; }; e.each { |x, y| s = y; break; }; ensure; $#{PREFIX}asking = false; end; return r if r.is_a?(#{BODY}) && s.nil?; " \
+             "begin; e.each { |x| r = x; break; }; e.each { |x, y| s = y; break; }; rescue StandardError; nil; ensure; $#{PREFIX}asking = false; end; return r if r.is_a?(#{BODY}) && s.nil?; " \
              "#{stop["next of an Enumerator made from an Enumerator"]} if r.is_a?(#{BODY}) || (r.is_a?(Array) && r.flatten.any? { |x| x.is_a?(#{BODY}) }); nil; end; "
       if @zipped
         out << "def #{PREFIX}enum_zipped(xs, e); return e unless e.is_a?(Enumerator); b = #{PREFIX}enum_body(e); return e if b.nil?; #{stop["zip of a value other than an Array with an Enumerator"]} unless xs.is_a?(Array); e.first(xs.size); end; "

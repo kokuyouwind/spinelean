@@ -96,7 +96,7 @@ module SourceRewrite
       from = n.parent.slice.split("::").map(&:to_sym)
       return unless @nodes.any? { |x| SPACES.include?(x.class) && x.constant_path.slice.split("::").last.to_sym == from.last }
 
-      p = resolve(n.parent, (c = owner(n)) ? path(c) : [])
+      p = resolve(n.parent)
       return unless hooked?(p)
 
       @edits[n] = -> { "#{p.join("::")}.#{MISSING}(:#{n.name})" }

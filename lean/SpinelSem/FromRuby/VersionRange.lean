@@ -25,6 +25,23 @@ def «__sr_clamp_in» : MethodDef where
   params := ["x", "r"]
   body := (.seq (.ite (.andOp (.andOp (.andOp (.isA (.var "x") "String") (.isA (.var "r") "Range")) (.orOp (.isA (.send (.var "r") "begin" []) "NilClass") (.isA (.send (.var "r") "begin" []) "String"))) (.orOp (.isA (.send (.var "r") "end" []) "NilClass") (.isA (.send (.var "r") "end" []) "String"))) .nil (.ret (.send (.var "x") "clamp" [(.var "r")]))) (.seq (.ite (.andOp (.send (.var "r") "exclude_end?" []) (.notOp (.isA (.send (.var "r") "end" []) "NilClass"))) (.raiseC "ArgumentError" (.str "cannot clamp with an exclusive range")) .nil) (.call "__sr_clamp_text" [(.var "x"), (.send (.var "r") "begin" []), (.send (.var "r") "end" [])])))
 
+/-- `class Enumerator__sr_1` の `def initialize(__sr_r)` -/
+def Enumerator__sr_1.«initialize» : MethodDef where
+  name := "initialize"
+  params := ["__sr_r"]
+  body := (.ivarSet "@__sr_r" (.var "__sr_r"))
+
+/-- `class Enumerator__sr_1` の `def each()` -/
+def Enumerator__sr_1.«each» : MethodDef where
+  name := "each"
+  params := []
+  body := (.sendBlock (.ivar "@__sr_r") "each" [] ["a"] ["a"] (.yield [(.var "a")]))
+
+/-- `class Enumerator__sr_1` -/
+def «Enumerator__sr_1» : ClassDef where
+  name := "Enumerator__sr_1"
+  members := [.defn Enumerator__sr_1.«initialize», .defn Enumerator__sr_1.«each»]
+
 /-- `class Range__sr_v` の `def initialize(a, b, x)` -/
 def Range__sr_v.«initialize» : MethodDef where
   name := "initialize"
@@ -95,7 +112,7 @@ def Range__sr_v.«__sr_check» : MethodDef where
 def Range__sr_v.«each» : MethodDef where
   name := "each"
   params := []
-  body := (.seq (.ite (.andOp (.andOp (.andOp (.notOp .blockGiven) (.notOp (.isA (.ivar "@b") "NilClass"))) (.orOp (.isA (.ivar "@a") "String") (.isA (.ivar "@a") "Symbol"))) (.orOp (.isA (.ivar "@b") "String") (.isA (.ivar "@b") "Symbol"))) (.ret (.send (.send .self "to_a" []) "each" [])) .nil) (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt4v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt4v") "Array") (.isA (.var "%bt4v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt4v")]) (.var "%bt4v")))]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.seq (.assign "%bt3v" (.ivar "@b")) (.ite (.orOp (.isA (.var "%bt3v") "Array") (.isA (.var "%bt3v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt3v")]) (.var "%bt3v")))]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self))))
+  body := (.seq (.ite (.andOp (.notOp .blockGiven) (.orOp (.isA (.ivar "@a") "Integer") (.notOp (.send .self "__sr_walks?" [])))) (.ret (.new "Enumerator" [(.new "Enumerator__sr_1" [.self]), (.sym "each"), .nil])) .nil) (.seq (.ite (.andOp (.andOp (.andOp (.notOp .blockGiven) (.notOp (.isA (.ivar "@b") "NilClass"))) (.orOp (.isA (.ivar "@a") "String") (.isA (.ivar "@a") "Symbol"))) (.orOp (.isA (.ivar "@b") "String") (.isA (.ivar "@b") "Symbol"))) (.ret (.send (.send .self "to_a" []) "each" [])) .nil) (.seq (.ite .blockGiven .nil (.send .nil "%oom:a Range method without a block" [])) (.seq (.send .self "__sr_check" []) (.seq (.ite (.isA (.ivar "@a") "String") (.sendBlock .self "__sr_strings" [] ["s"] ["s"] (.yield [(.var "s")])) (.ite (.isA (.ivar "@a") "Symbol") (.seq (.assign "s" (.send (.interp [(.seq (.assign "%bt4v" (.ivar "@a")) (.ite (.orOp (.isA (.var "%bt4v") "Array") (.isA (.var "%bt4v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt4v")]) (.var "%bt4v")))]) "%str_new" [])) (.seq (.ite (.isA (.ivar "@b") "NilClass") (.whileLoop (.bool true) (.seq (.yield [(.send (.var "s") "to_sym" [])]) (.assign "s" (.send (.var "s") "succ" [])))) .nil) (.sendBlock (.var "s") "upto" [(.interp [(.seq (.assign "%bt3v" (.ivar "@b")) (.ite (.orOp (.isA (.var "%bt3v") "Array") (.isA (.var "%bt3v") "Hash")) (.send .nil "%conv" [(.str "%inspect"), (.var "%bt3v")]) (.var "%bt3v")))]), (.ivar "@x")] ["t"] ["t"] (.yield [(.send (.var "t") "to_sym" [])])))) (.ite (.isA (.ivar "@b") "NilClass") (.seq (.assign "v" (.ivar "@a")) (.whileLoop (.bool true) (.seq (.yield [(.var "v")]) (.assign "v" (.send (.var "v") "succ" []))))) (.seq (.assign "v" (.ivar "@a")) (.seq (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")])) (.whileLoop (.ite (.ivar "@x") (.opCall .lt (.var "c") (.int 0)) (.opCall .le (.var "c") (.int 0))) (.seq (.yield [(.var "v")]) (.seq (.ite (.opCall .eq (.var "c") (.int 0)) (.brk .nil) .nil) (.seq (.assign "v" (.send (.var "v") "succ" [])) (.assign "c" (.send .self "__sr_less" [(.var "v"), (.ivar "@b")]))))))))))) .self)))))
 
 /-- `class Range__sr_v` の `def to_a()` -/
 def Range__sr_v.«to_a» : MethodDef where
@@ -256,6 +273,7 @@ def program : Program := [
   .defn «__sr_clamp»,
   .defn «__sr_clamp_text»,
   .defn «__sr_clamp_in»,
+  .classDef «Enumerator__sr_1»,
   .classDef «Range__sr_v»,
   .defn «__sr_time?»,
   .defn «__sr_range»,
@@ -267,7 +285,7 @@ def program : Program := [
   .expr (.assign "low" (.new "Version" [(.int 2)])),
   .expr (.assign "high" (.new "Version" [(.int 5)])),
   .expr (.pOut [(.call "supported?" [(.new "Version" [(.int 3)]), (.var "low"), (.var "high")]), (.call "supported?" [(.var "high"), (.var "low"), (.var "high")]), (.call "supported?" [(.new "Version" [(.int 6)]), (.var "low"), (.var "high")])]),
-  .expr (.pOut [(.send (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)]) "to_a" []), (.sendBlock (.ite (.isA (.assign "%sym0" (.call "__sr_range" [(.var "low"), (.var "high"), (.bool true)])) "Enumerator") (.send (.var "%sym0") "%sym_ok" []) (.var "%sym0")) "map" [] ["__sym_x"] ["__sym_x"] (.send (.var "__sym_x") "number" []))]),
+  .expr (.pOut [(.send (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)]) "to_a" []), (.seq (.assign "%bp21r" (.call "__sr_range" [(.var "low"), (.var "high"), (.bool true)])) (.seq (.assign "%bp21k" (.sym "number")) (.ite (.notOp (.isA (.var "%bp21k") "Proc")) (.ite (.andOp (.isA (.var "%bp21k") "Symbol") (.andOp (.isA (.var "%bp21r") "Enumerable") (.notOp (.orOp (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp21r") "Array") (.isA (.var "%bp21r") "Range")) (.isA (.var "%bp21r") "Integer")) (.isA (.var "%bp21r") "String")) (.isA (.var "%bp21r") "Hash")) (.isA (.var "%bp21r") "Enumerator"))))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0", "__bp_x", "__bp_y"] (.ite (.binop .eq (.var "%bp21k") (.sym "number")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send (.var "__bp_x") "number" [])) (.ite (.binop .eq (.var "%bp21k") (.sym "new")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send .nil "%conv" [(.str "%class_new"), (.var "__bp_x")])) (.ite (.binop .eq (.var "%bp21k") (.sym "each")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send (.var "__bp_x") "each" [])) (.send (.var "%bp21x0") "__send__" [(.var "%bp21k")]))))) (.ite (.andOp (.isA (.var "%bp21k") "Symbol") (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp21r") "Array") (.isA (.var "%bp21r") "Range")) (.isA (.var "%bp21r") "Integer")) (.isA (.var "%bp21r") "String")) (.isA (.var "%bp21r") "Hash"))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0", "__bp_x", "__bp_y"] (.ite (.binop .eq (.var "%bp21k") (.sym "number")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send (.var "__bp_x") "number" [])) (.ite (.binop .eq (.var "%bp21k") (.sym "new")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send .nil "%conv" [(.str "%class_new"), (.var "__bp_x")])) (.ite (.binop .eq (.var "%bp21k") (.sym "each")) (.seq (.assign "__bp_x" (.var "%bp21x0")) (.send (.var "__bp_x") "each" [])) (.send (.var "%bp21x0") "__send__" [(.var "%bp21k")]))))) (.ite (.andOp (.isA (.var "%bp21k") "Hash") (.orOp (.orOp (.orOp (.isA (.var "%bp21r") "Array") (.isA (.var "%bp21r") "Range")) (.isA (.var "%bp21r") "Integer")) (.isA (.var "%bp21r") "String"))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0", "__bp_x", "__bp_y"] (.send (.var "%bp21k") "[]" [(.var "%bp21x0")])) (.ite (.andOp (.isA (.var "%bp21k") "NilClass") (.orOp (.orOp (.orOp (.orOp (.isA (.var "%bp21r") "Array") (.isA (.var "%bp21r") "Range")) (.isA (.var "%bp21r") "Integer")) (.isA (.var "%bp21r") "String")) (.isA (.var "%bp21r") "Hash"))) (.send (.var "%bp21r") "map" []) (.sendProc (.var "%bp21r") "map" [] (.var "%bp21k")))))) (.ite (.orOp (.orOp (.orOp (.isA (.var "%bp21r") "Array") (.isA (.var "%bp21r") "Range")) (.isA (.var "%bp21r") "Integer")) (.isA (.var "%bp21r") "String")) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0"] (.send (.var "%bp21k") "call" [(.var "%bp21x0")])) (.ite (.isA (.var "%bp21r") "Hash") (.ite (.andOp (.send (.var "%bp21k") "lambda?" []) (.binop .eq (.send (.var "%bp21k") "arity" []) (.int 2))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0", "%bp21x1"] ["%bp21x0", "%bp21x1"] (.send (.var "%bp21k") "call" [(.var "%bp21x0"), (.var "%bp21x1")])) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0"] (.send (.var "%bp21k") "call" [(.var "%bp21x0")]))) (.ite (.orOp (.isA (.var "%bp21r") "Enumerator") (.isA (.var "%bp21r") "Enumerable")) (.ite (.andOp (.notOp (.send (.var "%bp21k") "lambda?" [])) (.binop .eq (.send (.var "%bp21k") "arity" []) (.int 2))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0", "%bp21x1"] ["%bp21x0", "%bp21x1"] (.send (.var "%bp21k") "call" [(.var "%bp21x0"), (.var "%bp21x1")])) (.ite (.andOp (.notOp (.send (.var "%bp21k") "lambda?" [])) (.orOp (.binop .eq (.send (.var "%bp21k") "arity" []) (.int 1)) (.binop .eq (.send (.var "%bp21k") "arity" []) (.int 0)))) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0"] (.send (.var "%bp21k") "call" [(.var "%bp21x0")])) (.ite (.notOp (.isA (.var "%bp21r") "Enumerator")) (.sendBlock (.var "%bp21r") "map" [] ["%bp21x0"] ["%bp21x0"] (.send (.var "%bp21k") "call" [(.var "%bp21x0")])) (.sendProc (.var "%bp21r") "map" [] (.var "%bp21k"))))) (.sendProc (.var "%bp21r") "map" [] (.var "%bp21k"))))))))]),
   .expr (.pOut [(.call "__sr_range" [(.var "low"), .nil, (.bool false)]), (.send (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)]) "max" []), (.call "__sr_range_clamp" [(.new "Version" [(.int 9)]), (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)])])]),
   .expr (.assign "label" (.send (.str "a") "%str_new" [])),
   .expr (.send (.var "label") "<<" [(.str "x")]),
@@ -340,6 +358,25 @@ def «__sr_clamp_in» (call : Callee) : RubyM Value := do
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_clamp_in_eq» (call : Callee) : denote call VersionRange.«__sr_clamp_in».body = «__sr_clamp_in» call := by
   simp only [VersionRange.«__sr_clamp_in», «__sr_clamp_in», denote_unfold] <;> rfl
+
+set_option linter.unusedVariables false in
+/-- `class Enumerator__sr_1` の `def initialize(__sr_r)` を翻訳した Lean のコード。 -/
+def Enumerator__sr_1.«initialize» (call : Callee) : RubyM Value := do
+  ivarSet "@__sr_r" (← var "__sr_r")
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Enumerator__sr_1.«initialize_eq» (call : Callee) : denote call VersionRange.Enumerator__sr_1.«initialize».body = Enumerator__sr_1.«initialize» call := by
+  simp only [VersionRange.Enumerator__sr_1.«initialize», Enumerator__sr_1.«initialize», denote_unfold] <;> rfl
+
+/-- `class Enumerator__sr_1` の `def each()` を翻訳した Lean のコード。 -/
+def Enumerator__sr_1.«each» (call : Callee) : RubyM Value := do
+  sendBlock call (← ivar "@__sr_r") "each" [] (blockM ["a"] ["a"] (do
+    yieldM [← var "a"]
+  ))
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem Enumerator__sr_1.«each_eq» (call : Callee) : denote call VersionRange.Enumerator__sr_1.«each».body = Enumerator__sr_1.«each» call := by
+  simp only [VersionRange.Enumerator__sr_1.«each», Enumerator__sr_1.«each», denote_unfold] <;> rfl
 
 set_option linter.unusedVariables false in
 /-- `class Range__sr_v` の `def initialize(a, b, x)` を翻訳した Lean のコード。 -/
@@ -493,6 +530,11 @@ theorem Range__sr_v.«__sr_check_eq» (call : Callee) : denote call VersionRange
 
 /-- `class Range__sr_v` の `def each()` を翻訳した Lean のコード。 -/
 def Range__sr_v.«each» (call : Callee) : RubyM Value := do
+  let _ ← if (← andM (do notM (← blockGivenM)) (do orM (do isAM "Integer" (← ivar "@a")) (do notM (← dispatch call (← selfVal) "__sr_walks?" [])))).truthy then (do
+      returnM (← newObj call "Enumerator" [← newObj call "Enumerator__sr_1" [← selfVal], ← symLit "each", .nil])
+    ) else (do
+      pure .nil
+    )
   let _ ← if (← andM (do andM (do andM (do notM (← blockGivenM)) (do notM (← isAM "NilClass" (← ivar "@b")))) (do orM (do isAM "String" (← ivar "@a")) (do isAM "Symbol" (← ivar "@a")))) (do orM (do isAM "String" (← ivar "@b")) (do isAM "Symbol" (← ivar "@b")))).truthy then (do
       returnM (← dispatch call (← dispatch call (← selfVal) "to_a" []) "each" [])
     ) else (do
