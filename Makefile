@@ -854,7 +854,7 @@ core-base-check:
 struct-base-check:
 	$(CRUBY) harness/struct_base_check.rb --kind struct --seed 1 --count 400
 	$(CRUBY) harness/struct_base_check.rb --kind data --seed 1 --count 400
-	$(CRUBY) harness/source_rewrite_check.rb --structs --sample 10
+	$(CRUBY) harness/source_rewrite_check.rb --structs
 
 # 組み込みのクラスを開く形・継承する形の書き換えで、呼ばれるメソッドが変わらないか（ランダムなプログラムを CRuby で動かす。docs/decisions/2026-12-23-core-class-rewrite.md）
 .PHONY: core-class-check

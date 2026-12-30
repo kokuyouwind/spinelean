@@ -11,6 +11,7 @@
 require "optparse"
 require_relative "ast"
 require_relative "rewrite_output"
+require_relative "runners"
 
 opts = { seed: 11, count: 800 }
 OptionParser.new do |o|
@@ -180,12 +181,19 @@ rescue SpinelAst::Unsupported
   false
 end
 
+# 意味論がどちらのモードでも対象外で止めるか
+def stops?(source)
+  json = JSON.generate(SpinelAst.program(source, "proc"), max_nesting: 0)
+  %w[cruby spinel].all? { |mode| run_lean(json, mode).exc == "LeanOutOfModel" }
+end
+
 # `f.call(*xs, k: 1)` で数が合わないとき、CRuby は `&b` などのない単純なラムダでだけ、キーワードを数えずに given を1つ少なく言う。
-# 書き換えで `&b` が消えるとこの数だけが変わる。意味論はこの形を対象外で止めるので、読めない文面でこの違いだけなら同じとみなす。
+# 書き換えで `&b` が消えるとこの数だけが変わる。意味論はこの形を対象外で止めるので、読めないか、意味論が対象外で止まる文面で、
+# この違いだけなら同じとみなす。
 # 違ってよい行は、この形の呼び出しの数まで（呼び出しは1行に1つ）
 def same_but_given?(before, after, source, rewritten)
   calls = source.lines.count { _1.match?(/\bf\d+(?:\.call\(|\.\(|\[).*\*.*\w: /) }
-  return false if calls.zero? || readable?(rewritten)
+  return false if calls.zero? || (readable?(rewritten) && !stops?(rewritten))
 
   a, b = [before, after].map(&:lines)
   a.size == b.size && a.zip(b).count { |x, y| x != y } <= calls && a.zip(b).all? do |x, y|

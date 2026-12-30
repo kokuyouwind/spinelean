@@ -337,8 +337,8 @@ class BasicSocket < IO
     end
     0
   end
-  def __sr_unbuffered
-    raise(IOError, "recv for buffered IO") if __sr_buffered?
+  def __sr_unbuffered(quick)
+    raise(IOError, quick ? "recvfrom for buffered IO" : "recv for buffered IO") if __sr_buffered?
   end
   # 読まずに見るだけか
   def __sr_peek?(flags)
@@ -358,7 +358,7 @@ class BasicSocket < IO
       return f[0]
     end
     __sr_out_of_model("receiving after close_read") unless @reads
-    __sr_unbuffered
+    __sr_unbuffered(quick)
     if @peer.nil?
       msg = "recvfrom(2)"
       raise(Errno::ENOTCONN, msg)
