@@ -302,8 +302,8 @@ module SourceRewrite
               else own_receiver(c, dynamic ? as[0] : c.name, recv, name)
               end
       raise GiveUp if c.safe_navigation? && known != "true"
-      # `&o` の o.to_proc は、Hash を作る前に動く
-      raise GiveUp if known != "true" && c.block.is_a?(Prism::BlockArgumentNode) && (code.include?("to_proc") || !(c.block.expression.is_a?(Prism::SymbolNode) || read_only?(c.block.expression)))
+      # `&o` の o.to_proc は、Hash を作る前に動く。`k: v` の値はもう読んであるので、`**h` の h を変えるときだけ違って見える
+      raise GiveUp if known != "true" && (as.last.is_a?(Prism::ForwardingArgumentsNode) || as.last.elements.any?(Prism::AssocSplatNode)) && c.block.is_a?(Prism::BlockArgumentNode) && (code.include?("to_proc") || !(c.block.expression.is_a?(Prism::SymbolNode) || read_only?(c.block.expression)))
       return pre.empty? ? call(c, recv, boxed) : "(#{pre.join("; ")}; #{call(c, recv, boxed)})" if known == "true"
 
       if bound

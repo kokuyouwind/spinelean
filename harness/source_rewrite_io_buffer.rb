@@ -90,7 +90,7 @@ module SourceRewrite
       @nodes.of(Prism::ClassNode, Prism::ModuleNode, Prism::CallNode, Prism::SymbolNode).each do |n|
         case n
         when Prism::ClassNode, Prism::ModuleNode
-          raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:IO|Object|Kernel|BasicObject|String|Integer|Float|Array|Comparable|Symbol)\b/)
+          raise GiveUp if n.constant_path.slice.match?(/\A(?:::)?(?:(?:IO|Object|Kernel)\b|(?:BasicObject|String|Integer|Float|Array|Comparable|Symbol)\z)/)
           raise GiveUp if n.is_a?(Prism::ClassNode) && n.superclass&.slice&.match?(/\bBuffer\b/)
         when Prism::CallNode
           raise GiveUp if n.name == :freeze && !literal?(n.receiver)

@@ -357,6 +357,7 @@ module SourceRewrite
         @reads.heap = true
       when Prism::InstanceVariableWriteNode, Prism::InstanceVariableOperatorWriteNode, Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableTargetNode
         return @mutating[@site_call] = true if frame.own && !n.is_a?(Prism::InstanceVariableTargetNode)
+        return made_before(n) if n.is_a?(Prism::InstanceVariableOrWriteNode)
 
         sum(n, [:ivar, nil, n.name]) or raise GiveUp
       when Prism::GlobalVariableOperatorWriteNode then sum(n, [:gvar, nil, n.name]) or raise GiveUp
@@ -462,6 +463,17 @@ module SourceRewrite
       return if n.name == :pass || (n.name == :current && current_use?(n))
 
       raise GiveUp
+    end
+
+    # `@x ||= v`。前に入れてあれば読むだけ。独立な本体で v を計算するところまで来たら、だれが先に入れるかが順によるので、対象外で止める
+    def made_before(n)
+      @reads.ivars[n.name] = true
+      @reads.heap = true
+      (@made_before ||= {}.compare_by_identity)[n.value] ||= begin
+        was = @edits[n.value]
+        @edits[n.value] = -> { "(#{PREFIX}first_write; ".b + (was ? instance_exec(&was) : inner(n.value)) + ")".b }
+        true
+      end
     end
 
     def current_use?(n)

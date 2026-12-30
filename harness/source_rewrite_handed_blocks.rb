@@ -177,7 +177,7 @@ module SourceRewrite
       b = d.parameters&.block
       uses = yields(d)
       supers = own(d, Prism::SuperNode, Prism::ForwardingSuperNode)
-      raise GiveUp if supers.any? { |n| n.is_a?(Prism::SuperNode) && n.arguments && !n.arguments.arguments.all? { |a| read_only?(a) } } || supers.any? { |n| !calm_block?(n.block) || n.block.is_a?(Prism::BlockNode) && jumps?(n.block.body, Prism::BreakNode, Prism::RedoNode) }
+      raise GiveUp if supers.any? { |n| (n.is_a?(Prism::SuperNode) && n.arguments&.arguments || []).any?(Prism::ForwardingArgumentsNode) || heredocs_in?(n) || !calm_block?(n.block) || n.block.is_a?(Prism::BlockNode) && jumps?(n.block.body, Prism::BreakNode, Prism::RedoNode) }
 
       kept = uses.empty? && supers.empty? ? nil : temp
       uses.each { |n| @edits[n] = -> { n.is_a?(Prism::YieldNode) ? yield_text(n, kept) : "(!#{kept}.nil?)" } }
@@ -206,8 +206,13 @@ module SourceRewrite
     def super_text(n, kept)
       block = n.block
       handed = block ? block_value(block) || kept : kept
-      call = n.is_a?(Prism::ForwardingSuperNode) ? "super" : "super(#{(n.arguments&.arguments || []).map { text(_1) }.join(", ")})"
-      "(#{SLOT} = #{handed}; begin; #{call}; ensure; #{SLOT} = nil; end)"
+      set = "#{SLOT} = #{handed}"
+      as = n.is_a?(Prism::SuperNode) && n.arguments ? n.arguments.arguments : []
+      # 引数の計算が呼ぶメソッドが変数を空にするので、最後の引数の後に入れる
+      return "(begin; super(#{[*as[0..-2].map { text(_1) }, last_text(as.last, set)].join(", ")}); ensure; #{SLOT} = nil; end)" unless as.all? { |a| read_only?(a) }
+
+      call = n.is_a?(Prism::ForwardingSuperNode) ? "super" : "super(#{as.map { text(_1) }.join(", ")})"
+      "(#{set}; begin; #{call}; ensure; #{SLOT} = nil; end)"
     end
 
     # `&x` の x が、文面から Proc か nil とわかるか

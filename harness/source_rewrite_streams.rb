@@ -183,8 +183,8 @@ module SourceRewrite
       raise GiveUp unless @narrow.all? { |d| @parent[d].is_a?(Prism::StatementsNode) }
 
       @narrow.each { |d| @edits[d] = -> { "def #{PREFIX}narrow = nil; #{render(d.location.start_offset, d.location.end_offset, d.compact_child_nodes)}" } }
-      # CRuby は、引数を1つしか受け取らない `write` について `$stderr` に警告を出す
-      raise GiveUp if @narrow.any? && (@swapped.include?("err") || (wide.any? && writers.any? { |d| owner(d).is_a?(Prism::ClassNode) && owner(d).superclass }))
+      # CRuby は、`-w` のように警告を全部出すときだけ、引数を1つしか受け取らない `write` について `$stderr` に警告を出す
+      raise GiveUp if @narrow.any? && (@swapped.include?("err") && code.match?(/\$VERBOSE|\$-[wWv]|\bWarning\b/n) || (wide.any? && writers.any? { |d| owner(d).is_a?(Prism::ClassNode) && owner(d).superclass }))
     end
 
     def attribute?(n)

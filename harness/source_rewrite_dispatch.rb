@@ -70,7 +70,9 @@ module SourceRewrite
 
     def reader(n)
       return unless n.is_a?(Prism::CallNode) && n.receiver
-      if n.safe_navigation? || n.block || heredocs_in?(n)
+      # values_at は、渡されたブロックを使わない。`&f` の f は、キーを計算した後に読む
+      unused = n.name == :values_at && n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression && block_value?(n.block.expression) && !method_names.include?(:values_at) ? n.block.expression : nil
+      if n.safe_navigation? || (n.block && unused.nil?) || heredocs_in?(n)
         # 書き換えられない読み取りには、目印が見えてしまう
         raise GiveUp if %i[default default_proc dig values_at].include?(n.name)
 
@@ -97,7 +99,7 @@ module SourceRewrite
         xs = temp
         ks = as.map { temp }
         @edits[n] = lambda do
-          "(#{xs} = #{text(n.receiver)}; #{as.zip(ks).map { |a, k| "#{k} = #{text(a)}; " }.join}#{xs}.is_a?(Hash) ? #{PREFIX}values_at(#{xs}, [#{ks.join(", ")}]) : #{xs}.values_at(#{ks.join(", ")}))"
+          "(#{xs} = #{text(n.receiver)}; #{as.zip(ks).map { |a, k| "#{k} = #{text(a)}; " }.join}#{"#{text(unused)}; " if unused}#{xs}.is_a?(Hash) ? #{PREFIX}values_at(#{xs}, [#{ks.join(", ")}]) : #{xs}.values_at(#{ks.join(", ")}))"
         end
       when :sub, :sub!, :gsub, :gsub!
         return unless as.size == 2 && !string?(as[1])
@@ -107,6 +109,12 @@ module SourceRewrite
         m = temp
         @edits[n] = -> { "(#{s} = #{text(n.receiver)}; #{r} = #{text(as[0])}; #{h} = #{text(as[1])}; #{h}.is_a?(Hash) ? #{s}.#{n.name}(#{r}) { |#{m}| #{PREFIX}at(#{h}, #{m}).to_s } : #{s}.#{n.name}(#{r}, #{h}))" }
       end
+    end
+
+    # `&e` に書いた e が、文面から nil か Proc か Symbol とわかるか（ほかの値なら TypeError になる）
+    def block_value?(e)
+      e = e.body.body.last while e.is_a?(Prism::ParenthesesNode) && e.body.is_a?(Prism::StatementsNode)
+      [Prism::NilNode, Prism::SymbolNode, Prism::LambdaNode].any? { e.is_a?(_1) } || (e.is_a?(Prism::CallNode) && (e.name == :"#{PREFIX}block_check" || (%i[proc lambda].include?(e.name) && e.receiver.nil? && e.block.is_a?(Prism::BlockNode) && !method_names.include?(e.name))))
     end
 
     def options_only?(n) = (n.arguments&.arguments || []).all? { |a| a.is_a?(Prism::KeywordHashNode) && a.elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && e.key.unescaped == "capacity" && read_only?(e.value) } }

@@ -204,6 +204,8 @@ module SourceRewrite
       out << "def initialize(step, blocking = false, storage = true); @step = step; @state = 0; @owner = false; @linked = false; @killed = false; @root = #{root}; @blocking = blocking ? true : false; " \
              "@storage = true == storage ? (#{f}.nil? ? nil : #{f}.#{PREFIX}storage_copy) : #{PREFIX}fiber_storage(storage); end; "
       across = "#{err["fiber called across threads"]} unless @root.equal?(#{root}); "
+      # この Thread を作って待っているスレッドの、いま動いている Fiber か。main の Fiber も state は 1 だが、だれも resume していない
+      outer = threads? ? "$#{PREFIX}fiber_outers.any? { |x| x.equal?(self) }" : "false"
       out << "def #{PREFIX}storage = @storage; def #{PREFIX}storage_copy = @storage.nil? ? nil : @storage.dup; def #{PREFIX}storage_made = @storage ||= {}; def #{PREFIX}state = @state; def #{PREFIX}main; @root = self; end; def #{PREFIX}state_is(s); @state = s; end; "
       out << "def #{PREFIX}waiting? = @owner && !self.equal?(#{frame}); "
       # 1回、次に止まるところまで動かす
@@ -227,16 +229,16 @@ module SourceRewrite
       out << "def #{PREFIX}resumable; #{frozen}#{err["attempt to resume a terminated fiber"]} if @state == 2; " \
              "#{err["attempt to resume the current fiber"]} if #{f}.equal?(self); " \
              "#{err["attempt to resume a resumed fiber (double resume)"]} if @owner && !self.equal?(#{root}); " \
-             "#{err["attempt to resume a resuming fiber"]} if @state == 1; #{err["attempt to resume a transferring fiber"]} if @state == 4; #{across}end; "
+             "#{err["attempt to resume a transferring fiber"]} if @state == 4 || #{outer}; #{err["attempt to resume a resuming fiber"]} if @state == 1; #{across}end; "
       out << "def resume(*as); #{PREFIX}resumable; #{PREFIX}frame(self, as, nil); end; "
-      out << "def #{PREFIX}enter; #{frozen}#{err["dead fiber called"]} if @state == 2; #{across}#{err["attempt to transfer to a yielding fiber"]} if @state == 3; " \
-             "#{err["attempt to transfer to a resuming fiber"]} if @state == 1 && !self.equal?(#{f}); " \
+      out << "def #{PREFIX}enter; #{frozen}#{err["attempt to transfer to a yielding fiber"]} if @state == 3; " \
+             "#{err["attempt to transfer to a resuming fiber"]} if @state == 1 && !self.equal?(#{f}) && !#{outer}; #{across}#{err["dead fiber called"]} if @state == 2; " \
              "#{stop["Fiber#transfer to a Fiber that waits outside a resume"]} if #{PREFIX}waiting?; self; end; "
       out << "def #{PREFIX}from_root(to, as, err); #{stop["Fiber#transfer in a method or a block that a Fiber calls"]} unless self.equal?(#{f}); " \
              "@state = 4; begin; #{PREFIX}frame(to, as, err); ensure; @state = 1; end; end; "
       out << "def transfer(*as); return (as.size > 1 ? as : as[0]) if self.equal?(#{f}); #{PREFIX}enter; #{root}.#{PREFIX}from_root(self, as, nil); end; " if named?(:transfer)
       if named?(:raise)
-        out << "def #{PREFIX}raise(e); #{across}return #{root}.#{PREFIX}from_root(self, [], e) if @state == 4 && !#{PREFIX}waiting?; " \
+        out << "def #{PREFIX}raise(e); #{stop["Fiber#raise on the Fiber that runs in another Thread"]} if @state == 1 && !@root.equal?(#{root}); #{across}return #{root}.#{PREFIX}from_root(self, [], e) if @state == 4 && !#{PREFIX}waiting?; " \
                "#{stop["Fiber#raise on a Fiber that waits for another Fiber"]} if @state != 3; #{PREFIX}frame(self, [], e); end; "
       end
       if kills?
@@ -263,9 +265,9 @@ module SourceRewrite
       out << body_text(stop) if @passed
       out << "def #{PREFIX}fiber_main; #{root} = Fiber.new(nil, true); #{root}.#{PREFIX}state_is(1); #{root}.#{PREFIX}main; #{f} = #{root}; #{frame} = nil; end; "
       if threads?
-        out << "def #{PREFIX}fiber_thread(step); was = [#{f}, #{frame}, #{root}]; #{PREFIX}fiber_main; begin; step.call; ensure; #{f} = was[0]; #{frame} = was[1]; #{root} = was[2]; end; end; "
+        out << "def #{PREFIX}fiber_thread(step); was = [#{f}, #{frame}, #{root}]; $#{PREFIX}fiber_outers.push(#{f}); #{PREFIX}fiber_main; begin; step.call; ensure; $#{PREFIX}fiber_outers.pop; #{f} = was[0]; #{frame} = was[1]; #{root} = was[2]; end; end; "
       end
-      out << "#{f} = nil; #{frame} = nil; #{root} = nil; #{PREFIX}fiber_main; "
+      out << "#{f} = nil; #{frame} = nil; #{root} = nil; #{"$#{PREFIX}fiber_outers = []; " if threads?}#{PREFIX}fiber_main; "
     end
 
     def named?(name) = @nodes.grep(Prism::CallNode).any? { |n| n.receiver && n.name == name }

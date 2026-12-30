@@ -169,7 +169,8 @@ module SourceRewrite
       y = block.parameters.parameters.requireds[0].name
       uses = ds.select { |x| variable?(x) && x.name == y && scope_of(x).equal?(block) }.map { |r| use_of(r) }.uniq { |_, u| u.__id__ }
       pushes = uses.filter_map { |k, u| u if k == :push && !discarded?(u, block) }
-      raise GiveUp if pushes.any? { |u| !returned?(u, block) }
+      @held ||= pushes.size == 1 && held?(pushes[0], block)
+      raise GiveUp if pushes.any? { |u| !returned?(u, block) } && !(pushes.size == 1 && held?(pushes[0], block))
 
       handled(pushes) if pushes.any?
 
@@ -177,6 +178,12 @@ module SourceRewrite
       @many ||= uses.any? { |k, u| k == :yield && !(arguments(u).size == 1 && !arguments(u)[0].is_a?(Prism::SplatNode)) }
       uses.each { |k, u| @edits[u] = -> { step_text(k, u, pushes.any? { |x| x.equal?(u) }) } }
       @edits[n] = -> { "#{BODY}.new(-> { Fiber.new { ".b + (block.body ? inner(block.body) : "nil".b) + " } }, ".b + (arguments(n).empty? ? "nil".b : text(arguments(n)[0])) + ").to_enum(:each)".b }
+    end
+
+    # `y << v` の値（Yielder）が、本体の値になる配列 `[…, y << v]` の要素か。2つあると、同じ Yielder かどうかを比べられる
+    def held?(u, block)
+      list = @parent[u]
+      list.is_a?(Prism::ArrayNode) && returned?(list, block)
     end
 
     # y の使い方と、書き換えるノード
@@ -201,8 +208,7 @@ module SourceRewrite
     # `y << v` の値（Yielder）が本体の値になるとき。`e.each { … }.class` は、動いて Yielder に当たれば対象外で止める
     def handled(pushes)
       return if @handled || !yielder_seen?
-      # NoMethodError のメッセージにはクラスの名前が入る
-      raise GiveUp if code.match?(/\b(?:message|full_message|detailed_message)\b/n) && @nodes.grep(Prism::RescueNode).any? { |n| (n.exceptions.empty? || n.exceptions.any? { |x| %w[NoMethodError NameError StandardError Exception].include?(x.slice) }) }
+      messages if code.match?(MESSAGES) && @nodes.grep(Prism::RescueNode).any? { |n| (n.exceptions.empty? || n.exceptions.any? { |x| %w[NoMethodError NameError StandardError Exception].include?(x.slice) }) }
       raise GiveUp if @nodes.of(Prism::SymbolNode, Prism::CaseMatchNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode).any? { |n| (n.is_a?(Prism::SymbolNode) && SHOWN.include?(n.unescaped.to_sym)) || n.is_a?(Prism::CaseMatchNode) || n.is_a?(Prism::MatchPredicateNode) || n.is_a?(Prism::MatchRequiredNode) }
 
       @handled = true
@@ -216,6 +222,17 @@ module SourceRewrite
 
         (call = shown_class(n)) ? @edits[call] = -> { "#{PREFIX}show_class(".b + text(seen) + ")".b } : around(seen, "classed")
       end
+    end
+
+    MESSAGES = /\b(?:message|full_message|detailed_message)\b/n
+
+    # NoMethodError のメッセージにはクラスの名前が入る。Yielder の代わりの名前が入っていたら止める
+    def messages
+      calls = @nodes.grep(Prism::CallNode).select { |n| %i[message full_message detailed_message].include?(n.name) }
+      raise GiveUp if calls.any?(&:safe_navigation?) || calls.size != code.scan(MESSAGES).size
+
+      @named = true
+      calls.each { |n| around(n, "unnamed") }
     end
 
     # `p x.class` か `puts x.class` の n を表示する呼び出し
@@ -474,7 +491,7 @@ module SourceRewrite
       stop = ->(why) { "#{PREFIX}out_of_model(\"#{why}\")" }
       asked = @derived.any? || @stepped || @zipped || @singled || @sized || @sliced
       ask = asked ? "if $#{PREFIX}asking; yield(self); return nil; end; " : ""
-      out = +"class #{HANDLE}; def __sr_library = nil; def inspect = #{stop["an Enumerator::Yielder shown as a String"]}; end; "
+      out = +"class #{HANDLE}; def __sr_library = nil; def inspect = #{stop["an Enumerator::Yielder shown as a String"]}; def to_s = inspect; #{"def <<(v) = #{stop["an Enumerator::Yielder called after its block"]}; " if @held}end; "
       out << "class #{BODY}; def __sr_library = nil; def initialize(c, size#{", from = nil" if @derived.any?}); @c = c; @size = size; @over = false; #{"@from = from; " if @derived.any?}end; " \
              "def each; #{ask}f = @c.call; got = #{fiber("go", "nil")}; #{walk}got; end; "
       out << "def #{PREFIX}size = @size.is_a?(Proc) ? @size.call : @size; " if @sized || @sliced || @derived.any?
@@ -487,6 +504,7 @@ module SourceRewrite
       end
       out << "end; " << give_definitions
       out << "def #{PREFIX}classed(x) = x.is_a?(#{HANDLE}) ? #{stop["the class Enumerator::Yielder"]} : x; def #{PREFIX}show_class(x) = x.is_a?(#{HANDLE}) ? puts(\"Enumerator::Yielder\") : p(x.class); " if @handled
+      out << "def #{PREFIX}unnamed(x) = x.is_a?(String) && x.include?(\"#{HANDLE}\") ? #{stop["the name of Enumerator::Yielder in a message"]} : x; " if @named
       out << "$#{PREFIX}answered = false; $#{PREFIX}known = false; def #{PREFIX}answer(v) = $#{PREFIX}known ? v : #{stop["the value of Enumerator::Yielder#yield in this method"]}; " if @answers
       return out unless asked
 

@@ -303,10 +303,19 @@ module SourceRewrite
 
         r = n.receiver
         r = r.receiver while r.is_a?(Prism::CallNode) && r.name == :<<
-        next true if r.is_a?(Prism::IntegerNode) || @pushes[n]
+        next true if r.is_a?(Prism::IntegerNode) || @pushes[n] || n.name == :<< && yielder?(r)
 
         r.is_a?(Prism::LocalVariableReadNode) && !caps.include?(r.name) && private_value?(r.name)
       end
+    end
+
+    # `Enumerator.new { |y| … }` の y か。`y << v` は、v も y も変えない
+    def yielder?(r)
+      return false unless r.is_a?(Prism::LocalVariableReadNode) && (block = scope_of(r)).is_a?(Prism::BlockNode)
+
+      call = @parent[block]
+      call.is_a?(Prism::CallNode) && call.name == :new && call.receiver&.slice == "Enumerator" && block.parameters.is_a?(Prism::BlockParametersNode) && block.parameters.parameters&.requireds&.first.then { |p| p.is_a?(Prism::RequiredParameterNode) && p.name == r.name } &&
+        @nodes.none? { |w| w.class.name.match?(/LocalVariable\w*(?:Write|Target)Node/) && w.name == r.name && scope_of(w).equal?(block) }
     end
 
     # その名前の変数の値が、ほかの変数やオブジェクトに入らないか（受け手にするか、表示するか、メソッドの終わりに返すだけ）

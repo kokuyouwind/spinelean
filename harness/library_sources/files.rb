@@ -1382,6 +1382,24 @@ module Files__sr
     __sr_out_of_model("a path that contains a process number or the name of a temporary directory") if s.include?("\u{F0000}")
     s
   end
+  # `p path`・`p Dir.glob(x)`
+  def self.__sr_displayed(x)
+    if x.is_a?(String)
+      Files__sr.shown(x)
+    elsif x.is_a?(Array)
+      x.each { |y| Files__sr.__sr_displayed(y) }
+    elsif !(x.nil? || true == x || false == x || x.is_a?(Integer))
+      __sr_out_of_model("a value that may contain the name of a temporary directory")
+    end
+    x
+  end
+  # `path.end_with?("/q")`。わからない部分より後ろだけで決まるとき
+  def self.__sr_ends?(s, x)
+    return s.end_with?(x) unless s.is_a?(String) && s.include?("\u{F0000}")
+    tail = s.split("\u{F0000}", -1).last[3..]
+    __sr_out_of_model("the end of a path that contains a process number or the name of a temporary directory") if x.size > tail.size && x.end_with?(tail)
+    tail.end_with?(x)
+  end
   # 書くものを文字列にする。書き換えが名前を変えたクラスは、違う名前になるので断る
   def self.string(x)
     s = "#{x}"

@@ -42,7 +42,7 @@ module SourceRewrite
       defs.each { |d| at = d.name_loc; @edits[d] = -> { "#{render(d.location.start_offset, at.start_offset, [])}#{name(module_of(d).name)}#{render(at.end_offset, d.location.end_offset, d.compact_child_nodes)}".b } }
       # 自分の inspect の super は、モジュールの inspect を呼ぶ
       raise GiveUp if added.any? { |c, _| own?(c) && descendants(c).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
-      added.each { |c, (call, m)| @edits[call] = -> { "#{inner(call)}; def inspect = #{name(m)}" } unless own?(c) || above(c).any? { |k| added.key?(k) && added[k][1] == m } }
+      added.each { |c, (call, m)| @edits[call] = -> { "#{inner(call)}; def inspect#{mods.any? { |k, d| k.name == m && d.parameters } ? "(*a) = #{name(m)}(*a)" : " = #{name(m)}"}" } unless own?(c) || above(c).any? { |k| added.key?(k) && added[k][1] == m } }
     rescue GiveUp
       @edits.clear
     end
@@ -52,10 +52,13 @@ module SourceRewrite
     def module_of(d)
       m = @parent[@parent[d]]
       ok = m.is_a?(Prism::ModuleNode) && m.constant_path.is_a?(Prism::ConstantReadNode) && !CORE_NAMES.include?(m.name) && @parent[@parent[m]].is_a?(Prism::ProgramNode)
-      raise GiveUp unless ok && d.receiver.nil? && d.parameters.nil? && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
+      raise GiveUp unless ok && d.receiver.nil? && omittable?(d.parameters) && descendants(d).none? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) }
 
       m
     end
+
+    # 引数がないか、`inspect(depth = 1)` のように、省ける値の引数だけか。渡されたものは、そのままモジュールの inspect に渡す
+    def omittable?(ps) = ps.nil? || ps.compact_child_nodes.all? { |x| x.is_a?(Prism::OptionalParameterNode) }
 
     # c が継承するこのファイルのクラス。上のクラスがもう include したモジュールの include は、何もしない
     def above(c)
