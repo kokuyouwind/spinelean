@@ -51,6 +51,8 @@ module WorldReader
       end
       @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
       @calls = calls
+      @lead = lead
+      @err = nil
       @bodies = []
       @scopes = []
       @tmp = 0
@@ -63,7 +65,12 @@ module WorldReader
     end
 
     def program
-      body = scoped(:top, @root.locals) { body_of(@root.statements) }
+      body = scoped(:top, @root.locals) do
+        lead, rest = (@root.statements&.body || []).partition { |n| n.location.start_line == @lead }
+        es = lead.map { |n| expr(n) }
+        es << w("seal", int(@bodies.length)) if @lead
+        seq(*es, *rest.map { |n| expr(n) })
+      end
       start = [assign("self", w("init"))] + %w[%cref %me %kw %blk].map { |x| assign(x, nil_) }
       start << w("cset", object_class, sym("ARGV"), arr([])) if @argv
       start << { t: "const_set", name: "$%catch", value: arr([]) } if @calls.include?(:catch) || @calls.include?(:throw)
@@ -435,6 +442,7 @@ module WorldReader
       when :require_relative, :load, :eval, :binding, :exit, :abort, :exit!, :at_exit, :gets, :sleep, :system, :spawn, :fork, :trap, :caller,
            :caller_locations, :autoload, :using, :refine, :callcc, :local_variables, :global_variables, :set_trace_func, :rand, :srand, :open, :select, :`
         no(n.name.to_s)
+      when :raise then return { t: "raise_v", value: current_error } if as.empty? && n.block.nil?
       when :warn then return seq(*plain_args(n.arguments).map { |a| w("tos", a) }, nil_) if as.none?(Prism::KeywordHashNode)
       when :printf
         args, sp, kw = arguments(n.arguments)
@@ -550,6 +558,7 @@ module WorldReader
       when Prism::ClassVariableReadNode then w("cvget", cvclass, sym(n.name))
       when Prism::ClassVariableWriteNode then w("cvset", cvclass, sym(n.name), expr(n.value))
       when Prism::GlobalVariableReadNode
+        return current_error if n.name == :$!
         no("the global #{n.name}") if BADGLOBALS.include?(n.name.to_s) && n.name != :$0 && n.name != :$PROGRAM_NAME
         %i[$0 $PROGRAM_NAME].include?(n.name) ? str("main.rb") : w("gget", sym(n.name))
       when Prism::GlobalVariableWriteNode then gset(n.name, expr(n.value))
@@ -818,6 +827,20 @@ module WorldReader
       n.ensure_clause ? { t: "ensure", body: b, ensure: body_of(n.ensure_clause.statements) } : b
     end
 
+    # `rescue` の節の本体。`$!` と引数のない `raise` は、受けた例外 `x` を読む
+    def handled(x)
+      old = @err
+      @err = [x, @scopes.last]
+      yield
+    ensure
+      @err = old
+    end
+
+    def current_error
+      no("$! outside of a rescue clause") unless @err && @err[1].equal?(@scopes.last)
+      var(@err[0])
+    end
+
     def arm(c) = [c.exceptions.empty? ? ["StandardError"] : c.exceptions, c.reference, -> { body_of(c.statements) }]
 
     # どの例外も1つの節で受け、クラスが合うかを `===` で調べる。合わなければ起こし直す
@@ -828,7 +851,7 @@ module WorldReader
           k = c.is_a?(String) ? { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str(c)] } : (c.is_a?(Prism::SplatNode) ? no("a splat in rescue") : expr(c))
           w("send", k, sym("==="), bool(true), nil_, nil_, var(x))
         end)
-        ite(cond, ref ? seq(write(ref, var(x)), code.()) : code.(), acc)
+        ite(cond, ref ? seq(write(ref, var(x)), handled(x, &code)) : handled(x, &code), acc)
       end
       e = { t: "rescue_ex", body: body, arms: [{ classes: ["Exception"], var: { t: "var", name: x } }], handlers: [handler] }
       e[:else] = els if els

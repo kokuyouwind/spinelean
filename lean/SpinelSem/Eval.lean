@@ -6081,6 +6081,8 @@ structure World where
   vis : String := "private"
   /-- いま本体を動かしているクラス。`private` や `define_method` の既定の可視性は、このクラスにだけ効く -/
   cur : String := "Object"
+  /-- 読む側の前置き（Ruby で書いた Enumerable など）の本体の数。これより小さい番号の本体は、プログラムが定義したものと数えない -/
+  pre : Nat := 0
   next : Nat := 0
   deriving Repr, Inhabited
 
@@ -17711,7 +17713,7 @@ def wCoreOwn (k m : String) : Bool :=
   | "Enumerable" => wEnumNames.contains m
   | "Class" => ["new", "allocate", "superclass", "subclasses", "attached_object", "inherited"].contains m
   | "Module" => m != "inherited" && (((coreOtherPublic "Class").getD []).contains m || coreClassPrivate.contains m || ["module_function", "refine", "append_features", "prepend_features", "extend_object"].contains m)
-  | k => if isExcClass k then
+  | k => if k = "Exception" then
       ["message", "full_message", "backtrace", "set_backtrace", "detailed_message", "exception", "inspect", "to_s", "==", "cause",
        "backtrace_locations"].contains m || ((coreTable k).getD []).contains m
     else ((coreTable k).getD []).contains m
@@ -17722,6 +17724,12 @@ def wCoreShadow (k m : String) : Bool :=
     coreObjectPublic.contains m && ["==", "!=", "===", "<=>", "eql?", "hash", "inspect", "to_s", "dup", "clone", "freeze", "frozen?", "=~",
       "nil?", "instance_of?", "is_a?", "kind_of?", "respond_to?"].contains m
 
+/-- プログラムが定義したメソッドか（読む側の前置きの本体 `__wbN` を除く）。 -/
+def World.own (w : World) (d : WMeth) : Bool :=
+  match d.kind with
+  | .body fn _ _ => w.pre ≤ ((fn.drop 4).toNat?).getD 0
+  | _ => true
+
 def wFind (w : World) (m : String) : List String → WFound
   | [] => .missing
   | k :: ks =>
@@ -17730,7 +17738,10 @@ def wFind (w : World) (m : String) : List String → WFound
       | .undef => .missing
       | _ => .meth d ks
     | none =>
-      if wCoreOwn k m then .builtin k
+      -- 組み込みの表は include したモジュールのメソッドも含むので、上の祖先でプログラムが定義していたら決めない
+      if wCoreOwn k m then
+        if !objectTail.contains k && ks.any fun k => (k = "Enumerable" || k = "Comparable" || k = "Numeric" || k = "Exception" || isExcClass k) &&
+          (w.get k).meths.any fun d => d.name == m && w.own d then .unsure else .builtin k
       else if wCoreShadow k m then (if ks.any fun k => (w.get k).meths.any (·.name == m) then .unsure else .builtin k)
       else wFind w m ks
 
@@ -18016,7 +18027,9 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
   | "append_features", [x] => (cls? x).map fun d =>
       let w := wInclude w d c false
       wOk v (wRemark w (wSetWorld st w))
-  | "exception", _ => if !(w.mro c).contains "Exception" then none else some (wEval ([v, kw, pv] ++ args) (wCallE "send" (wV 0 :: .sym "new" :: .bool false :: wV 1 :: wV 2 :: (wVs (args.length + 3)).drop 3)) st)
+  | "exception", _ => if !(w.mro c).contains "Exception" then none else 
+    let all := args ++ wKwArgs kw st
+    some (wEval ([v, pv] ++ all) (wCallE "send" (wV 0 :: .sym "new" :: .bool false :: .nil :: wV 1 :: (wVs (all.length + 2)).drop 2)) st)
   | "inherited", _ | "included", _ | "extended", _ | "prepended", _ | "method_added", _ | "method_removed", _ | "method_undefined", _ | "const_added", _ => some (wOk .nil st)
   | "[]", _ => if c = "Set" && kw = .nil then some (wEval args (.new "Set" [.arr (wVs args.length)]) st) else none
   | "name", [] => some (if (wStrip? w c).isNone then wOk .nil st else str c)
@@ -18294,7 +18307,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
   | "nil?", [] => some (wOk (.bool (v = .nil)) st)
   | "!", [] => some (wOk (.bool !v.truthy) st)
   | "!=", [x] => some (wEval [v, x] (.notOp (wSendE (wV 0) "==" [wV 1])) st)
-  | "equal?", [x] => (sameObj? v x).map fun b => wOk (.bool b) st
+  | "equal?", [x] => if user || (classValOf? v).isSome then some (wOk (.bool (decide (v = x))) st) else (sameObj? v x).map fun b => wOk (.bool b) st
   | "==", [x] | "eql?", [x] => if user then some (wOk (.bool (decide (v = x))) st) else none
   | "===", [x] => if user then some (if v = x then wOk (.bool true) st else wEval [v, x] (.notOp (.notOp (wSendE (wV 0) "==" [wV 1]))) st) else none
   | "<=>", [x] => if user then some (if v = x then wOk (.int 0) st else wEval [v, x] (.ite (wSendE (wV 0) "==" [wV 1]) (.int 0) .nil) st) else none
@@ -18302,8 +18315,10 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
   | "inspect", [] => if v = .ref "Object" 1 then some (wOk (.str "main") st) else if user then
       (if (fieldsGetF st.heap (match v with | .ref _ a => a | _ => 0)) = some [] then some (wOom "inspect of an object shows the address" st) else some (wOom "inspect of an object shows the address" st)) else none
   | "hash", [] | "object_id", [] | "__id__", [] => if user then some (wOom m st) else none
-  | "freeze", [] => if (classValOf? v).isSome then some (wOom "freeze of a class" st) else some (wEval [v] (.send .nil "%conv" [.str "%freeze", wV 0]) st)
-  | "frozen?", [] => if (classValOf? v).isSome then some (wOk (.bool false) st) else some (wEval [v] (.send .nil "%conv" [.str "%frozen?", wV 0]) st)
+  | "freeze", [] => if user then (match v with
+      | .ref _ a => (fieldsGet st.heap a).map fun fs => wOk v (st.setHeap a (.frozen (.fields fs) true))
+      | _ => none) |>.or (some (wOk v st)) else if (classValOf? v).isSome then some (wOom "freeze of a class" st) else some (wEval [v] (.send .nil "%conv" [.str "%freeze", wV 0]) st)
+  | "frozen?", [] => if user then some (wOk (.bool (match v with | .ref _ a => (fieldsGet st.heap a).isNone | _ => false)) st) else if (classValOf? v).isSome then some (wOk (.bool false) st) else some (wEval [v] (.send .nil "%conv" [.str "%frozen?", wV 0]) st)
   | "dup", [] | "clone", [] => match v with
     | .ref c a => if !user || kw != .nil then none else (fieldsGet st.heap a).map fun fs =>
       let b := st.heap.length
@@ -18320,7 +18335,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
       | .meth _ _ => wOom "method beside respond_to_missing?" st
       | _ => wRaise "NameError" (match classValOf? v with
         | some c => s!"undefined method '{n}' for class '#<Class:{c}>'"
-        | none => s!"undefined method '{n}' for {wRecv w v}") st
+        | none => s!"undefined method '{n}' for class '{w.realClass v}'") st
     | .unsure => wOom s!"method of {n}" st
   | _, _ => let _ := ms; none
 
@@ -18359,6 +18374,8 @@ def wMethodCall (ms : Methods) (w : World) (r : Value) (o n : String) (m : Strin
 def wExcCall (w : World) (v : Value) (c : String) (m : String) (args : List Value) (st : St) : Option WStep :=
   let msg := wExcMsg v st
   match v, m, args with
+  -- 文面に inspect の結果が入る例外
+  | .exc _ _ (.sym "%frozen"), _, _ => if ["message", "to_s", "inspect", "full_message", "detailed_message"].contains m then some (wOom "the message of a FrozenError" st) else none
   -- `Exception#initialize` の値は例外そのもの
   | .exc _ _ (.ref "%wexc" a), "initialize", _ => match args with
     | [] => some (wOk v st)
@@ -18449,13 +18466,15 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   if m = "+@" && args.isEmpty && (match v with | .str _ => true | _ => false) || (m = "dup" && args.isEmpty && (match v with | .str _ => true | _ => false)) then wEval vs (.send (wV 0) "%str_new" []) st else
   if w.converts && (wDeepNames.contains m || args.any fun a => match a with
       | .ref c _ => c.startsWith "%w:" && wConvNames.any fun n => match wFind w n (w.mroOf a) with | .meth _ _ => true | _ => false
-      | _ => false) && !["<<", "push", "[]=", "==", "!=", "equal?", "call", "()", "yield"].contains m then wOom s!"{m} may call an implicit conversion" st else
+      | a => (classValOf? a).isSome) && !["include?", "is_a?", "kind_of?", "instance_of?", "delete", "index", "unshift", "send", "<<", "push", "[]=", "==", "!=", "equal?", "call", "()", "yield"].contains m then wOom s!"{m} may call an implicit conversion" st else
   match v with
   | .ref "Proc" _ =>
     if ["call", "()", "yield", "===", "[]"].contains m then
       (if pv = .nil then wEval vs (.call procCallName (wVs n)) st else match wProcWith v .nil pv .nil st with
         | some (p, _, st) => wEval (p :: args) (.call procCallName (wVs n)) st
         | none => wOom "a block passed to a Proc" st)
+    else if ["arity", "parameters", "curry", "inspect", "to_s", "lambda?", "==", "eql?", "ruby2_keywords", "source_location"].contains m && (match st.heap[(match v with | .ref _ a => a | _ => 0)]? with
+        | some (HeapObj.proc lam ps _ _) => m != "lambda?" && ((procRest? ps).isSome || (m != "arity" && m != "parameters") || (!lam && m == "parameters")) | _ => true) then wOom s!"Proc#{m}" st
     else wEval vs (.send (wV 0) m rest) st
   | _ =>
     if m = "inspect" && args.isEmpty then wEval vs (wCallE "strip" [.send .nil "%conv" [.str "%inspect_out", wV 0]]) st else
@@ -18762,7 +18781,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       | _, _ =>
         match v with
         | .ref _ a => (match st.heap[a]? with
-          | some (.frozen _ _) => wOom "an instance variable of a frozen object" st
+          | some (.frozen _ _) => .inl (.error (.exc "FrozenError" s!"can't modify frozen {w.realClass v}" (.sym "%frozen")), st)
           | _ => wOk y (wSetWorld st { w with ivars := (v, Env.put (((w.ivars.find? (·.1 == v)).map (·.2)).getD []) x y) :: w.ivars.filter (·.1 != v) }))
         | .obj "Class" _ => wOk y (wSetWorld st { w with ivars := (v, Env.put (((w.ivars.find? (·.1 == v)).map (·.2)).getD []) x y) :: w.ivars.filter (·.1 != v) })
         | _ => wOom "an instance variable of a value" st
@@ -18843,6 +18862,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       | .builtin _ => wOk (if flag.truthy || !coreObjectPrivate.contains m then .str "method" else .nil) st
       | .missing => (match wFind w "respond_to_missing?" (w.mroOf v) with | .meth _ _ => wOom "defined? beside respond_to_missing?" st | _ => wOk .nil st)
       | .unsure => wOom "defined?" st
+    | "seal", [.int n] => wOk .nil (wSetWorld st { w with pre := n.toNat })
     | "definee", [v, cref] => wOk (if (classValOf? v).isSome then v else classVal ((wCrefs 50 cref).headD "Object")) st
     | "mename", [me] => match me with
       | .obj "%me" [_, (_, n), _] => wOk n st
@@ -18884,6 +18904,12 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     | op, _ => wOom s!"%world {op}" st
   | op, _ => wOom s!"%world {op} without a table" st
 
+/-- `%w:` で始まる名前か。名前がリテラルの証明で、評価して消せるように、文字の並びで調べる。 -/
+def worldName (f : String) : Bool :=
+  match f.toList with
+  | '%' :: 'w' :: ':' :: _ => true
+  | _ => false
+
 /-- 表を持つプログラムのための入口。`%world(op, ...)` と、組み込みのメソッドが表のクラスのオブジェクトに呼ぶ `%w:C#m`。 -/
 def worldHook? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option WStep :=
   if f = "%world" then
@@ -18900,7 +18926,7 @@ def worldHook? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option 
     | [pv, .sym "sendv", v, m, flag, kw, xs] => some (wStep ms "sendv" [v, m, flag, kw, pv, xs] st)
     | [pv, .sym "super", v, me, kw, xs] => some (wStep ms "super" [v, me, kw, pv, xs] st)
     | _ => some (wOom "a block passed to an internal call" st)
-  else if f.startsWith worldPre then
+  else if worldName f then
     match (f.splitOn "#"), vs with
     | c :: rest@(_ :: _), v :: args =>
       let m := "#".intercalate rest

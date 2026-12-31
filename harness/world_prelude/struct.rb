@@ -4,6 +4,7 @@ class Struct
   def self.new(*a, keyword_init: nil, **k, &b)
     return super(*a, **k, &b) unless equal?(Struct)
     raise ArgumentError, "wrong number of arguments (given 0, expected 1+)" if a.empty?
+    a.shift if a[0].nil?
     a.each { |n| raise TypeError, "#{n.inspect} is not a symbol nor a string" unless n.is_a?(Symbol) }
     c = Class.new(self)
     c.instance_variable_set(:@__w_members, a)
