@@ -1123,6 +1123,8 @@ module SourceRewrite
     # `==` を定義し直したファイルの、組み込みの include?・member?・index。配列は、要素の `==` を前から呼ぶ
     def native_find(r, name, args, block)
       raise GiveUp if block || args.is_a?(String)
+      # `index(/a/)` は、呼んだところの `$~` を変える
+      raise GiveUp if name == :index && code.match?(/\$[~&`'+1-9]|\blast_match\b/n)
       return "#{r}.#{name}(#{args.join(", ")})" unless args.size == 1
 
       "#{PREFIX}core_#{FINDS[name]}(#{r}, #{args[0]})"

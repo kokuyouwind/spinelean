@@ -1055,9 +1055,10 @@ module SourceRewrite
     def back
       raise GiveUp if code.include?("Class#{PREFIX}") && @table.any? { |path, e| e.hoisted && path[0..-2].any? { |x| x.end_with?("Class") } }
 
-      kept = [("Class#{PREFIX}" if code.include?("Class#{PREFIX}")), *STAND_INS.select { code.include?(_1) }].compact
-      hidden = kept.map { _1.sub("__", "_:") }
-      [*kept.zip(hidden), [PREFIX, "::"], *hidden.zip(kept)].map { |from, to| ".gsub(\"#{from}\", \"#{to}\")" }.join
+      return ".gsub(\"#{PREFIX}\", \"::\")" unless ["Class#{PREFIX}", *STAND_INS].any? { code.include?(_1) }
+
+      # 外に出したクラスの名前は、どれも大文字で始まる
+      ".gsub(/#{PREFIX}(?=[A-Z])/, \"::\")"
     end
 
     # 組み込みのクラスの代わりに入れるクラスの名前

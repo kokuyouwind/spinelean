@@ -1528,8 +1528,10 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   #---
   S = Struct.new(:a, :b)
   def seek(e, &b) = e.find(&b)
-  def turn(e, f) = e.map(&f)
   p seek(S.new(1, 2).each_pair, &->(k, v) { v == 2 })
+  #---
+  S = Struct.new(:a, :b)
+  def turn(e, f) = e.map(&f)
   p turn(S.new(1, 2).each_pair, ->(k, v) { [v, k] })
   #---
   class One < Array
@@ -1574,5 +1576,35 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     def inspect = "k"
   end
   p K.new, D.new
+  #---
+  S = Struct.new(:a)
+  S.new(1).each_pair
+  def make
+    puts "make"
+    {a: 1}
+  end
+  f = proc { |k, v| v == 1 }
+  p make.map(&->(k, v) { [k, v] }).find(&f)
+  #---
+  class A < String
+    def ==(o) = false
+    def index(x)
+      super(/a/)
+      !$~.nil?
+    end
+  end
+  p A.new("abc").index(1)
+  #---
+  class Stamp < Time
+  end
+  module G
+    class R
+    end
+  end
+  begin
+    raise "Time_:sr_v"
+  rescue => e
+    puts e.message, Stamp.at(1).class, G::R
+  end
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
