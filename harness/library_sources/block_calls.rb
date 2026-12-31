@@ -14,7 +14,7 @@ def __sr_array_by(as, f)
   raise(ArgumentError, "wrong number of arguments (given #{as.size}, expected 0..2)") if as.size > 2
   return [] if as.size == 0
   n = as[0]
-  return as.size == 1 ? Array.new(n) : Array.new(n, as[1]) if b.nil?
+  return as.size == 1 ? Array.new(n) : Array.new(__sr_array_size(n), as[1]) if b.nil?
   return Array.new(n) if as.size == 1 && n.is_a?(Array)
   m = __sr_array_size(n)
   Array.new(m) { |i| b.call(i) }

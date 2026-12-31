@@ -10,7 +10,7 @@ require_relative "enum_makers_prelude"
 IVAR_ORDER = "class Object; private def instance_variables_to_inspect = instance_variables - [:@__sr_ivar_order]; end; "
 
 # 別のプロセスで動かした stdout と、最後まで動いたか
-def output(source) = ProgramServer.use { _1.output(cruby_text(source)) }
+def output(source, original = "") = ProgramServer.use { _1.output(cruby_text(source, original)) }
 
 # 書き換えが作る Enumerator（SourceRewrite::Pass#to_enum）の `Enumerator__sr_x.new(…).to_enum(:each, true)` の、`, true` と `{ nil }` の代わり。
 # 文字列の中の同じ文面は変えない

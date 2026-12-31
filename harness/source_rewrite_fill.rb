@@ -135,6 +135,7 @@ module SourceRewrite
     passes.push(MarshalPass, OwnNewPass, IvarListPass, ReflectionPass) if code.match?(/\bMarshal\b/n)
     passes << FormatPass if code.match?(/%/n)
     passes << FillLacksPass if code.match?(/\brescue\b/n)
+    passes << OwnFreezePass if code.match?(/\bdef\s+(?:freeze|frozen\?)/n)
     passes.push(ProcSamePass, CopyPass) if code.match?(/\b(?:dup|clone)\b/n)
     passes << ClampPass if code.match?(/\.\s*clamp\b/n)
     passes << LiteralValuePass if code.match?(/['"_)]\s*\.\s*frozen\?|\$~/n)

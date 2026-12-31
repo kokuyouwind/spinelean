@@ -209,7 +209,8 @@ module SourceRewrite
           names = above.flat_map { member_names(_1, o.singleton) }
           up = spaces[k][0].is_a?(Prism::ClassNode) && [k, *ups(k)].filter_map { spaces[_1]&.map { |c| c.respond_to?(:superclass) ? c.superclass : nil }&.compact&.first }.map(&:name).find { spaces[_1].nil? }
           names += up ? (raise(GiveUp) unless CORE_NAMES.include?(up) && Object.const_defined?(up) && Object.const_get(up).is_a?(Class); o.singleton ? Object.const_get(up).methods : Object.const_get(up).public_instance_methods) : []
-          ups(k).each { |m| names += Object.const_get(m).public_instance_methods if spaces[m].nil? && CORE_NAMES.include?(m) && Object.const_get(m).instance_of?(Module) }
+          # 開き直した組み込みのクラスとモジュールには、書いた def のほかに元のメソッドもある
+          ups(k).each { |m| names += (o.singleton && spaces[m] ? Object.const_get(m).methods : Object.const_get(m).public_instance_methods) if CORE_NAMES.include?(m) && (spaces[m] || Object.const_get(m).instance_of?(Module)) && Object.const_get(m).is_a?(Module) }
           names.uniq - %i[method_missing respond_to_missing?]
         end
         (@loose ||= {})[o] = tops.reduce(:|) - tops.reduce(:&)

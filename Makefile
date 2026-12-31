@@ -140,6 +140,7 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: anonymous-record-check
 check-multi: argument-form-check
+check-multi: argument-rest-check
 check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: block-delivery-check
@@ -922,6 +923,11 @@ class-stop-check: $(LEAN_DEP)
 .PHONY: core-stop-check
 core-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_stop_check.rb --count 400
+
+# 引数の残りの形（`*xs` と `**h`・例外の new・`...`）と自作の freeze を読むのをやめる条件の境目の両側（docs/decisions/2027-01-01-argument-rest-stops.md）の、ランダムな差分テスト
+.PHONY: argument-rest-check
+argument-rest-check: $(LEAN_DEP)
+	$(CRUBY) harness/argument_rest_check.rb --count 400
 
 # ファイル・スレッド・Fiber・ソケット・システムコールの例外と to_enum の書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-file-thread-block-stops.md）の、ランダムな差分テスト
 .PHONY: thread-file-stop-check

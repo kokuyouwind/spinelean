@@ -144,7 +144,8 @@ class IO
   include Enumerable
   def initialize(data, path, reads, writes, appends, binary, pipe)
     @data = data
-    @path = path
+    # 渡した文字列は、後で書き換わりうる
+    @path = path.is_a?(String) ? "#{path}" : path
     @reads = reads
     @writes = writes
     @appends = appends
@@ -1381,6 +1382,11 @@ module Files__sr
   def self.shown(s)
     __sr_out_of_model("a path that contains a process number or the name of a temporary directory") if s.include?("\u{F0000}")
     s
+  end
+  # `x.freeze` の x。File・IO・Dir なら止める
+  def self.__sr_freezable(x)
+    __sr_out_of_model("freeze of an IO or a Dir") if IO === x || Dir === x
+    x
   end
   # `p path`・`p Dir.glob(x)`
   def self.__sr_displayed(x)
