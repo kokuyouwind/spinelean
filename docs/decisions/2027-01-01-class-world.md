@@ -20,17 +20,22 @@ Spinel のテストのうち読む側で止まる題材1,885本は、書き換�
 
 ## 既存の証明
 
-壊れた証明は7ファイル。どれも、主張を変えずに直した。弱めないと通らない主張はなかった。
+直したのは、証明の9ファイルと、証明の外の `SpinelRun.lean`。どれも主張は変えていない。弱めないと通らない主張はなかった。
 
 | ファイル | 壊れた理由 | 直し |
 | --- | --- | --- |
 | `DenoteProof.lean` | `invokeO` に分岐が1つ増えた（2つの補題） | 分岐の場合分けを足した |
-| `SpinelRun.lean`（証明ではない） | `HeapObj` に種類が1つ増えた | 1行足した |
-| `ClassFunctionLemmas.lean`・`ObjectIntrospectLemmas.lean`・`Specs/CaseBands.lean`・`Specs/TextLimit.lean` | `invokeO` を開いて計算している | `worldHook?` が何もしない補題（`ClassWorldLemmas.lean`）を使った |
-| `SortBlockLemmas.lean` | `HeapObj.same` が表どうしを比べられなかった | 定義のほうに1行足した。証明はそのまま |
+| `ClassFunctionLemmas`・`ObjectIntrospectLemmas`・`RestLemmas`・`InspectLemmas`・`Specs/CaseBands`・`Specs/TextLimit`・`Specs/FeeTotal` | `invokeO` を開いて計算している | `worldHook?` が何もしない補題（`ClassWorldLemmas.lean`、約60行）を使った |
+| `SortBlockLemmas` | `HeapObj.same` が表どうしを比べられなかった | `HeapObj.same` の定義に1行足した。証明はそのまま |
+| `SpinelRun`（証明ではない） | `HeapObj` に種類が1つ増えた | 1行足した |
 
-`ObjectIntrospectLemmas.lean` の `invokeO_send` は、任意のクラス名とメソッドの表についての主張なので、最初の形の `worldHook?` では
-前提を足さないと通らなかった。`%w:` で始まる名前がメソッドの表にあれば何もしない、と定義を直して、主張を保った。
+`invokeO_send`・`table_ivar_defined`・`table_inspect_obj_default` などは、任意のクラス名とヒープについての主張なので、最初の形の `worldHook?` では
+前提を足さないと通らなかった。次のときは `worldHook?` が何もしないように定義を直して、主張を保った。
+
+- メソッドの表に `%w:` で始まる名前がある（新しい読み方は、そういう名前を作らない）
+- 値オブジェクトのメソッドと `%ivar_defined` の呼び出し（新しい読み方では起きない）
+
+16台のビルドは、証明が壊れていても Actions の印が成功になる。通ったかは、手元に戻した成果物で `lake build` を流して確かめる。
 
 ## 新しい読み方のプログラムの証明
 
