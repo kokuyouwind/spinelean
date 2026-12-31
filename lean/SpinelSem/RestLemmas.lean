@@ -57,7 +57,7 @@ theorem table_splat {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : String}
   have h4 : methodKey c "%splat" ≠ methodKey c digOn := by simp [methodKey, digOn]
   have h5 : methodKey c "%splat" ≠ methodKey c "public_send" := by simp [methodKey]
   rw [table_succ, table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, sendNameArgs, Value.className, hk, h1, h2, h3, h4, h5, hA, hp, hi, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, sendNameArgs, Value.className, hk, h1, h2, h3, h4, h5, hA, hp, hi, hf, worldHook?_none_of_def hf]
 
 
 /-- メソッド表が名前 `f`（`C#%splat`・`C#%ivar_defined` などの内部の名前）を横取りしない: 表にもそのブロック版・`&proc` 版にも、
@@ -104,7 +104,7 @@ theorem table_ivar_defined {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c x : 
   have hc : methodKey c "%ivar_defined" ≠ procCallName := fun h => by
     have := congrArg (fun s => s.toList.length) h; simp [methodKey, procCallName] at this
   rw [table_succ]
-  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, ivar_defined_heap hk hfs]
+  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, worldHook?_none_ivar, ivar_defined_heap hk hfs]
 
 theorem table_respond_to {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : String} {a : Nat} {d : MethodDef}
     (hn : notTaken ms (methodKey c "respond_to?") = true) (hk : hashObjKeyOk st.heap c = true)
@@ -115,7 +115,7 @@ theorem table_respond_to {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : St
   have hc : methodKey c "respond_to?" ≠ procCallName := fun h => by
     have := congrArg (fun s => s.toList.length) h; simp [methodKey, procCallName] at this
   rw [table_succ]
-  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, respond_to_defined hk hp hi hf]
+  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, worldHook?_none_of_def hf, respond_to_defined hk hp hi hf]
 
 theorem table_splat' {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c h : String} {a A : Nat} {d : MethodDef}
     {xs : List Value} (hn : notTaken ms (methodKey c "%splat") = true) (hk : hashObjKeyOk st.heap c = true)

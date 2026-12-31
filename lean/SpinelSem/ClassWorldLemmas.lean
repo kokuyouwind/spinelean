@@ -37,6 +37,24 @@ theorem worldHook?_none_of_def {ms : Methods} {c g h : String} {d : MethodDef} {
   have hd := List.find?_some hf
   have hm := List.mem_of_find?_eq_some hf
   simp only [beq_iff_eq] at hd
-  exact hw.2 d hm (by rw [hd, worldName_methodKey c h g]; exact hw.1)
+  exact hw.1.2 d hm (by rw [hd, worldName_methodKey c h g]; exact hw.1.1)
+
+theorem worldHook?_none_of_skips {ms : Methods} {c g : String} {vs : List Value} {st : St}
+    (hs : worldSkips (methodKey c g) vs = true) : worldHook? ms (methodKey c g) vs st = none := by
+  simp [worldHook?, methodKey_ne (c := c) (g := g) (f := "%world") (by decide),
+    methodKey_ne (c := c) (g := g) (f := "%world&proc") (by decide), hs]
+
+/-- `%ivar_defined` の呼び出しで、`worldHook?` は何もしない。 -/
+theorem worldHook?_none_ivar {ms : Methods} {c : String} {vs : List Value} {st : St} :
+    worldHook? ms (methodKey c "%ivar_defined") vs st = none := by
+  refine worldHook?_none_of_skips ?_
+  have h : (methodKey c "%ivar_defined").toList = c.toList ++ "#%ivar_defined".toList := by
+    simp [methodKey]
+  simp [worldSkips, h]
+
+/-- 値オブジェクトのメソッドの呼び出しで、`worldHook?` は何もしない。 -/
+theorem worldHook?_none_obj {ms : Methods} {c d g : String} {fs : List (String × Value)} {vs : List Value} {st : St} :
+    worldHook? ms (methodKey c g) (.obj d fs :: vs) st = none :=
+  worldHook?_none_of_skips (by simp [worldSkips])
 
 end SpinelSem

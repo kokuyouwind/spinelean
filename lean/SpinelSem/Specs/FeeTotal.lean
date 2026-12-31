@@ -104,7 +104,8 @@ theorem respond_sen (b : Int) (hk : hashObjKeyOk st.heap "Sen" = true) :
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
   have hc : methodKey "Sen" "respond_to?" ≠ procCallName := by decide +kernel
   rw [table_succ]
-  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, hp]
+  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, sen, worldHook?_none_obj] at hp ⊢
+  simp only [hp]
 
 /-- `Sen` の値は、数でなく、`coerce` を持つ。 -/
 theorem own_sen (b : Int) (hk : hashObjKeyOk st.heap "Sen" = true) :

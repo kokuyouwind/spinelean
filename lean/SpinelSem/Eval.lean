@@ -18978,6 +18978,11 @@ def worldName (f : String) : Bool :=
   | '%' :: 'w' :: ':' :: _ => true
   | _ => false
 
+/-- 表のクラスのオブジェクトには起きない呼び出し: `%ivar_defined`（表では `%world(:ivdef, …)`）と、値オブジェクト（表のクラスは値オブジェクトを
+作らない）。`worldHook?` は、これまでの意味論に任せる。 -/
+def worldSkips (f : String) (vs : List Value) : Bool :=
+  "#%ivar_defined".toList.isSuffixOf f.toList || (match vs with | .obj _ _ :: _ => true | _ => false)
+
 /-- 表を持つプログラムのための入口。`%world(op, ...)` と、組み込みのメソッドが表のクラスのオブジェクトに呼ぶ `%w:C#m`。 -/
 def worldHook? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option WStep :=
   if f = "%world" then
@@ -18995,7 +19000,7 @@ def worldHook? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option 
     | [pv, .sym "super", v, me, kw, xs] => some (wStep ms "super" [v, me, kw, pv, xs] st)
     | _ => some (wOom "a block passed to an internal call" st)
   -- 表に `%w:` で始まる名前があれば、表を持たないこれまでのプログラムとして動かす（読む側はそういう名前を作らない）
-  else if worldName f && !ms.any (fun d => worldName d.name) then
+  else if worldName f && !ms.any (fun d => worldName d.name) && !worldSkips f vs then
     match (f.kSplitOn "#"), vs with
     | c :: rest@(_ :: _), v :: args =>
       let m := "#".intercalate rest
