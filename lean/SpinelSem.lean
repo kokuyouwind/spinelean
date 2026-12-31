@@ -51,6 +51,7 @@ import SpinelSem.ChunkRunLemmas
 import SpinelSem.ChunkTakeWhileLemmas
 import SpinelSem.ClassFunctionLemmas
 import SpinelSem.ClassValueLemmas
+import SpinelSem.ClassWorldTrial
 import SpinelSem.Codegen
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof

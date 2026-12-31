@@ -26,6 +26,7 @@ module WorldReader
     lead << "enumerable" if src.match?(/\b(Enumerable|Struct|Data)\b/)
     lead << "struct" if src.match?(/\bStruct\b/)
     lead << "data" if src.match?(/\bData\b/)
+    lead << "forwardable" if src.match?(/\bForwardable\b/)
     unless lead.empty?
       pre = lead.map { |n| File.read(File.join(__dir__, "world_prelude", "#{n}.rb")) }.join
       magic = src[/\A(?:#.*\n)*/].lines.grep(/frozen_string_literal/).join
@@ -322,7 +323,9 @@ module WorldReader
       when nil then nil
       when Prism::BlockArgumentNode
         [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
-      else [:lit, proc_(node, false)]
+      else
+        old, @eval_self = @eval_self, %i[instance_eval instance_exec].include?(name)
+        begin [:lit, proc_(node, false)] ensure @eval_self = old end
       end
     end
 
@@ -386,6 +389,7 @@ module WorldReader
     def in_block? = @scopes.last.kind == :block
 
     def definee
+      return w("sclass", self_) if in_block? && @eval_self
       in_block? ? w("definee", self_, hidden("%cref")) : w("crefcls", hidden("%cref"))
     end
 
@@ -432,6 +436,7 @@ module WorldReader
     def special(n)
       as = n.arguments&.arguments || []
       case n.name
+      when /\A(?:ffi_|native_)/, :attributes then no("Spinel's own #{n.name}") if n.receiver.nil?
       when :lambda, :proc
         return proc_(n.block, n.name == :lambda) if n.block.is_a?(Prism::BlockNode) && as.empty?
       when :block_given? then return not_(not_(hidden("%blk")))
@@ -465,7 +470,7 @@ module WorldReader
     end
 
     CORE = Object.constants.to_h { |c| [c, true] }.freeze
-    def core?(name) = bool(CORE.key?(name) && !%i[Struct Data Prism JSON Set__x WorldReader Open3 Reader].include?(name) && !%i[Forwardable].include?(name))
+    def core?(name) = name == :DATA ? no("DATA") : bool(CORE.key?(name) && !%i[Struct Data Forwardable Prism JSON Set__x WorldReader Open3 Reader].include?(name))
 
     FLOATS = { INFINITY: ["1", "400"], EPSILON: ["2220446049250313", "-31"], MAX: ["17976931348623157", "292"], MIN: ["22250738585072014", "-324"] }.freeze
     def path(n)
@@ -491,7 +496,7 @@ module WorldReader
     end
 
     def class_body(value, node)
-      return value if node.body.nil? && !node.is_a?(Prism::SingletonClassNode)
+      return seq(value, nil_) if node.body.nil? && !node.is_a?(Prism::SingletonClassNode)
       name, = method_body(:class, node.locals, nil, node.body)
       w("body", value, hidden("%cref"), str(name))
     end
@@ -600,7 +605,7 @@ module WorldReader
         rescue_(expr(n.expression), [[["StandardError"], nil, -> { expr(n.rescue_expression) }]], nil)
       when Prism::YieldNode
         args, sp, kw = arguments(n.arguments)
-        kw == nil_ ? w("yield", hidden("%blk"), sp ? args : arr(args)) : w("yieldk", hidden("%blk"), sp ? args : arr(args), kw)
+        kw == nil_ ? (sp ? w("yield", hidden("%blk"), args) : w("yields", hidden("%blk"), *args)) : w("yieldk", hidden("%blk"), sp ? args : arr(args), kw)
       when Prism::LambdaNode then proc_(n, true)
       when Prism::SuperNode
         args, sp, kw = arguments(n.arguments)
@@ -849,7 +854,7 @@ module WorldReader
       handler = arms.reverse.inject({ t: "raise_v", value: var(x) }) do |acc, (classes, ref, code)|
         cond = any(classes.map do |c|
           k = c.is_a?(String) ? { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str(c)] } : (c.is_a?(Prism::SplatNode) ? no("a splat in rescue") : expr(c))
-          w("send", k, sym("==="), bool(true), nil_, nil_, var(x))
+          w("resc", k, var(x))
         end)
         ite(cond, ref ? seq(write(ref, var(x)), handled(x, &code)) : handled(x, &code), acc)
       end
@@ -863,7 +868,7 @@ module WorldReader
       if n.receiver
         w("def", w("sclass", expr(n.receiver)), sym(n.name), str(name), str(spec), hidden("%cref"), bool(false))
       else
-        w("def", definee, sym(n.name), str(name), str(spec), hidden("%cref"), bool(in_body?))
+        w("def", definee, sym(n.name), str(name), str(spec), hidden("%cref"), bool(in_body? && !(in_block? && @eval_self)))
       end
     end
 

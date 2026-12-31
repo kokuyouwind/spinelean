@@ -36,11 +36,12 @@ class Data
   def members = @__w_values.keys
   def to_h(&b) = b ? @__w_values.to_h(&b) : @__w_values.dup
   def deconstruct_keys(ks) = ks ? @__w_values.slice(*ks) : @__w_values.dup
-  def with(**k) = k.empty? ? self : self.class.new(**@__w_values.merge(k))
+  def with(**k) = k.empty? ? self : (raise ArgumentError, "wrong number of arguments (given 1, expected 0)" unless k.keys.all?(Symbol); self.class.new(**@__w_values.merge(k)))
   def ==(o) = equal?(o) || (o.class == self.class && to_h == o.to_h)
-  def inspect
+  def __w_show
     n = self.class.name
     "#<data #{n ? n + " " : ""}#{@__w_values.map { |k, v| "#{k}=#{v.inspect}" }.join(", ")}>"
   end
-  def to_s = inspect
+  def inspect = __w_show
+  def to_s = __w_show
 end

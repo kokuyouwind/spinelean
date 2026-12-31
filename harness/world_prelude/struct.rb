@@ -16,7 +16,9 @@ class Struct
     c.class_eval(&b) if b
     c
   end
-  def self.[](*a, **k) = new(*a, **k)
+  class << self
+    alias [] new
+  end
   def self.members = __w_find(:@__w_members).dup
   def self.keyword_init? = __w_find(:@__w_keyword)
   def self.__w_find(n)
@@ -29,6 +31,7 @@ class Struct
     kw = self.class.__w_find(:@__w_keyword)
     h = {}
     names.each { |n| h[n] = nil }
+    k = a.shift if kw && k.empty? && a.length == 1 && a[0].is_a?(Hash)
     if kw || (kw.nil? && a.empty? && !k.empty?)
       raise ArgumentError, "wrong number of arguments (given #{a.length}, expected 0)" unless a.empty?
       bad = k.keys - names
@@ -44,6 +47,7 @@ class Struct
   def initialize_copy(o) = (@__w_values = o.instance_variable_get(:@__w_values).dup; self)
   def __w_set(n, v)
     raise FrozenError, "can't modify frozen #{self.class}: #{inspect}" if frozen?
+    @__w_values ||= members.to_h { |x| [x, nil] }
     @__w_values[n] = v
   end
   def __w_name(i)
@@ -53,7 +57,7 @@ class Struct
     raise IndexError, "offset #{i} too small for struct(size:#{n})" if i < -n
     @__w_values.keys[i]
   end
-  def members = @__w_values.keys
+  def members = self.class.__w_find(:@__w_members).dup
   def to_a = @__w_values.values
   def deconstruct = @__w_values.values
   def values = @__w_values.values
@@ -70,9 +74,10 @@ class Struct
   def values_at(*a) = to_a.values_at(*a)
   def dig(k, *r) = (v = self[k]; r.empty? || v.nil? ? v : v.dig(*r))
   def ==(o) = equal?(o) || (o.class == self.class && to_a == o.to_a)
-  def inspect
+  def __w_show
     n = self.class.name
     "#<struct #{n ? n + " " : ""}#{@__w_values.map { |k, v| "#{k}=#{v.inspect}" }.join(", ")}>"
   end
-  def to_s = inspect
+  def inspect = __w_show
+  def to_s = __w_show
 end
