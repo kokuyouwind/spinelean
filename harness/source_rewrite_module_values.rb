@@ -45,12 +45,23 @@ module SourceRewrite
       @ordered = []
       @values = names
       @nodes.each { |n| ask(n) }
-      @names.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{inner(m).delete_prefix("module")}" } } }
+      @names.each { |n| modules(n).each { |m| @edits[m] = -> { "class#{marked(m)}" } } }
       @nodes.grep(Prism::ConstantReadNode).each { |n| @edits[n] = -> { "#{n.name}#{PREFIX}v" } if value?(n) && (built_in + mixed).include?(n.name) }
       ordered_definition
       class_only_definition
       class_of_definition(names)
       messages(own)
+    end
+
+    # 意味論が、クラスにしたモジュールを見分けて答えるメソッドを、値に呼びうるか
+    TOLD = /\b(?:include\?|is_a\?|kind_of\?|send|__send__|public_send)/n
+
+    # モジュール m の `module` より後の文面。見分けるファイルでは、はじめの定義に印の関数を足す（意味論の moduleName）
+    def marked(m)
+      body = inner(m).delete_prefix("module")
+      return body unless code.match?(TOLD) && modules(m.name).first.equal?(m)
+
+      body.sub(/\A\s*#{m.name}(?!\w)/) { "#{_1}; def self.#{PREFIX}module = nil;" }
     end
 
     # 値を作らずに答えの決まる形。受け手のない `is_a?(M)` は、ast.rb が受け手のある形だけを読む
@@ -328,7 +339,7 @@ module SourceRewrite
       return if asked.empty?
 
       asked.each { |n| @edits[n] = -> { "#{PREFIX}module_text(#{inner(n)})" } }
-      stop = "t.include?(\"Class\") || t.end_with?(\"for class Comparable\") || t.end_with?(\"for class Enumerable\") || t.end_with?(\"for class Kernel\")"
+      stop = "t.include?(\"Class\") && t != \"wrong argument type Class (expected Module)\" || t.end_with?(\"for class Comparable\") || t.end_with?(\"for class Enumerable\") || t.end_with?(\"for class Kernel\")"
       prepend_definitions { "def #{PREFIX}module_text(t); return t unless t.is_a?(String); #{PREFIX}out_of_model(\"a message about a class or a module\") if #{stop}; t#{module_words(own)}; end;" }
     end
 

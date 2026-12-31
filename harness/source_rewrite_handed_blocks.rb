@@ -244,7 +244,7 @@ module SourceRewrite
 
     def call_text(n)
       as = n.arguments&.arguments || []
-      k = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? "self" : [Prism::ConstantReadNode, Prism::ConstantPathNode].any? { n.receiver.is_a?(_1) } ? text(n.receiver) : temp
+      k = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? "self" : own_class_name?(n.receiver) ? text(n.receiver) : temp
       set = "#{SLOT} = #{block_value(n.block)}"
       still = as.empty? || calm_block?(n.block) && as.all? { |a| read_only?(a) }
       list = still ? as.map { text(_1) } : [*as[0..-2].map { text(_1) }, last_text(as.last, set)]
@@ -256,6 +256,14 @@ module SourceRewrite
 
       seen = TAKERS.select { |c| c == :Array || c == :Hash || @nodes.grep(Prism::ConstantReadNode).any? { |x| x.name == c } }
       "(#{k} = (#{text(n.receiver)}); #{seen.map { |c| same(k, c) }.join(" || ")} ? #{PREFIX}out_of_model(\"new with a block on a built-in class\") : #{made})"
+    end
+
+    # 組み込みのクラスを指さない定数か。`H = Hash` のように代入した定数は、組み込みのクラスかもしれない
+    def own_class_name?(r)
+      return false unless [Prism::ConstantReadNode, Prism::ConstantPathNode].any? { r.is_a?(_1) }
+
+      @given_constants ||= @nodes.select { |n| n.class.name.match?(/Constant(?:Path)?(?:\w*Write|Target)Node\z/) }.to_set { |n| (n.respond_to?(:target) ? n.target : n).name }
+      !@given_constants.include?(r.name)
     end
 
     # 最後の引数を計算した後に、set を動かす

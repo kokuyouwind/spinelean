@@ -30,7 +30,7 @@ class PrChecks
     "ast_address.rb" => %w[object-method-check],
     "ast_block_pass.rb" => %w[block-passing-check block-value-check builtin-block-check instance-exec-check],
     "ast_block_twin.rb" => %w[block-value-check object-order-check],
-    "ast_class_body.rb" => %w[body-check],
+    "ast_class_body.rb" => %w[body-check class-value-check],
     "ast_growth.rb" => %w[int-growth-check],
     "ast_implicit.rb" => %w[core-stop-check implicit-name-check implicit-table-check instance-exec-check mark-stop-check],
     "ast_instance_exec.rb" => %w[instance-exec-check],

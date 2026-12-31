@@ -378,6 +378,7 @@ tests/programs/regexp_unicode_specs.rb RegexpUnicodeSpecs
 tests/programs/register_bill.rb RegisterBill
 tests/programs/relay_order.rb RelayOrder
 tests/programs/replace_inner.rb ReplaceInner
+tests/programs/restarted_steps.rb RestartedSteps
 tests/programs/retry_attempts.rb RetryAttempts
 tests/programs/rev_deep_slice.rb RevDeepSlice
 tests/programs/rev_ewi_raise.rb RevEwiRaise

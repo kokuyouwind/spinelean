@@ -1606,5 +1606,16 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   rescue => e
     puts e.message, Stamp.at(1).class, G::R
   end
+  #---
+  class Basket
+    def initialize(v) = @v = v
+    def initialize_copy(o = nil) = @v
+  end
+  basket = Basket.new(3)
+  begin
+    p basket.dup.initialize_copy
+  rescue NoMethodError => e
+    puts e.message
+  end
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

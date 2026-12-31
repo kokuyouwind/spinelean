@@ -187,7 +187,7 @@ module SourceRewrite
       new = @made
       made += wrapper(t, defs_of(:each), "r", "@#{PREFIX}r", inside: true, count: enumerable_count(t)) unless mixed.empty?
       params = ["r", *names(t)]
-      asks = ->(cs) { cs.map { |c| "r.is_a?(#{c})" }.join(" || ") }
+      asks = ->(cs) { cs.map { |c| asked(c, t.node) }.join(" || ") }
       body = t.keys.empty? ? builtin.("r", names(t)) : "#{PREFIX}out_of_model(\"to_enum of this value\")"
       body = "if #{asks.(mixed)} then #{@made} else #{body} end" unless mixed.empty?
       body = "if #{asks.(owners.map(&:name).uniq)} then #{new} else #{body} end" unless defs.empty?
@@ -203,6 +203,17 @@ module SourceRewrite
         up = n.is_a?(Prism::SymbolNode) && n.unescaped == "each" && @parent[n]
         up && !(up.is_a?(Prism::ArgumentsNode) && @parent[up].is_a?(Prism::CallNode) && (NAMES + %i[respond_to?]).include?(@parent[up].name)) && !up.is_a?(Prism::OrNode)
       end
+    end
+
+    # r がクラス c のオブジェクトか。c を式 n より後に書いていれば、定数がまだないこともあるので、名前で比べる
+    def asked(c, n)
+      ks = @nodes.grep(Prism::ClassNode)
+      return "r.is_a?(#{c})" if ks.any? { |k| k.name == c && k.location.start_offset < n.location.start_offset }
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == :class || (%i[to_s name].include?(d.name) && container(d).is_a?(Prism::SingletonClassNode) || d.receiver && %i[to_s name].include?(d.name)) }
+
+      names = [c]
+      ks.size.times { names |= ks.select { |k| k.superclass.is_a?(Prism::ConstantReadNode) && names.include?(k.superclass.name) }.map(&:name) }
+      "[#{names.map { |k| "\"#{k}\"" }.join(", ")}].include?(r.class.to_s)"
     end
 
     # 式 n を動かすときには、まだ定義されていないクラスか
