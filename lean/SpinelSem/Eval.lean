@@ -1740,6 +1740,8 @@ def evalRange (excl : Bool) : Value → Value → Except Error Value
   | .str a, .str b => .ok (.frange (.str a) (.str b) excl)
   | .str a, .nil => .ok (.frange (.str a) .nil excl)
   | .nil, .str b => .ok (.frange .nil (.str b) excl)
+  -- 端のどちらもない `nil..nil`（docs/decisions/2026-12-30-exception-range-rest.md）
+  | .nil, .nil => .ok (.frange .nil .nil excl)
   | .str _, .int _ | .str _, .float _ | .int _, .str _ | .float _, .str _ => .error (.exc "ArgumentError" "bad value for range")
   | _, _ => .error (.outOfModel "a range whose ends are not both Integer or Float or String (or one of them nil)")
 
@@ -1755,9 +1757,16 @@ def cpxNotReal (c : String) (fs : List (String × Value)) : Bool :=
     | some w => (ratParts? w).any (·.1 != 0)
     | none => false)
 
+/-- 虚部が 0 の Complex なら、その実部（数と `<=>` で比べると実部どうしを比べる。`nucomp_cmp`）。 -/
+def cpxReal? (c : String) (fs : List (String × Value)) : Option Value :=
+  if c = "Complex" ∧ cpxNotReal c fs = false then fs.lookup "@re" else none
+
+/-- 書き換えが置いた、組み込みのクラスの代わりのクラスか（端が数でない Range や Time など。どれも数とは比べられない）。 -/
+def coverHidden (c : String) : Bool := (c.splitOn "__sr").length != 1
+
 /-- `Range#cover?`（`include?`・`member?`・`===` も Integer の Range では同じ）。Integer と Float は正確に比べる
 （`lo <=> v` と `v <=> hi`。NaN は false）。数でない値は `<=>` が nil なので false（2026-12-01 に CRuby と Spinel で確認）。
-ユーザー定義のクラスのオブジェクトは `coerce` を定義できるので意味論の対象外。 -/
+`coerce` に応えうるオブジェクトは `%im` の呼び出しが先に分けるので、ここに来るオブジェクトは数と比べられず false。 -/
 def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   | .int n => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
   | .float f => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
@@ -1769,8 +1778,12 @@ def rangeCover (lo hi : Int) (excl : Bool) : Value → Except Error Bool
   -- Rational は正確に比べる（docs/decisions/2026-12-26-object-order.md）
   | .obj c fs => match ratParts? (.obj c fs) with
     | some (n, d) => .ok (decide (lo * d ≤ n) && (if excl then decide (n < hi * d) else decide (n ≤ hi * d)))
-    | none => if cmpLessObj c || cpxNotReal c fs then .ok false else .error (.outOfModel "Range#cover? with an object")
-  | v => if v.isObj then .error (.outOfModel "Range#cover? with an object") else .ok false
+    | none => match cpxReal? c fs with
+      | some (.int n) => .ok (decide (lo ≤ n) && (if excl then decide (n < hi) else decide (n ≤ hi)))
+      | some (.float f) => .ok (ordLe (cmpIntFloat lo f) && (if excl then ordGt (cmpIntFloat hi f) else ordGe (cmpIntFloat hi f)))
+      | some _ => .error (.outOfModel "Range#cover? with a Complex of a Rational")
+      | none => .ok false
+  | _ => .ok false
 
 /-- `(lo..hi).cover?(c..d)`（`excl`・`y` は `...` か）: `c..d` が空でなく、`c` が範囲に入り、終わりが範囲に収まる（CRuby の
 `r_cover_range_p` を Integer の範囲で写したもの。終わりを含む範囲に終わりを含まない `c...d` を比べるときは、最大の要素 `d - 1` で比べる）。 -/
@@ -1808,19 +1821,32 @@ def frangeCover (lo hi : RangeEnd) (excl : Bool) (v : Value) : Except Error Bool
 where
   /-- 端が数か nil の Range -/
   frangeCoverN (lo hi : RangeEnd) (excl : Bool) : Value → Except Error Bool
-  -- Range を要素として比べると `<=>` が nil なので false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
-  | .range _ _ _ | .frange _ _ _ => .ok false
+  -- Range を要素として比べると `<=>` が nil なので、端のどちらかがあれば false（`cover?` に Range を渡す形は `frangeSend` の `coverRangeR`）
+  | .range _ _ _ | .frange _ _ _ => .ok (lo.isNil && hi.isNil)
   -- Array・Hash は `<=>`・`coerce`・`to_str` を書き換えられないので、比べると nil で false（パターンマッチの `1..5 === v`。
   -- docs/decisions/2026-12-18-pattern-matching.md）
-  | .ref "Array" _ | .ref "Hash" _ => .ok false
+  | .ref "Array" _ | .ref "Hash" _ => .ok (lo.isNil && hi.isNil)
   | .obj c fs => match ratParts? (.obj c fs) with
     | some (n, d) => .ok ((lo.isNil || ordLe (endRatOrd lo n d)) &&
         (hi.isNil || (if excl then ordLt ((endRatOrd hi n d).map Ordering.swap) else ordLe ((endRatOrd hi n d).map Ordering.swap))))
-    | none => if cmpLessObj c || cpxNotReal c fs then .ok false else .error (.outOfModel "Range#cover? with an object")
-  | v => if v.isObj then .error (.outOfModel "Range#cover? with an object")
+    | none => match cpxReal? c fs with
+      | some (.obj ..) => .error (.outOfModel "Range#cover? with a Complex of a Rational")
+      | some w => .ok (coverNum lo hi excl w)
+      | none => if cmpLessObj c || cpxNotReal c fs then .ok (lo.isNil && hi.isNil) else coverNone lo hi c
+  | v => if v.isObj then coverNone lo hi v.className
     -- 端のない側は比べない（CRuby の `r_cover_p` は `NIL_P(beg) || r_less(beg, val) <= 0`。終わりも同じ）
     else .ok ((lo.isNil || ordLe (numOrd lo.toValue v)) &&
       (hi.isNil || (if excl then ordLt (numOrd v hi.toValue) else ordLe (numOrd v hi.toValue))))
+  coverNum (lo hi : RangeEnd) (excl : Bool) (v : Value) : Bool := (lo.isNil || ordLe (numOrd lo.toValue v)) &&
+    (hi.isNil || (if excl then ordLt (numOrd v hi.toValue) else ordLe (numOrd v hi.toValue)))
+  /-- 数と比べられないオブジェクト。無限大の Float は相手に `infinite?` を尋ねる（`rb_dbl_cmp`）。 -/
+  coverNone (lo hi : RangeEnd) (c : String) : Except Error Bool :=
+    let inf : RangeEnd → Bool := fun e => match e with | .float x => x.isInf | _ => false
+    if inf lo || inf hi then .error (.outOfModel "Range#cover? with an object and an infinite end")
+    -- 始まりのない Range は、オブジェクトの `<=>` に終わりを渡す
+    else if lo.isNil && !hi.isNil && !coverHidden c then .error (.outOfModel "a beginless Range#cover? with an object")
+    -- どちらの端もなければ何とも比べない
+    else .ok (lo.isNil && hi.isNil)
 
 /-- `Range#min`（引数・ブロックなし。CRuby の `range_min`）: `lo > hi` か、端を含まずに `lo = hi` なら nil、ほかは `lo`。 -/
 def frangeMin (lo hi : RangeEnd) (excl : Bool) : Value :=
@@ -1938,6 +1964,7 @@ def rangeCoverArg (a b : Int) (x : Bool) : Value → Except Error Value
       | some r => .ok (.bool r)
       | none => .error (.outOfModel "Range#cover? of a String Range that excludes its end"))
     else .ok (.bool (coverRangeR (.int a) (.int b) x c d y))
+  | .ref "Range__sr_v" _ => .error (.outOfModel "Range#cover? with a Range whose ends are not numbers")
   | v => (rangeCover a b x v).map .bool
 
 /-- Integer の Range がブロックつきで繰り返す組み込みのメソッド（`blockSendO` の Range の場合）。 -/
@@ -2669,6 +2696,40 @@ def putExcId (r i : Value) : Value :=
   | some _ => r
   | none => if r = .nil then i else r
 
+/-- `throw` を受け止める catch がないときの UncaughtThrowError の3つ目の値: `tag` と `value`
+（docs/decisions/2026-12-30-exception-range-rest.md）。 -/
+def thrownTag (t v : Value) : Value := .obj "%thrown" [("@tag", t), ("@value", v)]
+
+/-- UncaughtThrowError の `tag`・`value`。 -/
+def thrownPart? (f : String) (r : Value) : Option Value :=
+  match excResult r with
+  | .obj "%thrown" [(_, t), (_, v)] => if f = "tag" then some t else if f = "value" then some v else none
+  | _ => none
+
+/-- 評価器が作った NameError・NoMethodError の文 `m` から取り出した、見つからなかった名前。ほかの文なら none。 -/
+def errNameOf? (m : String) : Option String :=
+  let cs := m.toList
+  let quoted (front : String) (ends : List String) : Option String :=
+    if front.toList.isPrefixOf cs then upTo (ends.map (·.toList)) [] (cs.drop front.length) else none
+  if "uninitialized constant ".toList.isPrefixOf cs then some (lastPart [] (cs.drop 23))
+  else (quoted "undefined method '" ["' for "]).orElse fun _ => (quoted "private method '" ["' called for "]).orElse fun _ =>
+    (quoted "protected method '" ["' called for "]).orElse fun _ => (quoted "undefined local variable or method '" ["' for "]).orElse fun _ =>
+    quoted "super: no superclass method '" ["' for "]
+where
+  upTo (ends : List (List Char)) (acc : List Char) : List Char → Option String
+    | [] => none
+    | c :: cs => if ends.any (·.isPrefixOf (c :: cs)) then some (String.ofList acc.reverse) else upTo ends (c :: acc) cs
+  lastPart (acc : List Char) : List Char → String
+    | [] => String.ofList acc.reverse
+    | ':' :: ':' :: cs => lastPart [] cs
+    | c :: cs => lastPart (c :: acc) cs
+
+/-- NameError・NoMethodError の `name`。プログラムが作った例外は、`harness/exception_names.rb` がつけた印 `%named` が持つ。 -/
+def excName? (c m : String) (r : Value) : Option Value :=
+  match excResult r with
+  | .obj "%named" [(_, n)] => some n
+  | _ => if c = "NameError" ∨ c = "NoMethodError" then (errNameOf? m).map .sym else none
+
 /-- `cause:` に渡した値。例外か nil でなければ TypeError。 -/
 def excCauseOk : Value → Bool
   | .exc _ _ _ | .nil => true
@@ -2718,6 +2779,18 @@ def excOp : String → List Value → Except Error Value
   | "again", [.exc c m r] => .error (.exc c m r)
   | "again", [.nil] => .error (.exc "RuntimeError" "")
   | "result", [v] => .ok (excResult v)
+  -- プログラムが作った NameError の `name`（`harness/exception_names.rb`）。ほかのクラスの例外なら、そのまま
+  | "named", [.exc c m r, n] =>
+    if (excChain 5 c).contains "NameError" ∨ !isExcClass c then .ok (.exc c m (putExcId r (.obj "%named" [("@name", n)]))) else .ok (.exc c m r)
+  | "named", [v, _] => .ok v
+  -- 名前を文字列で渡しうるプログラムの `name`。文面にない名前は、Symbol か String かが決まらない
+  | "name_in", .exc c m r :: ns =>
+    match excName? c m r, excResult r with
+    | some v, .obj "%named" _ => .ok v
+    | some (.sym s), _ => if ns.contains (.str s) then .ok (.sym s)
+      else .error (.outOfModel "the name of an exception for a name given as a String")
+    | some v, _ => .ok v
+    | none, _ => .error (.outOfModel s!"{c}#name of this exception")
   | f, _ => .error (.outOfModel s!"internal exception operation {f}")
 
 /-- `rescue` が捕まえた例外 `w` が、Spinel モードの範囲の RangeError なら意味論の対象外。値を静的に Bignum の型にすることのある
@@ -2777,9 +2850,17 @@ def excPublicNames : List String :=
 （本体が空のクラスだけなので、メソッドは親のものと同じ）。 -/
 def excMissE (c m : String) (r : Value) (f : String) (vs : List Value) : Except Error Value :=
   let oom : Except Error Value := .error (.outOfModel s!"{c}#{f} with {vs.length} argument(s) is not in the semantics")
+  -- 組み込みの例外クラスなら、祖先が持つ名前だけを調べる
+  let names := if isExcClass c then (excChain 5 c).flatMap fun d => (coreOtherPublic d).getD [] else excPublicNames
   let absent (g : String) : Bool :=
-    !(isMadeName g || excPublicNames.contains g || coreObjectPublic.contains g || coreLibraryNames.contains g)
+    !(isMadeName g || names.contains g || coreObjectPublic.contains g || coreLibraryNames.contains g)
   match f, vs with
+  | "name", [] => match excName? c m r with
+    | some v => .ok v
+    | none => if absent f && !isMadeName c then .error (noMethodErr (.exc c m r) f) else oom
+  | "tag", [] | "value", [] => match thrownPart? f r with
+    | some v => .ok v
+    | none => if absent f && !isMadeName c then .error (noMethodErr (.exc c m r) f) else oom
   | "respond_to?", [.sym g] | "respond_to?", [.str g] =>
     if coreObjectPublic.contains g || ((coreOtherPublic "Exception").getD []).contains g then .ok (.bool true)
     else if absent g then .ok (.bool false) else oom
@@ -2843,6 +2924,7 @@ def valInspect? : Value → Option String
   | .str s => strInspect? s
   | .float f => some (floatToS f)
   | .range a b x => some (toString a ++ (if x then "..." else "..") ++ toString b)
+  | .frange .nil .nil x => some (if x then "nil...nil" else "nil..nil")
   | .frange a b x => do pure ((← a.inspect?) ++ (if x then "..." else "..") ++ (← b.inspect?))
   | .sym s => symInspect? s
   -- docs/decisions/2026-12-13-regexp.md: Regexp・MatchData
@@ -3127,6 +3209,11 @@ def coreMissE (v : Value) (f : String) (vs : List Value) : Except Error Value :=
       | some e => .error e
       | none => oom
 
+/-- Range の、意味論のどの場合にもないブロックなしの呼び出し。`chunk_while`・`slice_when` はブロックがいる。 -/
+def rangeMissE (v : Value) (f : String) (vs : List Value) : Except Error Value :=
+  if (f = "chunk_while" ∨ f = "slice_when") ∧ vs = [] then .error (.exc "ArgumentError" "tried to create Proc object without a block")
+  else coreMissE v f vs
+
 /-- String の Range のブロックなしの組み込みのメソッド（`evalSend` が呼ぶ）。Enumerable の本体に渡すもの（`to_a`・`first`・
 `last`・`map` など）は `frangeFallback` で先に分ける。 -/
 def srangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Except Error Value :=
@@ -3185,7 +3272,14 @@ def srangeSend (lo hi : RangeEnd) (x : Bool) (f : String) (vs : List Value) : Ex
     | _, _ => .error (.outOfModel "count(x) on an endless or beginless String Range")
   | "respond_to?", _ => coreMissE (.frange lo hi x) f vs
   | "dup", [] => .ok (.frange lo hi x)
-  | _, _ => .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a String Range is not in the semantics")
+  -- 端のない Range の `to_a`（`range_to_a` は終わりを先に調べる）。両端のあるものは Enumerable の本体（`frangeFallback`）
+  | "to_a", [] | "entries", [] => .error (if hi = .nil then .exc "RangeError" "cannot convert endless range to an array" else frangeIterErr lo f)
+  -- `sum(s)`: Enumerable#sum（`s + 要素` を順に計算する）
+  | "sum", [.str s] =>
+    match lo, hi with
+    | .str a, .str b => do pure (.str (s ++ String.join (← (← strWalkInit a (some b) x).toList strWalkCap)))
+    | _, _ => .error (frangeIterErr lo "sum")
+  | _, _ => rangeMissE (.frange lo hi x) f vs
 where
   rangeStrCover (c d : RangeEnd) (y : Bool) : Except Error Value :=
     match coverRangeAny lo hi x c d y with
@@ -3205,7 +3299,11 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   -- `coverRangeAny`
   | "cover?", [.range c d y] => if lo = .nil ∨ hi = .nil then coverAny (.int c) (.int d) y else .ok (.bool (coverRangeR lo hi x (.int c) (.int d) y))
   | "cover?", [.frange c d y] => if lo = .nil ∨ hi = .nil ∨ c = .nil ∨ d = .nil ∨ c.isStr = true ∨ d.isStr = true then coverAny c d y else .ok (.bool (coverRangeR lo hi x c d y))
-  | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] => (frangeCover lo hi x v).map .bool
+  | "cover?", [.ref "Range__sr_v" _] => .error (.outOfModel "Range#cover? with a Range whose ends are not numbers")
+  | "include?", [v] | "member?", [v] | "cover?", [v] | "===", [v] =>
+    -- 端のどちらもない Range の `include?` は、数でない値なら、何も繰り返せず比べる種類もわからない（`range_include_internal`）
+    if lo = .nil ∧ hi = .nil ∧ (f = "include?" ∨ f = "member?") ∧ !["Integer", "Float", "Rational", "Complex"].contains v.className then .error (.exc "TypeError" "cannot determine inclusion in beginless/endless ranges")
+    else (frangeCover lo hi x v).map .bool
   -- 始まりのない Range の `first` は RangeError、終わりのない Range の `last` は RangeError（`begin`・`end` は nil）
   | "first", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the first element of beginless range") else .ok lo.toValue
   | "begin", [] => .ok lo.toValue
@@ -3213,7 +3311,8 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
   | "exclude_end?", [] => .ok (.bool x)
   | "min", [] => if lo = .nil then .error (.exc "RangeError" "cannot get the minimum of beginless range") else .ok (frangeMin lo hi x)
   | "max", [] => frangeMax lo hi x
-  | "to_s", [] | "inspect", [] => .ok (.str (Value.frange lo hi x).toS)
+  | "to_s", [] | "inspect", [] =>
+    if f = "inspect" ∧ lo = .nil ∧ hi = .nil then .ok (.str (if x then "nil...nil" else "nil..nil")) else .ok (.str (Value.frange lo hi x).toS)
   -- ブロックなしの `sum`・`count`・`size`
   | "sum", [] => frangeSumE mode lo hi x 0
   | "sum", [.int s] => frangeSumE mode lo hi x s
@@ -3228,7 +3327,7 @@ def frangeSend (mode : IntMode) (lo hi : RangeEnd) (x : Bool) (f : String) (vs :
     else if f = "overlap?" then (match vs with
       | [v] => rangeOverlapE lo hi x v
       | _ => .error (argMiss "Range" f vs "Range#overlap? with these arguments"))
-    else .error (.outOfModel s!"Range#{f} with {vs.length} argument(s) on a Float Range is not in the semantics")
+    else rangeMissE (.frange lo hi x) f vs
 where
   coverAny (c d : RangeEnd) (y : Bool) : Except Error Value :=
     match coverRangeAny lo hi x c d y with
@@ -4693,6 +4792,21 @@ def strReByteE (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error V
             | some none => .ok .nil
             | none => .error (reOom "byteindex" 2)
 
+/-- `s.clamp(lo, hi)`（`cmp_clamp`）の、端に String でない値があるとき。 -/
+def strClampMixE (mode : IntMode) (s : String) (lo hi : Value) : Except Error Value :=
+  let cmp (x w : Value) : Except Error Int := match x, w with
+    | .str a, .str b => .ok (charsCmp a.toList b.toList)
+    | _, _ => numCmpE mode x w
+  let low : Except Error Value := do
+    let c ← if lo = .nil then .ok 1 else cmp (.str s) lo
+    if c = 0 then return .str s
+    if c < 0 then return lo
+    let d ← if hi = .nil then .ok 0 else cmp (.str s) hi
+    return if 0 < d then hi else .str s
+  if lo = .nil ∨ hi = .nil then low
+  else (cmp lo hi).bind fun c =>
+    if 0 < c then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument") else low
+
 /-- String の値の、`evalSend` の場合の並びにないメソッド。ほかは `evalUnary`。 -/
 def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .cruby) : Except Error Value :=
   if !isAscii s && !strUtf8Names.contains f then
@@ -4768,21 +4882,9 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
     | .ok (lo, hi) =>
       match strClampEnd lo, strClampEnd hi with
       | some a, some b => strClampE cs s a b
-      | _, _ => .error (.outOfModel "String#clamp with a Range whose ends are not Strings")
+      | _, _ => strClampMixE mode s lo hi
   -- `clamp(lo, hi)`（`cmp_clamp`）の端に String でない値があるとき
-  | "clamp", [lo, hi] =>
-    let cmp (x w : Value) : Except Error Int := match x, w with
-      | .str a, .str b => .ok (charsCmp a.toList b.toList)
-      | _, _ => numCmpE mode x w
-    let low : Except Error Value := do
-      let c ← if lo = .nil then .ok 1 else cmp (.str s) lo
-      if c = 0 then return .str s
-      if c < 0 then return lo
-      let d ← if hi = .nil then .ok 0 else cmp (.str s) hi
-      return if 0 < d then hi else .str s
-    if lo = .nil ∨ hi = .nil then low
-    else (cmp lo hi).bind fun c =>
-      if 0 < c then .error (.exc "ArgumentError" "min argument must be less than or equal to max argument") else low
+  | "clamp", [lo, hi] => strClampMixE mode s lo hi
   -- `between?` の引数が String でないとき（`cmp_between`: 始まりより前なら終わりとは比べない）
   | "between?", [lo, hi] =>
     match lo, hi with
@@ -5438,7 +5540,11 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     else excSend0 c m r f
   -- docs/decisions/2026-12-18-catch-throw-method.md: catch の本体（`catchM`）が、捕まえた throw の印に自分のタグ w を渡す。
   -- タグが同じなら throw の値、違えばそのまま投げ直す（外側の catch へ）
-  | .exc "%throw" t r, "%catch", [w] => if w = .sym t then .ok r else .error (.exc "%throw" t r)
+  -- Symbol でないタグの印は、受け止める catch の深さ（`$%catch` の長さ）を持つ（`throwO`）
+  | .exc "%throw" t r, "%catch", [w, n] =>
+    match r with
+    | .obj "%at" [(_, at_), (_, v)] => if n = at_ then .ok v else .error (.exc "%throw" t r)
+    | _ => if w = .sym t then .ok r else .error (.exc "%throw" t r)
   | .exc c _ r, f, [w] => excSend1 c r f w
   -- `C.new(m)`（`harness/ast.rb` が組み込みの例外クラスの new を `nil.%exc_new("C", m)` に読む。m を省けば nil）
   | .nil, "%exc_new", [.str c, w] =>
@@ -5452,9 +5558,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
   | .nil, "%throw_raise", [.bool b, .sym t, v] =>
     if b then .error (.exc "%throw" t v)
     else match symInspect? t with
-      | some i => .error (.exc "UncaughtThrowError" s!"uncaught throw {i}")
+      | some i => .error (.exc "UncaughtThrowError" s!"uncaught throw {i}" (thrownTag (.sym t) v))
       | none => .error (.outOfModel "uncaught throw of a Symbol that inspect quotes")
-  | .nil, "%throw_raise", [_, _, _] => .error (.outOfModel "throw with a tag that is not a Symbol (catch compares tags by identity)")
   | .nil, "%math", [.str f, v] => mathSend f v
   | .nil, "%math", .str f :: vs => mathSend2 f vs
   -- docs/decisions/2026-12-16-time-utc.md: Time の作り方と、Time のメソッド（`timeMethods` の本体が `nil.%time("名前", self, …)` で呼ぶ）
@@ -5483,7 +5588,8 @@ def evalSendMore (mode : IntMode) : Value → String → List Value → Except E
     if f = "begin" then .ok (.int a) else if f = "end" then .ok (.int b) else if f = "exclude_end?" then .ok (.bool x)
     else if f = "size" then rangeCountE mode a b x
     else if f = "nil?" then .ok (.bool false)
-    else .error (.outOfModel s!"Range#{f} with 0 argument(s) is not in the semantics")
+    else if f = "dup" then .ok (.range a b x)
+    else rangeMissE (.range a b x) f []
   -- Float の Range
   | .frange lo hi x, f, vs => frangeSend mode lo hi x f vs
   | .int n, f, vs => intSendMore mode n f vs
@@ -6523,6 +6629,9 @@ def eqUnknownH (h : Heap) : Value → Value → Bool
 /-- ArithmeticSequence の Enumerator が覚えるメソッドの名前（内部の配列の `%aseq_y`）。 -/
 def aseqName : String := "%aseq_y"
 
+/-- 終わりか幅が数でない `step(終わり, 幅)` の Enumerator が覚えるメソッドの名前（引数の組を覚える。`aseqStuckE`）。 -/
+def numStepName : String := "%step_stuck"
+
 /-- 書き方の印: `step`（引数なし）・`step:e`（終わり）・`step:es`（終わりと幅）・`step:s`（Range の幅）・`%:s`（Range#%）・
 `step:to`・`step:by`・`step:to,by`・`step:by,to`（キーワード引数を書いた順）。これら以外（`by: nil` の `?`）は `inspect` が意味論の対象外。
 返すのはメソッドの名前と、引数（キーワードならその名前）と内部の配列の何番目か。 -/
@@ -7392,9 +7501,10 @@ def enumrShowPlain? (h : Heap) (r : Value) (f : String) (v : Value) : Option (Va
   -- `min_by(n)`・`max_by(n)` は Spinel が別の文字列にする
   else if ["min_by", "max_by"].contains f then if v = .nil then some (r, f, []) else none
   -- 2引数の `upto`（引数の組 `[終わり, 端を含まないか]` を覚える）
-  else if f = "%upto_x" then
+  else if f = "%upto_x" || f = numStepName then
     match v with
-    | .ref "Array" b => (arrGet h b).map (r, "upto", ·)
+    | .ref "Array" b =>
+      if enumrShowKw h ((arrGet h b).bind (·.getLast?) |>.getD .nil) then none else (arrGet h b).map (r, if f = "%upto_x" then "upto" else "step", ·)
     | _ => none
   else none
 
@@ -8345,6 +8455,7 @@ def valuesAtE (mode : IntMode) (md : Bool) (single : Value → Except Error Valu
         | none, .range b e x => .error (.exc "RangeError" s!"{b}{if x then "..." else ".."}{e} out of range")
         -- 端が整数か nil の Range だけ（Spinel は Float の端の Range を別に扱う）
         | none, .frange (.int b) .nil x => .error (.exc "RangeError" s!"{b}{if x then "..." else ".."} out of range")
+        | none, .frange b e x => .error (.exc "RangeError" s!"{(Value.frange b e x).toS} out of range")
         | none, _ => .error (.outOfModel "values_at with a Range out of range")
       | none => (single w).map ([·])
     let zs ← valuesAtE mode md single xs (prev + ys.length) ws
@@ -11655,7 +11766,7 @@ def enumrKinds : List (String × Bool × Bool) :=
    -- StringIO のブロックなしの `each_entry`・`reverse_each`（`(sep, limit)` があってもなくても組 `[sep, limit]` を覚える）
    ("%sio_entry", true, false), ("%sio_rev", true, false),
    -- String のブロックなしの `upto(e, x)`（組 `[e, x]` を覚える。docs/decisions/2026-12-22-sort-enumerator-rest.md）
-   ("%upto_x", true, false),
+   ("%upto_x", true, false), (numStepName, true, false),
    -- Array のブロックなしの `each_index` と、Array・Range・Hash のブロックなしの `each_entry`（docs/decisions/2026-12-24-out-of-model.md）
    ("each_index", false, false), ("each_entry", false, false),
    -- Hash のブロックなしの `each_pair`・`each_key`・`each_value`（docs/decisions/2026-12-29-array-hash-rest.md）
@@ -11766,8 +11877,8 @@ def enumrCallE (pack : Bool) : String × Bool × Bool → Expr
     -- `map`・`to_a` などでは CRuby が nil を返して一致したところを消す。どちらかは `%gsub_pack!` が呼び出し元の変数で決める
     if pack && f = "gsub!" then .sendBlock (.ivar enumrRecv) "%gsub_pack!" args [enumX] [enumX, enumY] (.yield [.var enumX]) else
     -- 2引数の `upto` は、覚えた組 `[終わり, 端を含まないか]` を2つの引数に戻す
-    if f = "%upto_x" then
-      .sendBlock (.ivar enumrRecv) "upto" [.send (.ivar enumrArg) "[]" [.int 0], .send (.ivar enumrArg) "[]" [.int 1]]
+    if f = "%upto_x" || f = numStepName then
+      .sendBlock (.ivar enumrRecv) (if f = "%upto_x" then "upto" else "step") [.send (.ivar enumrArg) "[]" [.int 0], .send (.ivar enumrArg) "[]" [.int 1]]
         [enumX] [enumX, enumY] (.yield [.var enumX])
     else call
 
@@ -12239,7 +12350,9 @@ def aseqLen1E : Expr := .assign aseqLenV (.binop .div (.binop .sub (aseqAt 2) (a
 `step(終わり, 幅)`。値は元のレシーバ）。 -/
 def aseqEachE : Expr :=
   .ite (.isA (aseqAt 0) "Range")
-    (.sendBlock (aseqAt 0) "step" [aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
+    -- 始まりのない列は回せない（CRuby の TypeError の文面は幅の種類による）
+    (.ite (.isA (aseqAt 1) "NilClass") (outOfModelE "iterating a beginless ArithmeticSequence")
+      (.sendBlock (aseqAt 0) "step" [aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX])))
     (.sendBlock (aseqAt 0) "step" [aseqAt 2, aseqAt 3] [enumX] [enumX, enumY] (.yield [.var enumX]))
 
 /-- `%aseq_size`（`arith_seq_size`）: どれも Integer なら `len_1 < 0` で 0、端を含まずに `始まり + 幅 * len_1` が終わりなら
@@ -12258,8 +12371,8 @@ def aseqSizeE : Expr :=
 /-- `%aseq_first`（`arith_seq_first` の引数なし）: 幅が正で始まりが終わりより大きいか、幅が負で始まりが終わりより小さいなら nil、
 ほかは始まり（Float の列でも、始まりが Integer なら Integer のまま。端を含まない `(1...1)` でも 1）。 -/
 def aseqFirstE : Expr :=
-  -- 終わりのない列は始まり
-  .ite (.isA (aseqAt 2) "NilClass") (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
+  -- 終わりのない列は始まり。始まりのない列は nil
+  .ite (.orOp (.isA (aseqAt 2) "NilClass") (.isA (aseqAt 1) "NilClass")) (aseqAt 1) <| .ite (.orOp (.andOp (.binop .gt (aseqAt 3) (.int 0)) (.binop .gt (aseqAt 1) (aseqAt 2)))
               (.andOp (.binop .lt (aseqAt 3) (.int 0)) (.binop .lt (aseqAt 1) (aseqAt 2))))
     .nil (aseqAt 1)
 
@@ -12337,19 +12450,26 @@ def aryArefSeqE : Expr :=
       (.ite (v "%k") (.raiseC "RangeError" (.interp [.send (.var cmpA) "inspect" [], .str " out of range"])) .nil)
       (.seq (.ite (.binop .lt (.binop .sub (v "%n") (v "%b")) (v "%l")) (.assign "%l" (.binop .sub (v "%n") (v "%b"))) .nil) pick)]
 
+/-- 数の `step(e, s)` の、終わりか幅が数でないもの（`num_step`）: 終わりと幅の組を覚えたふつうの Enumerator で、回すか `size` を
+尋ねると、ブロックつきの `step` と同じ例外になる。 -/
+def aseqStuckE (e s : Expr) : Expr := enumrNewE numStepName (.arr [e, s])
+
 /-- ArithmeticSequence を作る式（`num_step`・`range_step` のブロックなし）: 幅が数でなければ（NaN も）意味論の対象外、0（`0.0`・
 `-0.0` を含む）なら ArgumentError「step can't be 0」、ほかは内部の配列を受け手にした Enumerator に書き方の印 `form` を残したもの。 -/
 def aseqMakeE (b e s x form : Expr) : Expr :=
+  let mk : Expr := .send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form]
   .ite (.notOp (.orOp (.isA s "Integer") (.isA s "Float")))
     (.ite (.isA s "Rational")
-      (.ite (.binop .eq (.send s "numerator" []) (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
-        (.send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form]))
+      (.ite (.binop .eq (.send s "numerator" []) (.int 0)) (.ite (.isA b "NilClass") mk (.raiseC "ArgumentError" (.str "step can't be 0"))) mk)
       -- 数でない幅の `r.step(s)` は、ふつうの Enumerator（回すと TypeError）
       (.ite (.andOp (.isA .self "Range") (.notOp (.isA s "Complex"))) (.send (enumrNewE "step" s) aseqFormName [form])
-        (outOfModelE "step with a step that is not a number")))
+        (.ite (.orOp (.isA .self "Range") (.isA s "Complex")) (outOfModelE "step with a step that is not a number")
+          -- 数の `step(終わり, nil)` の幅は 1（`inspect` は書いた nil を出すので意味論の対象外）。ほかの値は、回すと例外になる Enumerator
+          (.ite (.isA s "NilClass") (.send (.send .self "step" [e, .int 1]) aseqFormName [.sym "?"]) (aseqStuckE e s)))))
     (.ite (.binop .ne s s) (outOfModelE "step with a NaN step")
-      (.ite (.binop .eq s (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
-        (.send (.new "Enumerator" [.arr [.self, b, e, s, x], .sym aseqName, .nil]) aseqFormName [form])))
+      -- 始まりのない Range だけは、幅が 0 でも作れる
+      (.ite (.binop .eq s (.int 0)) (.ite (.isA b "NilClass") mk (.raiseC "ArgumentError" (.str "step can't be 0")))
+        mk))
 
 /-- Integer・Float の `step` の2つ目の引数の既定値: 省いたら `%v` に true を入れて 1。 -/
 def aseqOptStep : Expr := .seq (.assign enumV (.bool true)) (.int 1)
@@ -12362,11 +12482,16 @@ def aseqNumFormE : Expr := .ite (.var enumU) (.sym "step") (.ite (.var enumV) (.
 位置の引数にしてここに来る。 -/
 def aseqNumMakeE : Expr :=
   .ite (.orOp (.var enumU) (.isA (.var cmpA) "NilClass")) (aseqMakeE .self .nil (.var cmpB) (.bool false) aseqNumFormE)
-    (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.orOp (.isA (.var cmpA) "Float") (.isA (.var cmpA) "Rational")))) (outOfModelE "step with a limit that is not a number")
+    (.ite (.notOp (.orOp (.isA (.var cmpA) "Integer") (.orOp (.isA (.var cmpA) "Float") (.isA (.var cmpA) "Rational"))))
+      (.ite (.binop .eq (.var cmpB) (.int 0)) (.raiseC "ArgumentError" (.str "step can't be 0"))
+        (aseqStuckE (.var cmpA) (.ite (.isA (.var cmpB) "NilClass") (.int 1) (.var cmpB))))
       (aseqMakeE .self (.var cmpA) (.var cmpB) (.bool false) aseqNumFormE))
 
 /-- Range のブロックなしの `step(s = 1)`（CRuby 3.4 から、数の Range は幅を省くと 1）。 -/
 def aseqRangeMakeE : Expr :=
+  .seq (.ite (.isA (.send .self "begin" []) "NilClass")
+      (.ite (.var enumU) (.send .nil "%conv" [.str "%headless", .send .self "end" []])
+        (.send .nil "%conv" [.str "%headless", .send .self "end" [], .var cmpA])) .nil) <|
   .seq (.ite (.var enumU) (.assign cmpA (.int 1)) .nil)
     (aseqMakeE (.send .self "begin" []) (.send .self "end" []) (.var cmpA) (.send .self "exclude_end?" [])
       (.ite (.var enumU) (.sym "step") (.sym "step:s")))
@@ -12480,7 +12605,9 @@ def enumrRecvSizeE : Expr :=
             -- Struct の `each`・`each_pair`・`select`・`filter` はメンバーの数（`struct_enum_size`。`size` というメンバーを読まない）
             (.ite (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) (.send .nil "%conv" [.str "%struct_len", .ivar enumrRecv, .ivar enumrMeth]) <|
             .ite (.send (.ivar enumrRecv) "respond_to?" [.sym "size"]) (.send (.ivar enumrRecv) "size" []) .nil)
-            (outOfModelE "Enumerator#size of an Enumerator of this receiver")))))
+            -- 終わりか幅が数でない `step` は、回したときと同じ例外
+            (.ite (.binop .eq (.ivar enumrMeth) (.sym numStepName)) (.sendBlock .self "each" [] [enumX] [enumX, enumY] .nil)
+              (outOfModelE "Enumerator#size of an Enumerator of this receiver"))))))
 
 /-- `range_reverse_size`（Range の `reverse_each` の Enumerator）。終わりが nil なら TypeError、始まりが Integer で終わりが数なら
 `range_size` と同じ、始まりが nil で終わりが Integer なら Infinity、始まりが Float なら TypeError（終わりのクラスの名前）、
@@ -12972,6 +13099,21 @@ def enumFallback (c f : String) (blk : Bool) : Bool :=
 def frangeFallback (hi : RangeEnd) (f : String) : Bool :=
   -- 終わりのない Range の `to_a`・`entries` は RangeError（`frangeSend`）
   enumFallback "Range" f false && !(hi = .nil && (f = "to_a" || f = "entries"))
+
+/-- 端が数でも文字列でもない Range の、幅を省いた `step`。 -/
+def stepRequiredErr : Error := .exc "ArgumentError" "step is required for non-numeric ranges"
+
+/-- 始まりのない Range のブロックなしの `step`・`%` を作る前の検査（CRuby 4.0.4 の `range_step`）。終わり `hi` と幅が数なら ArithmeticSequence に
+なるので nil。ほかは例外で、幅を省ける（`vs` が空）のは終わりが数のときだけ。`aseqRangeMakeE` が呼ぶ。 -/
+def headlessStepE (hi : Value) (vs : List Value) : Except Error Value :=
+  let num : Bool := match hi with | .int _ | .float _ => true | _ => false
+  let bad : Except Error Value := .error (.exc "ArgumentError" "#step for non-numeric beginless ranges is meaningless")
+  match vs with
+  | [] => if num then .ok .nil else .error stepRequiredErr
+  | [.int _] | [.float _] | [.obj "Rational" _] | [.obj "Complex" _] => if num then .ok .nil else bad
+  | [.ref "Array" _] | [.ref "Hash" _] | [.ref "String" _] => bad
+  | [.ref _ _] | [.obj _ _] => if num then .error (.outOfModel "a beginless Range#step with an object") else bad
+  | _ => bad
 
 /-- 端が Integer か（始まりのない Range の `reverse_each`）。 -/
 def RangeEnd.isInt : RangeEnd → Bool
@@ -15566,7 +15708,8 @@ def queueMethods : Methods :=
   `rescue`（`rescue Exception` も）では捕まらず、`ensure` は動く（CRuby の throw が catch まで戻るのと同じ）。なければ
   UncaughtThrowError（ArgumentError の下。`rescue` で捕まる）
 
-タグは Symbol だけ（CRuby は同一性で比べるので、String などは意味論の対象外）。 -/
+CRuby はタグを同一性で比べる。Symbol のほかのタグは `throwO` が `equal?` と同じ決め方で探し、同じオブジェクトかが決まらなければ意味論の
+対象外にする（docs/decisions/2026-12-30-exception-range-rest.md）。 -/
 
 def catchStack : Expr := .const "$%catch"
 
@@ -15574,12 +15717,14 @@ def catchM : MethodDef :=
   { name := "%catch", params := ["%ct"],
     body := .seq (.send catchStack "push" [.var "%ct"])
       (.ensure (.rescue (.yield [.var "%ct"]) [{ classes := ["%throw"], var := some (.var "%ce") }]
-          [.send (.var "%ce") "%catch" [.var "%ct"]])
+          [.send (.var "%ce") "%catch" [.var "%ct", .send catchStack "size" []]])
         (.send catchStack "pop" [])) }
 
 def throwM : MethodDef :=
   { name := "%throw", params := ["%tt", "%tv"], defaults := [.nil],
-    body := .send .nil "%throw_raise" [.send catchStack "include?" [.var "%tt"], .var "%tt", .var "%tv"] }
+    body := .ite (.isA (.var "%tt") "Symbol")
+      (.send .nil "%throw_raise" [.send catchStack "include?" [.var "%tt"], .var "%tt", .var "%tv"])
+      (.send .nil "%conv" [.str "%throw", catchStack, .var "%tt", .var "%tv"]) }
 
 /-! ### Method（`method(:name)`。docs/decisions/2026-12-18-catch-throw-method.md）
 
@@ -19721,6 +19866,30 @@ def excPrivate (ns : List Value) (v : Value) : Value :=
     | none => v
   | v => v
 
+/-- Symbol でないタグ `t` の `throw`。`ts` はいま動いている catch のタグ（外側から）。内側から順に、同じオブジェクトのタグを探す。
+見つかれば、その catch の深さを持つ throw の印を投げる。なければ UncaughtThrowError。オブジェクトの `inspect` を呼ぶ文面と、
+Spinel が文面にタグを書かない nil・true・false・数は対象外。 -/
+def throwO (mode : IntMode) (ts : List Value) (t v : Value) (st : St) : Outcome Value :=
+  match find ts.reverse with
+  | .error e => (.error e, st)
+  | .ok (some n) => (.error (.exc "%throw" "" (.obj "%at" [("@at", .int n), ("@value", v)])), st)
+  | .ok none =>
+    let text : Option String := match strDeref st.heap t with
+      | .str s => strInspect? s
+      | .int _ | .nil | .bool _ | .float _ => if mode = .cruby then valInspect? t else none
+      | _ => none
+    match text with
+    | some i => (.error (.exc "UncaughtThrowError" s!"uncaught throw {i}" (thrownTag t v)), st)
+    | none => (.error (.outOfModel "uncaught throw of a tag whose inspect is not in the semantics"), st)
+where
+  find : List Value → Except Error (Option Nat)
+    | [] => .ok none
+    | w :: ws =>
+      match (if frozenStrTie st.heap t w then none else sameObj? t w), sameRestO mode t w st with
+      | some true, _ | none, (.ok (.bool true), _) => .ok (some (ws.length + 1))
+      | some false, _ | none, (.ok (.bool false), _) => find ws
+      | _, _ => .error (.outOfModel "throw with a tag whose identity is not in the semantics")
+
 /-- `nilClassConvO` の続き。同一性と凍結（docs/decisions/2026-12-27-object-identity.md）。 -/
 def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcome Value :=
   match f, vs with
@@ -19731,6 +19900,13 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   -- `+x` を書くプログラムのリテラル。CRuby の `+x` は、x が書き換える前のリテラルなら写しを返す。ヒープの String にすると区別できない
   | "%conv", [.str "%lit_plus", .str s] => (match mode with | .cruby => (.ok (.str s), st) | .spinel => internO s st)
   | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
+  -- 同一性を比べる `catch`・`throw` のタグ（`harness/ast.rb` の `tag_arg`）
+  | "%conv", [.str "%tag", v] => (.ok v, st)
+  | "%conv", .str "%headless" :: hi :: vs => liftE st (headlessStepE hi vs)
+  | "%conv", [.str "%throw", .ref "Array" a, t, v] =>
+    match arrGet st.heap a with
+    | some ts => throwO mode ts t v st
+    | none => (.error danglingError, st)
   -- `+x` を書くプログラム: CRuby の Symbol#to_s は chilled な String で、`+x` は写しを返す。ヒープの String にすると区別できない
   | "%conv", [.str "%made_plus", .str g, x, v] =>
     if mode = .cruby ∧ x.className = "Symbol" ∧ (g = "to_s" ∨ g = "id2name") then (.ok v, st) else madeO mode g x v st
@@ -22654,6 +22830,8 @@ def stepArgErr (recv : Value) (vs : List Value) : Error :=
     | .str _ | .sym _ | .ref "String" _ => some (.exc "ArgumentError" s!"comparison of {s.className} with 0 failed")
     | .obj "Complex" _ => some (.exc "TypeError" "0 can't be coerced into Complex")
     | .obj "Rational" _ => none
+    -- Time は Comparable の `>`
+    | .obj "Time" _ | .ref "Time__sr_v" _ => some (.exc "ArgumentError" "comparison of Time with 0 failed")
     | .ref "Hash" _ => some (.exc "TypeError" "no implicit conversion of Integer into Hash")
     | _ => some (.outOfModel s!"step with a step of class {s.className}")
   -- 始まりと幅が Integer なら、終わりとは `>` で比べる
@@ -22726,9 +22904,11 @@ def numObjStepO (blk : List Value → St → Outcome Value) (bound : Nat) (recv 
   let isF : Value → Bool | .float _ => true | _ => false
   let isRange := match recv with | .range .. | .frange .. => true | _ => false
   let bad : Outcome Value := (.error (if isRange then rangeStepErr b e s else stepArgErr b [e, s]), st)
-  let zero : Bool := match s with
-    | .obj "Complex" fs => (fs.lookup "@re" == some (Value.int 0)) && (fs.lookup "@im" == some (Value.int 0))
-    | s => (exactNum? s).any (fun p => p.1 == 0) || (match s with | .float x => isZero x | _ => false)
+  let zero : Bool := match b, s with
+    -- 0 を断るのは始まりが数のときだけ（String の始まりは `+` が断る）
+    | .str _, _ => false
+    | _, .obj "Complex" fs => (fs.lookup "@re" == some (Value.int 0)) && (fs.lookup "@im" == some (Value.int 0))
+    | _, s => (exactNum? s).any (fun p => p.1 == 0) || (match s with | .float x => isZero x | _ => false)
   if zero then (.error (.exc "ArgumentError" "step can't be 0"), st)
   else match s with
   | .obj "Complex" _ => if isRange then (.error (.outOfModel "Range#step with a Complex"), st) else bad
@@ -23243,6 +23423,7 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
   | .frange (.int a) .nil _, "step", [.int d] => infStepO blk bound v a d st
   -- 始まりのない Range のブロックつきの `step` は ArgumentError（`range_step` の `NIL_P(b)`）。String の Range の `step` は、
   -- 幅が Integer（省略は 1）なら `rb_str_upto_each` の要素を `k` 個ごとに（`strStepO`）、String なら `+` で進む（`strPlusNext`）
+  | .frange .nil .nil _, "step", [] | .frange .nil (.str _) _, "step", [] => (.error stepRequiredErr, st)
   | .frange .nil _ _, "step", _ => (.error (.exc "ArgumentError" "#step iteration for beginless ranges is meaningless"), st)
   | .frange (.str b) (.str e) x, "step", [] => strStepO blk bound v b (some e) x 1 st
   | .frange (.str b) .nil x, "step", [] => strStepO blk bound v b none x 1 st
@@ -23256,7 +23437,13 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
   | .frange (.int a) .nil x, "step", [.obj "Rational" fs] =>
     if mode = .spinel then (.error (.outOfModel "an endless Range#step with a Rational (Spinel mode)"), st)
     else numObjStepO blk bound v (.int a) .nil (.obj "Rational" fs) x st
-  | .frange lo hi x, "step", [s] => fstepO blk bound v lo.toValue hi.toValue s x st
+  | .frange lo hi x, "step", [s] =>
+    -- 同じ文字列の端では幅を足さないので、幅の種類によらず始まりだけを渡す
+    match lo with
+    | .str b =>
+      if hi = .str b then catchBrkO (blockLoop blk (strPlusNext b "" (some b) x) 0 bound st) (fun _ st' => (.ok v, st'))
+      else fstepO blk bound v lo.toValue hi.toValue s x st
+    | _ => fstepO blk bound v lo.toValue hi.toValue s x st
   -- 始まりが Integer で終わりが Float の Range の `each` は、始まりから1つずつ増やした Integer を、終わりと正確に比べて
   -- 越えない（端を含まなければ届かない）うちに渡す（CRuby の `range_each_func`。終わりが Float の無限大なら止まらない）
   | .frange (.int a) hi x, "each", [] => catchBrkO (blockLoop blk (frangeNext a hi x) 0 bound st) (fun _ st' => (.ok v, st'))
@@ -23270,9 +23457,15 @@ def stepMoreO (mode : IntMode) (blk : List Value → St → Outcome Value) (boun
   | .str b, "upto", [.str e] => strUptoO blk bound v b (some e) false st
   | .str b, "upto", [.str e, x] => strUptoO blk bound v b (some e) x.truthy st
   | .frange _ .nil _, "reverse_each", [] => (.error (.exc "TypeError" "can't iterate from NilClass"), st)
-  | .frange lo _ _, f, vs =>
+  | .frange lo hi x, f, vs =>
     if rangeIterBlockNames.contains f then (.error (frangeIterErr lo f), st)
-    else (.error (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics"), st)
+    -- 幅を省いた `step` の幅は 1
+    else if f = "step" ∧ vs = [] then
+      match lo, hi with
+      | .int a, .nil => infStepO blk bound v a 1 st
+      | _, _ => fstepO blk bound v lo.toValue hi.toValue (.int 1) x st
+    else (.error ((argBlkCountErr? "Range" f vs.length).getD
+      (.outOfModel s!"Range#{f} with a block and {vs.length} argument(s) on a Float Range is not in the semantics")), st)
   -- 引数が数でない `step`
   | .int a, "step", [m] => numObjStepO blk bound v (.int a) m (.int 1) false st
   | .int a, "step", [m, s] => numObjStepO blk bound v (.int a) m s false st

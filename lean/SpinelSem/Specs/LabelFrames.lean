@@ -76,7 +76,7 @@ theorem dispatch_clamp (call : Callee) (s : String) (c : Ctx) (st : St) :
   have hy : charsCmp s.toList ['b'] = 0 → ¬ 0 < charsCmp s.toList ['y'] := by
     intro h; rw [eq_of_charsCmp h]; decide
   unfold shelfOf
-  simp [dispatch, dispatchO, primSendO, runtimeName, evalSend, liftE, evalSendMore, reSymNames, symQueryNames, symSendMore, strSendMore, hu, hby, Except.bind, bind, pure, Except.pure]
+  simp [dispatch, dispatchO, primSendO, runtimeName, evalSend, liftE, evalSendMore, reSymNames, symQueryNames, symSendMore, strSendMore, strClampMixE, hu, hby, Except.bind, bind, pure, Except.pure]
   by_cases h0 : charsCmp s.toList ['b'] = 0
   · simp [h0, hy h0]
   · by_cases h1 : charsCmp s.toList ['b'] < 0

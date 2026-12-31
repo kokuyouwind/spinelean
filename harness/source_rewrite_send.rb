@@ -379,7 +379,7 @@ module SourceRewrite
     # ファイルに書いてあって、組み込みのクラスにもこのファイルにもない名前。CRuby は NoMethodError にする
     def unknown_arms(s, x, args)
       # 組み込みのクラスの継承を読む段（CorePass）は、文面に `.class` があると諦める
-      return "" if @own.include?(:method_missing) || code.match?(/\bclass\s+\w+\s*<\s*(?:Array|Hash|String)\b/n) || code.match?(/\.(?:receiver|args|name)\b/n) || args.any? { |a| a.start_with?("*") }
+      return "" if @own.include?(:method_missing) || code.match?(/\bclass\s+\w+\s*<\s*(?:Array|Hash|String)\b/n) || code.match?(/\.(?:receiver|args)\b/n) || args.any? { |a| a.start_with?("*") }
 
       # 引数は、例外より先に計算する
       first = args.all?(/\A\w+\z/) ? "" : "[#{args.join(", ")}]; "

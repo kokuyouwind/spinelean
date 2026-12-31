@@ -218,7 +218,7 @@ def check(dir, f, skip, how, warm: true)
   drawn = SourceRewrite::ProcessPass.drawn(new)
   drawn = "#{drawn} nohandles" unless new.include?("class FileData__sr")
   # プロセス番号（harness/source_rewrite_process.rb）は、後を動かすプロセス自身の番号にする（前の番号に kill を送らないように）
-  new = cruby_text(new).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
+  new = cruby_text(new, src).gsub(*MANY_LAMBDA).sub("#{SourceRewrite::PREFIX}process_id(#{SourceRewrite::PREFIX}clock.shift)", "(#{SourceRewrite::PREFIX}clock.shift; $$)")
   record = File.join(dir, "record-#{Process.pid}.json") if src.match?(READS_CLOCK) && new.include?("#{SourceRewrite::PREFIX}clock")
   FileUtils.rm_f(record) if record
   a = run_text(dir, f, src, streams, record:, recording: !record.nil?, drawn:, warm:)

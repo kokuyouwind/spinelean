@@ -27,9 +27,9 @@ module FreshStrings
   # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）
   STORING = %w[push unshift append].freeze
   # 引数が同じオブジェクトか、凍結しているかを調べる内部の呼び出し
-  ASKS = %w[%frozen? %frozen?md %same %same_frozen].freeze
+  ASKS = %w[%frozen? %frozen?md %same %same_frozen %tag].freeze
   # そのうち、2つが同じオブジェクトかを調べるもの
-  SAME_ASKS = %w[%same %same_frozen].freeze
+  SAME_ASKS = %w[%same %same_frozen %tag].freeze
   # 値の String の同一性と凍結が、受け手のクラスとメソッドの名前で決まる組み込みのメソッド（意味論の strMade・madeO の表。
   # docs/decisions/2026-12-27-object-identity.md）
   MADE = %w[to_s id2name name inspect string [] slice pre_match post_match captures to_a values_at names keys key join chr].freeze

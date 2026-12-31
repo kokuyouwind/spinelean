@@ -132,7 +132,7 @@ def program : Program := [
   .expr (.call "Export.__sr_11" []),
   .expr (.call "__sr_puts_2" [(.arr [(.const "Format::NAMES")])]),
   .expr (.call "__sr_puts_2" [(.arr [(.send (.call "Export.default" []) "label" [])])]),
-  .expr (.call "__sr_puts_2" [(.arr [(.ite (.andOp (.isA (.assign "__sr_10" (.send (.send .nil "%conv" [(.str "%class_new"), (.call "Export.default" [])]) "join" [(.arr [(.int 1), (.int 2), (.int 3)])])) "String") (.send (.var "__sr_10") "include?" [(.str "__sr_")])) (.send (.var "__sr_10") "%fresh" [(.str "gsub"), (.str "__sr_"), (.str "::")]) (.var "__sr_10"))])]),
+  .expr (.call "__sr_puts_2" [(.arr [(.ite (.andOp (.isA (.assign "__sr_10" (.send (.send .nil "%exc" [(.str "named"), (.send .nil "%conv" [(.str "%class_new"), (.call "Export.default" [])]), .nil]) "join" [(.arr [(.int 1), (.int 2), (.int 3)])])) "String") (.send (.var "__sr_10") "include?" [(.str "__sr_")])) (.send (.var "__sr_10") "%fresh" [(.str "gsub"), (.str "__sr_"), (.str "::")]) (.var "__sr_10"))])]),
   .expr (.puts [(.send (.send (.send .nil "%conv" [(.str "%class_super"), (.send .nil "%conv" [(.str "%class_const"), (.str "Export__sr_Csv__sr_Short")])]) "inspect" []) "gsub" [(.str "__sr_"), (.str "::")]), (.send .nil "inspect" [])]),
   .expr (.rescue (.raiseC "NameError" (.str "uninitialized constant Export::Xml")) [{ classes := ["NameError"], var := some (.var "e") }] [(.puts [(.send (.send (.var "e") "message" []) "gsub" [(.str "__sr_"), (.str "::")])])])]
 

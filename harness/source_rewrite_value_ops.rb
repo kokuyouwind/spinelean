@@ -6,7 +6,6 @@ module SourceRewrite
   #
   #   xs.sum(init) { … }   配列の中身が Integer・Float だけでなければ、CRuby の ary_sum・enum_sum と同じ順に足す。
   #                        Float の初めの値から配列を足すとき、誤差を直すかは CRuby 4.0.4 と 4.0.7（Spinel）で違う。値が変われば対象外にする
-  #   e.name               NameError・NoMethodError の文から名前を取り出す
   #   x.clamp(a..b)        端がオブジェクトの Range は意味論にないので、2つの端を渡す `x.clamp(a, b)` にする
   #   s << n.chr           名前のない制御文字の `n.chr` は、inspect の結果が CRuby と Spinel で違うので意味論の対象外。UTF-8 の文字列に
   #                        足す、長さやバイトを読む、print するところでは違いが見えないので、UTF-8 の1文字にする
@@ -65,19 +64,8 @@ module SourceRewrite
         !open || b.nil? || raise(ArgumentError, "cannot clamp with an exclusive range")
         x.clamp(a, b)
       RUBY
-      name: ["e", <<~'RUBY', %i[name message to_sym]],
-        if e.is_a?(NameError)
-        t = e.message
-        if t =~ /\Auninitialized constant (?:[\w:]*::)?(\w+)\z/; $1.to_sym
-        elsif t =~ /\A(?:undefined|private|protected) (?:local variable or )?method '([^']+)' (?:for|called for) (?!(?:class|module) ')/; $1.to_sym
-        else __sr_out_of_model("NameError#name of a message in another form")
-        end
-        else e.name
-        end
-      RUBY
     }.freeze
     LITERAL = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::SymbolNode, Prism::NilNode].freeze
-    NUMERIC = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode, Prism::ImaginaryNode].freeze
 
     # この呼び出しを書き換えの相手にするか（ast.rb が、書き換えた文面で読むかを決めるのにも使う）
     def self.wanted?(n)
@@ -88,7 +76,6 @@ module SourceRewrite
       when :sum then !n.receiver.nil? && as.size <= 1
       when :clamp then !n.receiver.nil? && as.size == 1 && as[0].is_a?(Prism::RangeNode) && [as[0].left, as[0].right].compact.any? { |e| !plain?(e) }
       when :chr then !n.receiver.nil? && as.empty? && n.block.nil? && !printable?(n.receiver)
-      when :name then n.receiver.is_a?(Prism::LocalVariableReadNode) && as.empty? && n.block.nil?
       else false
       end
     end
@@ -117,7 +104,6 @@ module SourceRewrite
       return if helpers_redefined? || @src.match?(/\bBasicObject\b|\bdef\s+(?:to_ary|to_str|to_hash|coerce)\b|\brefine\b/n) || @root.statements.body.empty?
 
       @named = @nodes.grep(Prism::DefNode).map(&:name)
-      @rescued = @nodes.grep(Prism::RescueNode).filter_map { |r| r.reference.name if r.reference.is_a?(Prism::LocalVariableTargetNode) }
       @used = []
       @nodes.grep(Prism::CallNode).each { |n| call(n) if self.class.wanted?(n) && !heredocs_in?(n) }
       prepend_definitions { @used.uniq.map { |k| definition(k) }.join } unless @used.empty?
@@ -150,29 +136,6 @@ module SourceRewrite
         use(n, :clamp) { "#{PREFIX}value_clamp(#{[n.receiver, r.left, r.right].map { |e| e ? text(e) : "nil" }.join(", ")}, #{r.exclude_end?})" } unless @named.include?(:clamp)
       when :chr
         use(n, :chr) { "#{PREFIX}value_chr(#{text(n.receiver)})" } if !@named.include?(:chr) && unseen_encoding?(n)
-      when :name
-        return if !@rescued.include?(n.receiver.name) || string_named? || @src.match?(/\b(?:NameError|NoMethodError)\s*(?:\.new|,|\))|<\s*(?:NameError|NoMethodError)\b/n)
-
-        use(n, :name) { "#{PREFIX}value_name(#{text(n.receiver)})" }
-      end
-    end
-
-    # メソッドや定数の名前を値で受け取るメソッド。まだ Symbol になっていない名前の文字列を渡すと、NameError の name は String になる
-    SENDS = %i[send __send__ public_send const_get const_set instance_variable_get instance_variable_set class_variable_get].freeze
-    TAKES_NAMES = %i[inject reduce instance_method public_instance_method method public_method undef_method remove_method alias_method remove_const
-                     public private protected module_function private_class_method public_class_method private_constant define_method attr attr_reader attr_writer attr_accessor].freeze
-
-    def string_named?
-      return @string_named if defined?(@string_named)
-
-      @string_named = @nodes.any? do |c|
-        next !(c.expression.nil? || c.expression.is_a?(Prism::SymbolNode) || c.expression.is_a?(Prism::LocalVariableReadNode)) if c.is_a?(Prism::BlockArgumentNode)
-        next false unless c.is_a?(Prism::CallNode) && c.arguments
-
-        as = c.arguments.arguments
-        next !as[0].is_a?(Prism::SymbolNode) if SENDS.include?(c.name)
-
-        TAKES_NAMES.include?(c.name) && as.any? { |a| !([Prism::SymbolNode, Prism::DefNode] + NUMERIC).any? { a.is_a?(_1) } && !(c.block.is_a?(Prism::BlockNode) && %i[inject reduce].include?(c.name)) }
       end
     end
 

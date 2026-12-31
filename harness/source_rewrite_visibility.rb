@@ -711,6 +711,7 @@ module SourceRewrite
       raise GiveUp if n.safe_navigation? || heredocs_in?(n)
       ready(n, list)
       t = temp
+      given_block = temp if converted_block?(n.block)
       @raises = true
       @edits[n] = lambda do
         r = n.receiver
@@ -719,9 +720,12 @@ module SourceRewrite
         call = render(from, n.location.end_offset, rest)
         as = arguments(n).reject { read_only?(_1) }
         passed = n.block.expression if n.block.is_a?(Prism::BlockArgumentNode)
-        as << passed unless passed.nil? || read_only?(passed)
-        raise GiveUp if as.any? { |a| a.slice.include?("\n") }
-        given = as.empty? ? "" : "[#{as.map { |a| a.is_a?(Prism::KeywordHashNode) ? "{ ".b + text(a) + " }".b : text(a) }.join(", ".b)}]; ".b
+        as << passed unless passed.nil? || read_only?(passed) || given_block
+        raise GiveUp if [*as, passed].compact.any? { |a| a.slice.include?("\n") }
+        given = as.map { |a| a.is_a?(Prism::KeywordHashNode) ? "{ ".b + text(a) + " }".b : text(a) }
+        # 断られる前に to_proc を呼ばれる値は、意味論の対象外
+        given << "((#{given_block} = (".b + text(passed) + ")).nil? || Proc === #{given_block} || Symbol === #{given_block} ? 0 : #{PREFIX}out_of_model(\"&v of a value that is not a Proc in a refused call\"))".b if given_block
+        given = given.empty? ? "" : "[#{given.join(", ".b)}]; ".b
         out = "#{t}".b + call
         checks(n, n.name, t).reverse.each do |cond, message, _|
           refused = "(#{given.dup.force_encoding(@enc)}raise(NoMethodError, \"#{message}\"))".b
@@ -734,6 +738,12 @@ module SourceRewrite
 
         "(".b + out.sub(t.b, "(#{t} = ".b + text(r) + ")".b) + ")".b
       end
+    end
+
+    # `&v` の v が、断られる前に to_proc を呼ばれる値か（Proc でないと TypeError）かもしれないか
+    def converted_block?(b)
+      e = b.expression if b.is_a?(Prism::BlockArgumentNode)
+      !(e.nil? || e.is_a?(Prism::SymbolNode) || e.is_a?(Prism::LambdaNode) || e.is_a?(Prism::NilNode) || e.is_a?(Prism::LocalVariableReadNode) && bindings(e)&.all?(Prism::BlockParameterNode))
     end
 
     # `public_send(:f, 1)` は、self からでも private と protected のメソッドを断る

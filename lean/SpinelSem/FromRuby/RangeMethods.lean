@@ -44,7 +44,7 @@ def program : Program := [
   .expr (.pOut [(.call "same_span?" [(.int 1), (.int 5), (.int 1), (.int 6)])]),
   .expr (.pOut [(.call "isqrt_up" [(.int 20)])]),
   .expr (.pOut [(.send (.range (.int 1) (.int 5) false) "drop" [(.int 2)])]),
-  .expr (.pOut [(.sendBlock (.range (.int 1) (.int 9) false) "one?" [] ["v"] ["v"] (.binop .eq (.binop .mod (.var "v") (.int 7)) (.int 0)))]),
+  .expr (.pOut [(.sendBlock (.range (.int 1) (.int 9) false) "one?" [] ["v"] ["v"] (.binop .eq (.ite (.isA (.var "v") "Range") (.send (.var "v") "%range_mod" [(.int 7)]) (.binop .mod (.var "v") (.int 7))) (.int 0)))]),
   .expr (.pOut [(.send (.range (.int 1) (.int 10) false) "grep" [(.range (.int 3) (.int 5) false)])]),
   .expr (.pOut [(.sendBlock (.range (.int 1) (.int 10) false) "grep_v" [(.range (.int 2) (.int 9) false)] ["v"] ["v"] (.binop .mul (.var "v") (.int 10)))]),
   .expr (.pOut [(.send (.range (.int 1) (.int 10) false) "all?" [(.range (.int 1) (.int 10) false)])])]

@@ -223,7 +223,8 @@ theorem range_step_aseq {ms : Methods} {k : Nat} {a b s : Int} {x : Bool} {c : C
   simp [invokeO, methodKey, h1, h2, h3, procCallName, builtinEnumTarget_rangeStep, invokeBuiltinO, invokeDefO, enumMethod]
   have hpr : aseqRangeMakeE.hasProcRet = false := by decide
   simp only [hpr, withHomeO_false]
-  simp [aseqRangeMakeE, aseqMakeE, enumU, Env.lookup, Value.truthy, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
+  have hnil : isAVH st.heap (.int a) "NilClass" = false := rfl
+  simp [aseqRangeMakeE, aseqMakeE, hnil, enumU, Env.lookup, Value.truthy, denote, rubym, selfVal, evalSelf, liftE, List.lookup, selfKey, denoteArgs_cons, denoteArgs_nil,
     newObj, ctorName, methodKey, var, cmpA, table_succ, dispatch_range_begin, dispatch_range_end, dispatch_range_exclude_end]
   simp [hs, arrLit, bindO, invokeO, h4, h5, h6, procCallName, builtinEnumTarget_enumrInit, invokeBuiltinO, invokeDefO, enumrInitM]
   have hpr2 : ((Expr.assign ctorKey ((Expr.var ctorKey).send "%alloc" [])).seq
