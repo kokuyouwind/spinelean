@@ -1,6 +1,7 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.TextLimit
 import SpinelSem.ComparableLemmas
+import SpinelSem.ClassWorldLemmas
 import SpinelSem.KernelRfl
 
 /-!
@@ -94,7 +95,8 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
     rw [table_succ]
     have h1 : methods.find? "Limit#to_str" = none := by decide
     simp only [invokeO, h1, show blockTarget? methods "Limit#to_str" = none from by with_unfolding_all rfl, show procArgTarget? methods "Limit#to_str" = none from by with_unfolding_all rfl,
-      show builtinEnumTarget? "Limit#to_str" = none from by kernel_rfl, show ¬ ("Limit#to_str" = procCallName) from by decide, ite_false, h2, classCallO, h4]
+      show builtinEnumTarget? "Limit#to_str" = none from by kernel_rfl, show ¬ ("Limit#to_str" = procCallName) from by decide, ite_false,
+      worldHook?_none (ms := methods) (vs := [limitVal n]) (st := st) (show "Limit#to_str" ≠ "%world" from by decide) (by decide) (by decide), h2, classCallO, h4]
   simp only [convCallO, show methodKey "Limit" "to_str" = "Limit#to_str" from rfl, h]
   have hm : ∃ w, ∀ m, missingMethod m "Limit#to_str" = .outOfModel w := ⟨_, fun _ => rfl⟩
   obtain ⟨w, hw⟩ := hm

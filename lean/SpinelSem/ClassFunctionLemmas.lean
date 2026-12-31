@@ -1,4 +1,5 @@
 import SpinelSem.SpecSupport
+import SpinelSem.ClassWorldLemmas
 
 /-!
 # 値にしたクラスやモジュールの関数の呼び出し
@@ -39,7 +40,9 @@ theorem class_function_call {ms : Methods} {C f : String} {m : MethodDef} {args 
   have h : dispatch (table ms (k + 1)) (classVal C) f args c st = table ms (k + 1) (methodKey "Class" f) (classVal C :: args) c st := by
     show dispatchO c.mode _ (classVal C) f args st = _
     simp [dispatchO, classVal, ha, hi]
+  have hq : worldHook? ms (methodKey "Class" f) (classVal C :: args) st = none :=
+    worldHook?_none (methodKey_ne (by decide)) (methodKey_ne (by decide)) (by rw [worldName_methodKey "Class" f ""]; decide)
   rw [h, table_succ, table_succ]
-  simp only [invokeO, hf, hk, hb, hp, he, objIntrospect_class hf hw hs hn, ite_eq_right hc]
+  simp only [invokeO, hf, hk, hb, hp, he, hq, objIntrospect_class hf hw hs hn, ite_eq_right hc]
 
 end SpinelSem

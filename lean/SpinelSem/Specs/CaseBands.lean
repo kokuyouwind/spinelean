@@ -2,6 +2,7 @@ import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.CaseBands
 import SpinelSem.KernelRfl
 import SpinelSem.ExcLemmas
+import SpinelSem.ClassWorldLemmas
 import SpinelSem.LogicLemmas
 
 /-!
@@ -84,7 +85,9 @@ theorem responds (low high : Int) (k : Nat) (c : Ctx) (st : St) (hst : Plain st)
   have h4 : builtinEnumTarget? (methodKey "Band" "respond_to?") = none := by kernel_rfl
   have h5 : methodKey "Band" "respond_to?" ≠ procCallName := by decide +kernel
   rw [table_succ]
-  simp only [invokeO, h1, h2, h3, h4, h5, ↓reduceIte, hi]
+  have h6 : worldHook? methods (methodKey "Band" "respond_to?") [band low high, .sym "__sr_case_eq"] st = none :=
+    worldHook?_none (methodKey_ne (by decide)) (methodKey_ne (by decide)) (by decide)
+  simp only [invokeO, h1, h2, h3, h4, h5, h6, ↓reduceIte, hi]
 
 /-- **`__sr_eqq(p, x)`（`p === x` と `when p` を書き換えた呼び出し）は、`Band` のオブジェクトなら、その `===` の答え**。 -/
 theorem eqq_call (low high x : Int) (k : Nat) (c : Ctx) (st : St) (hst : Plain st) :

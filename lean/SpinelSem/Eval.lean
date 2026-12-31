@@ -6040,7 +6040,7 @@ structure WParams where
   kreq : List String := []
   kopt : List String := []
   krest : Bool := false
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 /-- メソッドの中身。`body` は、メソッド表 `Methods` に置いた本体の名前と、定数を探す並び。 -/
 inductive WKind where
@@ -6050,7 +6050,7 @@ inductive WKind where
   | proc : Value → WKind
   | core : String → String → WKind
   | undef : WKind
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 structure WMeth where
   name : String
@@ -6059,7 +6059,7 @@ structure WMeth where
   owner : String
   vis : String
   kind : WKind
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 structure WClass where
   id : String
@@ -6069,7 +6069,7 @@ structure WClass where
   pres : List String := []
   meths : List WMeth := []
   cvars : List (String × Value) := []
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 /-- クラスの表: クラス、ヒープのものの本当のクラス（組み込みを継承したクラスのもの）、フィールドを持たないもののインスタンス変数、
 名前のないクラスに後からついた名前、いまの既定の可視性、名前のないクラスの番号。 -/
@@ -6088,7 +6088,7 @@ structure World where
   taken : List String := []
   /-- 最後に method_missing へ回した、変数の形の呼び出しの名前（例外が NameError になる） -/
   vcall : String := ""
-  deriving Repr, Inhabited
+  deriving Repr, Inhabited, DecidableEq
 
 /-- ヒープに置くもの: インスタンス変数の表を持つオブジェクトか、配列。 -/
 inductive HeapObj where
@@ -7366,6 +7366,7 @@ def HeapObj.same : HeapObj → HeapObj → Bool
   | .strBuf a, .strBuf b => a == b
   | .strLock a, .strLock b => a == b
   | .const a v, .const b w => a == b && decide (v = w)
+  | .world a, .world b => decide (a = b)
   | .cls a p, .cls b q => a == b && p == q
   | .strct a ms, .strct b ns => a == b && ms == ns
   | .dataC a ms, .dataC b ns => a == b && ms == ns
@@ -18993,7 +18994,8 @@ def worldHook? (ms : Methods) (f : String) (vs : List Value) (st : St) : Option 
     | [pv, .sym "sendv", v, m, flag, kw, xs] => some (wStep ms "sendv" [v, m, flag, kw, pv, xs] st)
     | [pv, .sym "super", v, me, kw, xs] => some (wStep ms "super" [v, me, kw, pv, xs] st)
     | _ => some (wOom "a block passed to an internal call" st)
-  else if worldName f then
+  -- 表に `%w:` で始まる名前があれば、表を持たないこれまでのプログラムとして動かす（読む側はそういう名前を作らない）
+  else if worldName f && !ms.any (fun d => worldName d.name) then
     match (f.kSplitOn "#"), vs with
     | c :: rest@(_ :: _), v :: args =>
       let m := "#".intercalate rest
