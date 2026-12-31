@@ -189,10 +189,18 @@ module SourceRewrite
       known = (@known ||= @nodes.select { SPACES.include?(_1.class) }.map { path(_1) }.uniq)
       # 1つ目の名前が見つかったところで決まる。その中に続きの名前がなくても、外側は探さない
       at = scopes.find { known.include?(_1 + [names[0]]) }
+      raise GiveUp unless settled?(names[0], scopes.take_while { _1 != at })
+      raise GiveUp if at && scopes.drop(scopes.index(at) + 1).any? { known.include?(_1 + [names[0]]) } && !opened_before?(at + [names[0]], k)
       return at + names if at && known.include?(at + names)
       raise GiveUp unless at.nil? && CORE_NAMES.include?(names[0]) && @nodes.grep(Prism::ConstantWriteNode).none? { |n| n.name == names[0] }
       names
     end
+
+    # 内側の scopes に、クラスの書き方でなく代入で入れた、同じ名前の定数がないか
+    def settled?(name, scopes) = @nodes.grep(Prism::ConstantWriteNode).none? { |w| w.name == name && scopes.include?((c = owner(w)) ? path(c) : []) }
+
+    # クラス p を、いつも、k より前に開くか。後で開くなら、それまでは外側の同じ名前のものが見つかる
+    def opened_before?(p, k) = @nodes.any? { |c| SPACES.include?(c.class) && start(c) < start(k) && path(c) == p && always?(c) }
 
     # k を囲むクラスとモジュールの path。内側から。`class ::A` の中でも、外側のクラスの定数は見える
     def lexical(k)

@@ -1435,5 +1435,95 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   rescue NoMethodError => e
     p e.args, e.receiver
   end
+  #---
+  class A
+    module ::B
+      def self.m1 = B::K
+      K = 3
+    end
+  end
+  p B.m1
+  class ::A
+    module B
+      V = 7
+    end
+  end
+  begin
+    p B.m1
+  rescue NameError
+    puts "none"
+  end
+  #---
+  module M
+    K = 1
+  end
+  class Z
+    K = 5
+  end
+  class A
+    M = Z
+    def m = M::K
+  end
+  p A.new.m
+  #---
+  class M
+    def hi = 1
+  end
+  class Z
+    def hi = 5
+  end
+  class A
+    M = Z
+    def m = M.new.hi
+  end
+  p A.new.m
+  #---
+  class M < StandardError
+  end
+  class Z < StandardError
+  end
+  class A
+    M = Z
+    def m
+      raise Z
+    rescue M
+      p 5
+    end
+  end
+  A.new.m
+  #---
+  def area(r)
+    r
+  end
+  class Shape
+    def area = 0
+  end
+  class Line < Shape
+    undef area
+  end
+  begin
+    Line.new.area
+  rescue NoMethodError => e
+    puts e.message
+  end
+  #---
+  words = ["c", "a", "d"]
+  w = "a"
+  p words[words.index(w)], "a-b".byterindex(/(a|b)/, 2), $1
+  #---
+  class Rules
+    def initialize = @table = {}
+    def rule(name, &body)
+      @table[name] = body
+    end
+    def run(name, *values) = @table[name].call(*values)
+  end
+  rules = Rules.new
+  rules.rule(:price) { |a, b = 10| [a, b] }
+  p rules.run(:price, 3), rules.run(:price, 3, 5)
+  class String
+    def run(a) = yield(a)
+  end
+  p "a".run(1) { |x| x }
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

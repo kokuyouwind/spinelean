@@ -141,6 +141,8 @@ module SourceRewrite
       raise GiveUp unless @defs.key?(c.name)
       return false unless BUILTIN[c.name]
       return false if c.receiver.nil? || c.receiver.is_a?(Prism::SelfNode) || made_here?(c)
+      # `class String; def run(a) = yield(a); end` のように開いた組み込みのクラスの def には、文字列や配列の受け手からも届く
+      raise GiveUp if @defs[c.name].any? { |d| (k = enclosing(d, Prism::ClassNode, Prism::ModuleNode)) && CORE_NAMES.include?(k.name) }
       return true if @defs[c.name].all? { |d| private_top?(d) } || !kind_of(c.receiver).nil? || container?(c.receiver)
 
       raise GiveUp
