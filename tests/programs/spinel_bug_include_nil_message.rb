@@ -2,8 +2,8 @@
 # Module でない nil を渡した include? の例外の文（docs/decisions/2026-12-31-class-value-send.md）
 class Base; end
 
-begin
-  p Base.include?(nil)
+[Base].each do |k|
+  k.include?(nil)
 rescue TypeError => e
-  p e.message
+  puts e.message
 end
