@@ -1051,13 +1051,18 @@ module SourceRewrite
       end
     end
 
-    # 名前のない Struct などの仮の名前（`Class__sr_1`）は、前の段が付けた表示の直しが探すので、変えない
+    # 名前のない Struct などの仮の名前（`Class__sr_1`）と、代わりのクラス（`Time__sr_v`）は、前の段が付けた表示の直しが探すので、変えない
     def back
-      return ".gsub(\"#{PREFIX}\", \"::\")" unless code.include?("Class#{PREFIX}")
-      raise GiveUp if @table.any? { |path, e| e.hoisted && path[0..-2].any? { |x| x.end_with?("Class") } }
+      raise GiveUp if code.include?("Class#{PREFIX}") && @table.any? { |path, e| e.hoisted && path[0..-2].any? { |x| x.end_with?("Class") } }
 
-      ".gsub(\"Class#{PREFIX}\", \"Class_:sr_\").gsub(\"#{PREFIX}\", \"::\").gsub(\"Class_:sr_\", \"Class#{PREFIX}\")"
+      return ".gsub(\"#{PREFIX}\", \"::\")" unless ["Class#{PREFIX}", *STAND_INS].any? { code.include?(_1) }
+
+      # 外に出したクラスの名前は、どれも大文字で始まる
+      ".gsub(/#{PREFIX}(?=[A-Z])/, \"::\")"
     end
+
+    # 組み込みのクラスの代わりに入れるクラスの名前
+    STAND_INS = %W[Time#{PREFIX}v Random#{PREFIX}v Range#{PREFIX}v].freeze
 
     def final(e) = e.hoisted ? e.path.join(PREFIX) : e.path.join("::")
 
