@@ -7,6 +7,8 @@ docs/decisions/2026-12-31-class-value-send.md
 | 定理 | 内容 |
 | --- | --- |
 | `Specs/RestartedSteps.program_output` | tests/programs/restarted_steps.rb の全体の出力（bin/spinelean が作る） |
+| `Specs/RestartedSteps.send_initialize`・`restart_sets` | どんな値 `v` でも、できあがったオブジェクトの `initialize(v)` の呼び直しは、同じ番地の `@n` だけを `v` にして `v` を返す |
+| `Specs/RestartedSteps.n_after_restart` | 呼び直した後の `n` は、前の値によらず、渡した値 |
 | `justCut_ascii`（StrQueryLemmas.lean） | 詰め物が ASCII だけなら、`ljust`・`rjust` は `justCut` の形にならない |
 
 ## 主張の変更

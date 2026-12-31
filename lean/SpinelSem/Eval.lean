@@ -7370,8 +7370,7 @@ def binopD (mode : IntMode) (inv : String → List Value → St → Outcome Valu
   match v with
   | .ref "Set" _ => inv (methodKey "Set" op.name) [v, w] st
   -- Rational・Complex は自分のメソッド（docs/decisions/2026-12-15-rational-complex.md）
-  | .obj c _ => if c = "Rational" ∨ c = "Complex" ∨ c = "Time" then inv (methodKey c op.name) [v, w] st
-    else binopO mode op v w st
+  | .obj c _ => if c = "Rational" ∨ c = "Complex" ∨ c = "Time" then inv (methodKey c op.name) [v, w] st else binopO mode op v w st
   | .ref c a =>
     match op.cmpName? with
     | some f =>
@@ -16464,7 +16463,7 @@ def objIntrospect (ms : Methods) (f : String) (vs : List Value) (st : St) :
         | [.str _], none => some (.inl (.error danglingError, st))
         | _, _ => none
       -- クラスの値 `k.f(...)`: メソッド表の `C.f`（クラスの関数）を、受け手なしで呼ぶ（docs/decisions/2026-12-23-class-hooks.md）
-      else if f = methodKey c reinitName then
+      else if c ≠ "Class" ∧ f = methodKey c reinitName then
         match args with
         | .str p :: ws => some (match reinitCall? ms p v ws with
           | some r => .inr r
