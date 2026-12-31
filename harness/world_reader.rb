@@ -1,0 +1,866 @@
+# frozen_string_literal: true
+
+require "prism"
+
+# クラスの仕組みを意味論の中の表（lean/SpinelSem/Eval.lean の「クラスの表」）で動かすための読み方（試作。
+# docs/decisions/2027-01-01-class-world.md）。
+#
+# ふつうの読み方（ast.rb と source_rewrite*.rb）は、メソッドの行き先を読むときに決める。ここでは、メソッドの呼び出し・定義・定数の参照を、どれも
+# `%world(操作, ...)` という1つの形にし、行き先は動かしたときに表を引いて決める。名前や継承の解析はしない。
+module WorldReader
+  class Unsupported < StandardError; end
+
+  # `%w:`・`%s:` は表の中の名前に使う。元の文面にあると、表示から外すときに区別できない
+  RESERVED = /%[ws]:|__wb\d/
+  MUTATORS = %i[<< concat insert replace []= force_encoding frozen? freeze equal? object_id __id__ clear upcase! downcase! capitalize!
+                swapcase! gsub! sub! strip! lstrip! rstrip! chomp! chop! squeeze! tr! delete! slice! reverse! succ! next! setbyte unicode_normalize!
+                encode! prepend tr_s! delete_prefix! delete_suffix! dup clone instance_variable_set append_as_bytes +@ singleton_class extend
+                define_singleton_method].freeze
+  ZEROARGS = { t: "nil" }.freeze
+
+  # 読んだ結果: 意味論の AST（文の並び）。`mutable` なら、文字列リテラルを書き換えられる String にする
+  def self.program(src, mutable: nil)
+    raise Unsupported, "a reserved name in the text" if src.match?(RESERVED)
+    lead = []
+    at = nil
+    lead << "enumerable" if src.match?(/\b(Enumerable|Struct|Data)\b/)
+    lead << "struct" if src.match?(/\bStruct\b/)
+    lead << "data" if src.match?(/\bData\b/)
+    unless lead.empty?
+      pre = lead.map { |n| File.read(File.join(__dir__, "world_prelude", "#{n}.rb")) }.join
+      magic = src[/\A(?:#.*\n)*/].lines.grep(/frozen_string_literal/).join
+      at = magic.lines.length + 1
+      src = magic + pre.lines.map(&:chomp).reject { |l| l.strip.empty? || l.strip.start_with?("#") }.join(";") + ";\n" + src.sub(/^__END__$.*/m, "")
+    end
+    result = Prism.parse(src)
+    raise Unsupported, "a syntax error" unless result.success?
+    Reader.new(result, mutable, at).program
+  end
+
+  class Reader
+    Scope = Struct.new(:kind, :names, :captures, :params, :blockish)
+
+    def initialize(result, mutable, lead)
+      @root = result.value
+      frozen = result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "true" }
+      calls = []
+      walk(@root) do |n|
+        next if n.location.start_line == lead
+        calls << n.name if n.is_a?(Prism::CallNode)
+        @argv = true if (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :ARGV
+      end
+      @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
+      @calls = calls
+      @bodies = []
+      @scopes = []
+      @tmp = 0
+      @errs = []
+    end
+
+    def walk(n, &f)
+      f.(n)
+      n.compact_child_nodes.each { |c| walk(c, &f) }
+    end
+
+    def program
+      body = scoped(:top, @root.locals) { body_of(@root.statements) }
+      start = [assign("self", w("init"))] + %w[%cref %me %kw %blk].map { |x| assign(x, nil_) }
+      start << w("cset", object_class, sym("ARGV"), arr([])) if @argv
+      start << { t: "const_set", name: "$%catch", value: arr([]) } if @calls.include?(:catch) || @calls.include?(:throw)
+      @bodies + (start + (body[:t] == "seq" ? flat(body) : [body])).map { |e| { t: "expr", e: e } }
+    end
+
+    def flat(e) = e[:t] == "seq" ? flat(e[:first]) + flat(e[:second]) : [e]
+
+    # --- 式を作る補助 ---
+    def nil_ = { t: "nil" }
+    def int(n) = { t: "int", v: n.to_s }
+    def str(s) = { t: "str", v: s }
+    def sym(s) = { t: "sym", v: s.to_s }
+    def bool(b) = { t: b ? "true" : "false" }
+    def var(x) = { t: "var", name: x }
+    def cvar(x) = { t: "cvar", name: x }
+    def assign(x, e) = { t: "assign", name: x, value: e }
+    def cassign(x, e) = { t: "cassign", name: x, value: e }
+    def ite(c, a, b) = { t: "if", cond: c, then: a, else: b }
+    def not_(e) = { t: "not", arg: e }
+    def arr(es) = { t: "array", elems: es }
+    def w(op, *args) = { t: "call", name: "%world", args: [sym(op), *args] }
+    def raw(recv, name, *args) = { t: "send", recv: recv, name: name, args: args }
+    def send_(recv, name, *args, flag: bool(false)) = w("send", recv, sym(name), flag, nil_, nil_, *args)
+    def seq(*es) = es.reverse.inject { |acc, e| { t: "seq", first: e, second: acc } } || nil_
+
+    def tmp
+      @tmp += 1
+      "%t#{@tmp}"
+    end
+
+    def no(what) = raise(Unsupported, what)
+
+    def text(s)
+      no("a string that is not UTF-8") unless s.encoding == Encoding::UTF_8 || s.ascii_only?
+      s = s.dup.force_encoding("UTF-8")
+      no("a string that is not valid UTF-8") unless s.valid_encoding?
+      no("a reserved name in a string") if s.match?(RESERVED)
+      s
+    end
+
+    def fresh(e) = @mutable ? raw(e, "%str_new") : e
+
+    # --- 変数の範囲 ---
+    def scoped(kind, names, params: nil)
+      @scopes.push(Scope.new(kind, names, {}, params, nil))
+      yield
+    ensure
+      @scopes.pop
+    end
+
+    # 隠した変数（`%cref` など）を読む。ブロックの中なら、メソッドの本体までとらえる
+    def hidden(name)
+      @scopes.reverse_each do |s|
+        break unless s.kind == :block
+        s.captures[name] = true
+      end
+      cvar(name)
+    end
+
+    def local(name, depth)
+      name = name.to_s
+      @scopes.last(depth).each { |s| s.captures[name] = true } if depth.positive?
+      name
+    end
+
+    def body_of(node)
+      return nil_ if node.nil?
+      return expr(node) unless node.is_a?(Prism::StatementsNode)
+      seq(*node.body.map { |n| expr(n) })
+    end
+
+    def bodyname
+      @bodies.length.then { |n| "__wb#{n}" }.tap { @bodies << nil }
+    end
+
+    HIDDEN = %w[self %cref %me %kw %blk].freeze
+
+    # メソッドの本体を、トップレベルのメソッド `%bN` にする。戻り値は名前と仮引数の形
+    def method_body(kind, locals, params, body)
+      name = bodyname
+      i = name[4..].to_i
+      spec, ps, pre = nil
+      code = scoped(kind, locals, params: params) do
+        spec, ps, pre = parameters(params, false)
+        seq(*pre, body_of(body))
+      end
+      @bodies[i] = { t: "def", name: name, params: HIDDEN + ps, body: code }
+      [name, spec]
+    end
+
+    # 仮引数の並び。戻り値は、形の文字列・受け取る変数・本体の先頭で動かす式
+    def parameters(params, block)
+      return ["0|0|0|0|0|||0", [], []] if params.nil?
+      names = []
+      pre = []
+      take = lambda do |p|
+        case p
+        when Prism::RequiredParameterNode then names << p.name.to_s
+        when Prism::MultiTargetNode
+          t = tmp
+          names << t
+          pre << [:multi, p, t]
+        else no("a parameter #{p.class.name}")
+        end
+      end
+      no("a trailing comma in the parameters of a lambda") if block == :lambda && params.rest.is_a?(Prism::ImplicitRestNode)
+      params.requireds.each(&take)
+      params.optionals.each { |p| names << p.name.to_s; pre << [:opt, p] }
+      rest = params.rest
+      if rest
+        names << (rest.is_a?(Prism::ImplicitRestNode) || rest.name.nil? ? "%rest" : rest.name.to_s)
+      end
+      params.posts.each(&take)
+      kreq = params.keywords.grep(Prism::RequiredKeywordParameterNode).map { |k| k.name.to_s }
+      kopt = params.keywords.grep(Prism::OptionalKeywordParameterNode).map { |k| k.name.to_s }
+      krest = params.keyword_rest
+      no("**nil or ...") if krest && !krest.is_a?(Prism::KeywordRestParameterNode)
+      kws = !params.keywords.empty? || krest
+      spec = [params.requireds.length, params.optionals.length, rest ? 1 : 0, params.posts.length, kws ? 1 : 0,
+              kreq.join(","), kopt.join(","), krest ? 1 : 0].join("|")
+      steps = pre.flat_map do |kind, p, t|
+        if kind == :opt
+          x = p.name.to_s
+          [ite(w("unset", cvar(x)), cassign(x, expr(p.value)), nil_)]
+        else
+          destructure(p, var(t))
+        end
+      end
+      kwv = block ? "%pkw" : "%kw"
+      steps.unshift(w("kwcheck", str(spec), hidden(kwv))) if block && kws
+      params.keywords.each do |k|
+        x = k.name.to_s
+        steps << cassign(x, w("kwget", hidden(kwv), sym(x)))
+        steps << ite(w("unset", cvar(x)), cassign(x, expr(k.value)), nil_) if k.is_a?(Prism::OptionalKeywordParameterNode)
+      end
+      steps << cassign((krest.name || "%krest").to_s, w("kwrest", hidden(kwv), str((kreq + kopt).join(",")))) if krest
+      steps << cassign(params.block.name.to_s, hidden(block ? "%pblk" : "%blk")) if params.block&.name
+      [spec, names, steps]
+    end
+
+    # --- 代入の左辺 ---
+    def write(target, value)
+      case target
+      when Prism::LocalVariableTargetNode, Prism::LocalVariableWriteNode then cassign(local(target.name, target.depth), value)
+      when Prism::RequiredParameterNode then cassign(target.name.to_s, value)
+      when Prism::InstanceVariableTargetNode then w("ivset", self_, sym(target.name), value)
+      when Prism::ClassVariableTargetNode then w("cvset", w("crefcls", hidden("%cref")), sym(target.name), value)
+      when Prism::GlobalVariableTargetNode then gset(target.name, value)
+      when Prism::ConstantTargetNode then w("cset", w("crefcls", hidden("%cref")), sym(target.name), value)
+      when Prism::IndexTargetNode
+        no("a block or splat in an index target") if target.block
+        recv, as = @held&.[](target) || [expr(target.receiver), plain_args(target.arguments)]
+        send_(recv, "[]=", *as, value, flag: flag(target.receiver))
+      when Prism::CallTargetNode then send_(@held&.[](target)&.first || expr(target.receiver), target.name, value, flag: flag(target.receiver))
+      when Prism::MultiTargetNode then seq(*destructure(target, value))
+      when Prism::ImplicitRestNode then value
+      else no("a target #{target.class.name}")
+      end
+    end
+
+    # 多重代入の左辺のレシーバと添字は、右辺より先に、左から評価する
+    def hold_targets(node, out)
+      (node.lefts + [node.rest] + node.rights).each do |x|
+        x = x.expression if x.is_a?(Prism::SplatNode)
+        case x
+        when Prism::MultiTargetNode then hold_targets(x, out)
+        when Prism::CallTargetNode, Prism::IndexTargetNode
+          r = tmp
+          out << assign(r, expr(x.receiver))
+          as = x.is_a?(Prism::IndexTargetNode) ? plain_args(x.arguments).map { |a| tmp.tap { |t| out << assign(t, a) } } : []
+          (@held ||= {}.compare_by_identity)[x] = [var(r), as.map { |a| var(a) }]
+        end
+      end
+    end
+
+    def destructure(node, value)
+      t = tmp
+      rest = node.rest
+      spec = "#{node.lefts.length}|0|#{rest ? 1 : 0}|#{node.rights.length}|0|||0"
+      targets = node.lefts + (rest ? [rest] : []) + node.rights
+      [assign(t, w("destr", value, str(spec)))] + targets.each_with_index.filter_map do |x, i|
+        x = x.expression if x.is_a?(Prism::SplatNode)
+        next if x.nil? || x.is_a?(Prism::ImplicitRestNode)
+        write(x, raw(var(t), "[]", int(i)))
+      end
+    end
+
+    def self_ = { t: "self" }
+    def flag(recv) = bool(recv.nil? || recv.is_a?(Prism::SelfNode))
+
+    BADGLOBALS = %w[$stdout $stderr $stdin $~ $! $@ $_ $0 $, $; $/ $\\ $& $` $' $+ $1 $PROGRAM_NAME $VERBOSE $DEBUG $-w $: $LOAD_PATH $" $* $$ $? $< $>].freeze
+    def gset(name, v)
+      no("the global #{name}") if BADGLOBALS.include?(name.to_s)
+      w("gset", sym(name), v)
+    end
+
+    # --- 引数 ---
+    def plain_args(node)
+      as = node ? node.arguments : []
+      no("a splat or keywords here") if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+      as.map { |a| expr(a) }
+    end
+
+    # 引数の並び。戻り値は [式の並びか、splat があれば配列の式, 配列か, キーワードの式]
+    def arguments(node)
+      as = node ? node.arguments.dup : []
+      no("...") if as.any?(Prism::ForwardingArgumentsNode)
+      kw = as.last.is_a?(Prism::KeywordHashNode) ? hash_(as.pop.elements) : nil_
+      if as.any?(Prism::SplatNode)
+        [splat(as), true, kw]
+      else
+        [as.map { |a| expr(a) }, false, kw]
+      end
+    end
+
+    def splat(as)
+      as.inject(arr([])) do |acc, a|
+        if a.is_a?(Prism::SplatNode)
+          w("cat", acc, a.expression ? expr(a.expression) : cvar("%rest"))
+        else
+          w("cat", acc, arr([expr(a)]))
+        end
+      end
+    end
+
+    def hash_(elements)
+      if elements.none?(Prism::AssocSplatNode)
+        return { t: "hash", elems: [nil_] + elements.flat_map { |e| [expr(e.key), assoc_value(e)] } }
+      end
+      elements.inject({ t: "hash", elems: [nil_] }) do |acc, e|
+        x = if e.is_a?(Prism::AssocSplatNode)
+              e.value ? expr(e.value) : cvar("%krest")
+            else
+              { t: "hash", elems: [nil_, expr(e.key), assoc_value(e)] }
+            end
+        w("kwcat", acc, x)
+      end
+    end
+
+    def assoc_value(e) = expr(e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value)
+
+    # ブロック。戻り値は [渡し方, 式]（:lit は書いたブロック、:value は Proc か nil の値）
+    def block_of(node, name = nil)
+      if node.is_a?(Prism::BlockNode) && %i[define_method define_singleton_method].include?(name)
+        return [:value, proc_(node, true)]
+      end
+      case node
+      when nil then nil
+      when Prism::BlockArgumentNode
+        [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
+      else [:lit, proc_(node, false)]
+      end
+    end
+
+    def proc_(node, lam)
+      ps = pre = nil
+      scope = nil
+      body = scoped(:block, node.locals) do
+        scope = @scopes.last
+        ps, pre = block_params(node, lam)
+        seq(*pre, body_of(node.body))
+      end
+      { t: "proc", lambda: lam, params: ps, captures: scope.captures.keys, body: body }
+    end
+
+    def block_params(node, lam)
+      p = node.parameters
+      case p
+      when nil then [[], []]
+      when Prism::NumberedParametersNode then [(1..p.maximum).map { |i| "_#{i}" }, []]
+      when Prism::ItParametersNode then [["%it"], []]
+      else
+        ps = p.parameters
+        return [[], []] if ps.nil?
+        spec, names, steps = parameters(ps, lam ? :lambda : true)
+        simple = ps.optionals.empty? && ps.rest.nil?
+        return [names, steps] if simple
+        t = tmp
+        [["*%xs"], [assign(t, w("barrange", var("%xs"), str(spec), bool(lam))),
+                    *names.each_with_index.map { |x, i| assign(x, raw(var(t), "[]", int(i))) }, *steps]]
+      end
+    end
+
+    # --- 呼び出し ---
+    def call(recv, name, args, splatted, kw, blk, flag, op: "send", head: nil)
+      xs = splatted ? args : nil
+      no("...") if name.nil?
+      if op == "super"
+        list = splatted ? args : arr(args)
+        base = [head[0], head[1], kw]
+        return with_block(blk, ["super", *base], [list])
+      end
+      splatted ? with_block(blk, ["sendv", recv, sym(name), flag, kw], [xs]) : with_block(blk, ["send", recv, sym(name), flag, kw], args)
+    end
+
+    # `%world(op, ..., pv, 引数...)`。書いたブロックは、`break` を受け止める形（callProc）で渡す
+    def with_block(blk, head, tail)
+      kind, e = blk
+      kw = head.last
+      late = kw != nil_ || (kind == :value && e[:t] != "cvar")
+      if late && !tail.empty? && tail != [arr([])]
+        return w("late", sym(head[0]), *head[1..-2], *tail, kw, kind == :value ? e : nil_) unless kind == :lit
+        return { t: "call_proc", name: "%world", args: [sym("late"), sym(head[0]), *head[1..-2], *tail, kw], block: e }
+      end
+      case kind
+      when nil then w(head[0], *head[1..], nil_, *tail)
+      when :value then w(head[0], *head[1..], e, *tail)
+      else { t: "call_proc", name: "%world", args: [sym(head[0]), *head[1..], *tail], block: e }
+      end
+    end
+
+    def in_block? = @scopes.last.kind == :block
+
+    def definee
+      in_block? ? w("definee", self_, hidden("%cref")) : w("crefcls", hidden("%cref"))
+    end
+
+    # メソッドの本体の直下でない（クラスの本体・トップレベル・そこに書いたブロック）か
+    def in_body? = @scopes.reverse_each.find { |s| s.kind != :block }.kind != :method
+
+    def callnode(n)
+      name = n.name
+      if n.receiver.nil?
+        e = special(n)
+        return e if e
+      end
+      if n.receiver.is_a?(Prism::ConstantReadNode)
+        e = module_call(n)
+        return e if e
+      end
+      if n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name == :$stdout || (n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :STDOUT)
+        return nil_ if name == :sync= || name == :flush
+        no("$stdout.#{name}") unless %i[puts print].include?(name)
+        args, sp, kw = arguments(n.arguments)
+        return call(self_, name, args, sp, kw, nil, bool(true))
+      end
+      f = if n.variable_call? then sym("v") else flag(n.receiver) end
+      recv = n.receiver ? expr(n.receiver) : self_
+      return safe(n, recv, f) if n.safe_navigation?
+      if n.attribute_write?
+        t, v = tmp, tmp
+        args = plain_args(n.arguments)
+        ts = args.map { tmp }
+        return seq(assign(t, recv), *args.each_with_index.map { |a, i| assign(ts[i], a) },
+                   w("send", var(t), sym(name), f, nil_, nil_, *ts.map { |x| var(x) }), var(ts.last))
+      end
+      args, sp, kw = arguments(n.arguments)
+      call(recv, name, args, sp, kw, block_of(n.block, name), f)
+    end
+
+    def safe(n, recv, f)
+      t = tmp
+      args, sp, kw = arguments(n.arguments)
+      ite(raw(assign(t, recv), "nil?"), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block), f))
+    end
+
+    QUIET = %w[set forwardable].freeze
+    def special(n)
+      as = n.arguments&.arguments || []
+      case n.name
+      when :lambda, :proc
+        return proc_(n.block, n.name == :lambda) if n.block.is_a?(Prism::BlockNode) && as.empty?
+      when :block_given? then return not_(not_(hidden("%blk")))
+      when :__method__ then return w("mename", hidden("%me"))
+      when :require
+        return bool(false) if as.length == 1 && as[0].is_a?(Prism::StringNode) && QUIET.include?(as[0].unescaped)
+        no("require")
+      when :require_relative, :load, :eval, :binding, :exit, :abort, :exit!, :at_exit, :gets, :sleep, :system, :spawn, :fork, :trap, :caller,
+           :caller_locations, :autoload, :using, :refine, :callcc, :local_variables, :global_variables, :set_trace_func, :rand, :srand, :open, :select, :`
+        no(n.name.to_s)
+      when :warn then return seq(*plain_args(n.arguments).map { |a| w("tos", a) }, nil_) if as.none?(Prism::KeywordHashNode)
+      when :printf
+        args, sp, kw = arguments(n.arguments)
+        return w("send", self_, sym("print"), bool(true), nil_, nil_, call(self_, :format, args, sp, kw, nil, bool(true)))
+      end
+      nil
+    end
+
+    MATH = %w[sqrt sin cos tan atan atan2 exp log log2 log10 hypot cbrt].freeze
+    def module_call(n)
+      mod = n.receiver.name
+      if mod == :Math && MATH.include?(n.name.to_s) then return raw(nil_, "%math", str(n.name.to_s), *plain_args(n.arguments)) end
+      if mod == :Proc && n.name == :new && n.block.is_a?(Prism::BlockNode) then return proc_(n.block, false) end
+      if mod == :GC && n.name == :start then return nil_ end
+      if mod == :Kernel && %i[puts print p format sprintf raise Integer Float String Array].include?(n.name)
+        args, sp, kw = arguments(n.arguments)
+        return call(self_, n.name, args, sp, kw, nil, bool(true))
+      end
+      nil
+    end
+
+    CORE = Object.constants.to_h { |c| [c, true] }.freeze
+    def core?(name) = bool(CORE.key?(name) && !%i[Struct Data Prism JSON Set__x WorldReader Open3 Reader].include?(name) && !%i[Forwardable].include?(name))
+
+    FLOATS = { INFINITY: ["1", "400"], EPSILON: ["2220446049250313", "-31"], MAX: ["17976931348623157", "292"], MIN: ["22250738585072014", "-324"] }.freeze
+    def path(n)
+      if n.parent.is_a?(Prism::ConstantReadNode)
+        return { t: "float", m: FLOATS[n.name][0], e: FLOATS[n.name][1] } if n.parent.name == :Float && FLOATS.key?(n.name)
+        return { t: "binop", op: "/", lhs: { t: "float", m: "0", e: "-1" }, rhs: { t: "float", m: "0", e: "-1" } } if n.parent.name == :Float && n.name == :NAN
+        return { t: "float", m: "3141592653589793", e: "-15" } if n.parent.name == :Math && n.name == :PI
+        return { t: "float", m: "2718281828459045", e: "-15" } if n.parent.name == :Math && n.name == :E
+      end
+      p = n.parent ? expr(n.parent) : { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str("Object")] }
+      w("constq", p, sym(n.name), n.parent ? bool(false) : core?(n.name))
+    end
+
+    def object_class = w("crefcls", nil_)
+
+    def open_(cpath, is_mod, sup)
+      parent, name = case cpath
+                     when Prism::ConstantReadNode then [w("crefcls", hidden("%cref")), cpath.name]
+                     else [cpath.parent ? expr(cpath.parent) : object_class, cpath.name]
+                     end
+      core = cpath.is_a?(Prism::ConstantReadNode) && !@scopes.last.then { |s| s.kind == :class } ? core?(name) : bool(false)
+      w("open", parent, sym(name), bool(is_mod), sup ? expr(sup) : sym("%none"), core)
+    end
+
+    def class_body(value, node)
+      return value if node.body.nil? && !node.is_a?(Prism::SingletonClassNode)
+      name, = method_body(:class, node.locals, nil, node.body)
+      w("body", value, hidden("%cref"), str(name))
+    end
+
+    def params_of_method = @scopes.reverse_each.find { |s| s.kind != :block }
+
+    def zsuper(n)
+      s = params_of_method
+      no("super outside of a method") unless s.kind == :method
+      depth = @scopes.reverse.index(s)
+      ps = s.params
+      rd = lambda { |x| cvar(local(x, depth)) }
+      as = arr([])
+      kw = nil_
+      if ps
+        no("super with a destructured parameter") if (ps.requireds + ps.posts).any?(Prism::MultiTargetNode)
+        lead = (ps.requireds + ps.optionals).map { |p| rd.(p.name) }
+        as = arr(lead)
+        as = w("cat", as, rd.(ps.rest.name || "%rest")) if ps.rest
+        as = w("cat", as, arr(ps.posts.map { |p| rd.(p.name) })) unless ps.posts.empty?
+        unless ps.keywords.empty? && ps.keyword_rest.nil?
+          kw = { t: "hash", elems: [nil_] + ps.keywords.flat_map { |k| [sym(k.name), rd.(k.name)] } }
+          kw = w("kwcat", kw, rd.(ps.keyword_rest.name || "%krest")) if ps.keyword_rest
+        end
+      end
+      blk = n.block ? [:lit, proc_(n.block, false)] : [:value, hidden("%blk")]
+      call(nil, :super, as, true, kw, blk, nil, op: "super", head: [self_, hidden("%me")])
+    end
+
+    # --- 式 ---
+    def expr(n)
+      case n
+      when nil then nil_
+      when Prism::StatementsNode then body_of(n)
+      when Prism::ParenthesesNode then body_of(n.body)
+      when Prism::NilNode then nil_
+      when Prism::TrueNode then bool(true)
+      when Prism::FalseNode then bool(false)
+      when Prism::SelfNode then self_
+      when Prism::IntegerNode then int(n.value)
+      when Prism::FloatNode then float(n)
+      when Prism::RationalNode then { t: "new", class: "Rational", args: [int(n.value.numerator), int(n.value.denominator)] }
+      when Prism::StringNode then str(text(n.unescaped))
+      when Prism::SymbolNode then sym(text(n.unescaped))
+      when Prism::InterpolatedStringNode then fresh(interp(n.parts))
+      when Prism::InterpolatedSymbolNode then raw(interp(n.parts), "to_sym")
+      when Prism::EmbeddedStatementsNode then n.statements ? w("tos", body_of(n.statements)) : str("")
+      when Prism::EmbeddedVariableNode then w("tos", expr(n.variable))
+      when Prism::RegularExpressionNode
+        no("a regexp encoding flag") if n.options.anybits?(~7)
+        raw(str(text(n.unescaped)), "%regexp", int(n.options))
+      when Prism::InterpolatedRegularExpressionNode
+        no("a regexp encoding flag") if n.options.anybits?(~7)
+        no("a regexp made from parts")
+      when Prism::ArrayNode
+        n.elements.any? { |e| e.is_a?(Prism::SplatNode) } ? splat(n.elements.map { |e| e }) : arr(n.elements.map { |e| e.is_a?(Prism::KeywordHashNode) ? hash_(e.elements) : expr(e) })
+      when Prism::HashNode then hash_(n.elements)
+      when Prism::RangeNode then { t: "range", lo: expr(n.left), hi: expr(n.right), excl: n.exclude_end? }
+      when Prism::LocalVariableReadNode then cvar(local(n.name, n.depth))
+      when Prism::ItLocalVariableReadNode then cvar("%it")
+      when Prism::LocalVariableWriteNode then cassign(local(n.name, n.depth), expr(n.value))
+      when Prism::InstanceVariableReadNode then w("ivget", self_, sym(n.name))
+      when Prism::InstanceVariableWriteNode then w("ivset", self_, sym(n.name), expr(n.value))
+      when Prism::ClassVariableReadNode then w("cvget", cvclass, sym(n.name))
+      when Prism::ClassVariableWriteNode then w("cvset", cvclass, sym(n.name), expr(n.value))
+      when Prism::GlobalVariableReadNode
+        no("the global #{n.name}") if BADGLOBALS.include?(n.name.to_s) && n.name != :$0 && n.name != :$PROGRAM_NAME
+        %i[$0 $PROGRAM_NAME].include?(n.name) ? str("main.rb") : w("gget", sym(n.name))
+      when Prism::GlobalVariableWriteNode then gset(n.name, expr(n.value))
+      when Prism::SourceFileNode then str("main.rb")
+      when Prism::SourceLineNode then int(n.location.start_line)
+      when Prism::ConstantReadNode then w("const", hidden("%cref"), sym(n.name), core?(n.name))
+      when Prism::ConstantPathNode then path(n)
+      when Prism::ConstantWriteNode then w("cset", w("crefcls", hidden("%cref")), sym(n.name), expr(n.value))
+      when Prism::ConstantPathWriteNode then w("cset", n.target.parent ? expr(n.target.parent) : object_class, sym(n.target.name), expr(n.value))
+      when Prism::MultiWriteNode
+        t = tmp
+        held = []
+        hold_targets(n, held)
+        seq(*held, assign(t, expr(n.value)), *destructure(n, var(t)), var(t))
+      when Prism::AndNode then { t: "and", lhs: expr(n.left), rhs: expr(n.right) }
+      when Prism::OrNode then { t: "or", lhs: expr(n.left), rhs: expr(n.right) }
+      when Prism::IfNode then ite(expr(n.predicate), body_of(n.statements), expr(n.subsequent))
+      when Prism::UnlessNode then ite(expr(n.predicate), expr(n.else_clause), body_of(n.statements))
+      when Prism::ElseNode then body_of(n.statements)
+      when Prism::WhileNode, Prism::UntilNode
+        c = expr(n.predicate)
+        c = not_(c) if n.is_a?(Prism::UntilNode)
+        b = body_of(n.statements)
+        n.begin_modifier? ? { t: "do_while", body: b, cond: c } : { t: "while", cond: c, body: b }
+      when Prism::ForNode then for_(n)
+      when Prism::CaseNode then case_(n)
+      when Prism::CaseMatchNode then case_match(n)
+      when Prism::MatchPredicateNode
+        t = tmp
+        seq(assign(t, expr(n.value)), pattern(n.pattern, var(t)))
+      when Prism::BreakNode then { t: "break", value: jump(n) }
+      when Prism::NextNode then { t: "next", value: jump(n) }
+      when Prism::ReturnNode
+        no("return outside of a method") if params_of_method.kind != :method
+        { t: "return", value: jump(n) }
+      when Prism::RetryNode then { t: "retry" }
+      when Prism::BeginNode then begin_(n)
+      when Prism::RescueModifierNode
+        rescue_(expr(n.expression), [[["StandardError"], nil, -> { expr(n.rescue_expression) }]], nil)
+      when Prism::YieldNode
+        args, sp, kw = arguments(n.arguments)
+        kw == nil_ ? w("yield", hidden("%blk"), sp ? args : arr(args)) : w("yieldk", hidden("%blk"), sp ? args : arr(args), kw)
+      when Prism::LambdaNode then proc_(n, true)
+      when Prism::SuperNode
+        args, sp, kw = arguments(n.arguments)
+        blk = n.block ? block_of(n.block) : [:value, hidden("%blk")]
+        call(nil, :super, args, sp, kw, blk, nil, op: "super", head: [self_, hidden("%me")])
+      when Prism::ForwardingSuperNode then zsuper(n)
+      when Prism::CallNode then callnode(n)
+      when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode, Prism::IndexOperatorWriteNode then index_op(n)
+      when Prism::CallOrWriteNode, Prism::CallAndWriteNode, Prism::CallOperatorWriteNode then call_op(n)
+      when Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode, Prism::LocalVariableOperatorWriteNode
+        x = local(n.name, n.depth)
+        op_write(n, cvar(x)) { |v| cassign(x, v) }
+      when Prism::InstanceVariableOrWriteNode, Prism::InstanceVariableAndWriteNode, Prism::InstanceVariableOperatorWriteNode
+        op_write(n, w("ivget", self_, sym(n.name))) { |v| w("ivset", self_, sym(n.name), v) }
+      when Prism::GlobalVariableOrWriteNode, Prism::GlobalVariableAndWriteNode, Prism::GlobalVariableOperatorWriteNode
+        op_write(n, w("gget", sym(n.name))) { |v| gset(n.name, v) }
+      when Prism::ClassVariableOrWriteNode
+        ite(w("cvdef", cvclass, sym(n.name)), { t: "or", lhs: w("cvget", cvclass, sym(n.name)), rhs: w("cvset", cvclass, sym(n.name), expr(n.value)) },
+            w("cvset", cvclass, sym(n.name), expr(n.value)))
+      when Prism::ClassVariableAndWriteNode, Prism::ClassVariableOperatorWriteNode
+        op_write(n, w("cvget", cvclass, sym(n.name))) { |v| w("cvset", cvclass, sym(n.name), v) }
+      when Prism::ConstantOrWriteNode
+        ite(w("constdef", hidden("%cref"), sym(n.name), core?(n.name)), expr_const(n.name), w("cset", w("crefcls", hidden("%cref")), sym(n.name), expr(n.value)))
+      when Prism::DefNode then def_(n)
+      when Prism::ClassNode then class_body(open_(n.constant_path, false, n.superclass), n)
+      when Prism::ModuleNode then class_body(open_(n.constant_path, true, nil), n)
+      when Prism::SingletonClassNode then class_body(w("sclass", expr(n.expression)), n)
+      when Prism::AliasMethodNode
+        no("alias of a computed name") unless n.new_name.is_a?(Prism::SymbolNode) && n.old_name.is_a?(Prism::SymbolNode)
+        w("alias", definee, sym(n.new_name.unescaped), sym(n.old_name.unescaped))
+      when Prism::UndefNode then seq(*n.names.map { |x| send_(definee, "undef_method", expr(x), flag: bool(true)) }, nil_)
+      when Prism::DefinedNode then defined(n.value)
+      when Prism::ImplicitNode then expr(n.value)
+      else no(n.class.name.split("::").last)
+      end
+    end
+
+    def expr_const(name) = w("const", hidden("%cref"), sym(name), core?(name))
+
+    def cvclass = w("crefcls", hidden("%cref"))
+
+    def float(n)
+      s = n.slice.delete("_").downcase
+      neg = s.start_with?("-")
+      s = s.delete_prefix("-")
+      m, e = s.split("e")
+      i, f = m.split(".")
+      f ||= ""
+      f = f.sub(/0+\z/, "")
+      e = { t: "float", m: (i + f).to_i.to_s, e: (e.to_i - f.length).to_s }
+      neg ? { t: "neg", arg: e } : e
+    end
+
+    def interp(parts)
+      { t: "interp", parts: parts.flat_map { |p| p.is_a?(Prism::InterpolatedStringNode) ? interp(p.parts)[:parts] : [p.is_a?(Prism::StringNode) ? str(text(p.unescaped)) : expr(p)] } }
+    end
+
+    def jump(n)
+      as = n.arguments&.arguments || []
+      return nil_ if as.empty?
+      as.length == 1 && !as[0].is_a?(Prism::SplatNode) ? expr(as[0]) : splat(as)
+    end
+
+    def op_write(n, read)
+      case n.class.name
+      when /OrWriteNode\z/ then { t: "or", lhs: read, rhs: yield(expr(n.value)) }
+      when /AndWriteNode\z/ then { t: "and", lhs: read, rhs: yield(expr(n.value)) }
+      else yield(send_(read, n.binary_operator, expr(n.value)))
+      end
+    end
+
+    def index_op(n)
+      no("a block in an index") if n.block
+      t = tmp
+      as = plain_args(n.arguments)
+      ts = as.map { tmp }
+      f = flag(n.receiver)
+      v = tmp
+      seq(assign(t, expr(n.receiver)), *as.each_with_index.map { |a, i| assign(ts[i], a) },
+          op_write(n, send_(var(t), "[]", *ts.map { |x| var(x) }, flag: f)) do |e|
+            seq(assign(v, e), send_(var(t), "[]=", *ts.map { |x| var(x) }, var(v), flag: f), var(v))
+          end)
+    end
+
+    def call_op(n)
+      t, v = tmp, tmp
+      f = flag(n.receiver)
+      e = op_write(n, send_(var(t), n.read_name, flag: f)) { |x| seq(assign(v, x), send_(var(t), n.write_name, var(v), flag: f), var(v)) }
+      e = ite(raw(var(t), "nil?"), nil_, e) if n.safe_navigation?
+      seq(assign(t, n.receiver ? expr(n.receiver) : self_), e)
+    end
+
+    def for_(n)
+      x = tmp
+      scope = nil
+      body = scoped(:block, []) do
+        scope = @scopes.last
+        # `for` は新しい範囲を作らない: Prism の深さはそのままなので、外の変数として1つずらす
+        shift { seq(write(n.index, var(x)), body_of(n.statements)) }
+      end
+      call(expr(n.collection), :each, [], false, nil_, [:lit, { t: "proc", lambda: false, params: [x], captures: scope.captures.keys, body: body }], bool(false))
+    end
+
+    # `for` の本体: 変数の深さを1つ増やして読む
+    def shift
+      old = @shift
+      @shift = true
+      no("a block in for") if old
+      extend(Shifted)
+      yield
+    ensure
+      @shift = old
+    end
+
+    module Shifted
+      def local(name, depth) = super(name, @shift && @scopes.last.kind == :block && @scopes.last.names == [] ? depth + 1 : depth)
+    end
+
+    def match(pat, value)
+      no("a splat in when") if pat.is_a?(Prism::SplatNode)
+      send_(expr(pat), "===", value, flag: bool(true))
+    end
+
+    def any(es) = es.reverse.inject { |acc, e| { t: "or", lhs: e, rhs: acc } }
+
+    def case_(n)
+      els = n.else_clause ? expr(n.else_clause) : nil_
+      t = tmp
+      arms = n.conditions.reverse.inject(els) do |acc, c|
+        ite(any(c.conditions.map { |x| n.predicate ? match(x, var(t)) : expr(x) }), body_of(c.statements), acc)
+      end
+      n.predicate ? seq(assign(t, expr(n.predicate)), arms) : arms
+    end
+
+    def case_match(n)
+      t = tmp
+      (@decon ||= {})[t] = d = tmp
+      els = n.else_clause ? expr(n.else_clause) : w("oom", str("no pattern matched"))
+      arms = n.conditions.reverse.inject(els) do |acc, c|
+        guard = nil
+        pat = c.pattern
+        if pat.is_a?(Prism::IfNode) || pat.is_a?(Prism::UnlessNode)
+          guard = pat
+          pat = pat.statements.body[0]
+        end
+        cond = pattern(pat, var(t))
+        if guard
+          g = expr(guard.predicate)
+          cond = { t: "and", lhs: cond, rhs: guard.is_a?(Prism::UnlessNode) ? not_(g) : g }
+        end
+        ite(cond, body_of(c.statements), acc)
+      end
+      seq(assign(t, expr(n.predicate)), assign(d, sym("%unset")), arms)
+    end
+
+    def all(es) = es.reverse.inject { |acc, e| { t: "and", lhs: e, rhs: acc } } || bool(true)
+
+    # `deconstruct` は、1つの `case` の中で同じ値に1度だけ呼ぶ
+    def deconstructed(v)
+      d = (@decon ||= {})[v[:name]]
+      return w("deconstruct", v) unless d
+      ite(w("unset", var(d)), assign(d, w("deconstruct", v)), var(d))
+    end
+
+    def pattern(p, v)
+      case p
+      when Prism::LocalVariableTargetNode then seq(write(p, v), bool(true))
+      when Prism::CapturePatternNode then { t: "and", lhs: pattern(p.value, v), rhs: seq(write(p.target, v), bool(true)) }
+      when Prism::AlternationPatternNode then { t: "or", lhs: pattern(p.left, v), rhs: pattern(p.right, v) }
+      when Prism::PinnedVariableNode then match(p.variable, v)
+      when Prism::PinnedExpressionNode then match(p.expression, v)
+      when Prism::ParenthesesNode then pattern(p.body.is_a?(Prism::StatementsNode) ? p.body.body[0] : p.body, v)
+      when Prism::ArrayPatternNode
+        t = tmp
+        least = p.requireds.length + p.posts.length
+        size = raw(var(t), "length")
+        es = []
+        es << match(p.constant, v) if p.constant
+        es << assign(t, deconstructed(v))
+        es << { t: "binop", op: p.rest ? ">=" : "==", lhs: size, rhs: int(least) }
+        p.requireds.each_with_index { |x, i| es << pattern(x, raw(var(t), "[]", int(i))) }
+        p.posts.each_with_index { |x, i| es << pattern(x, raw(var(t), "[]", int(i - p.posts.length))) }
+        if p.rest.is_a?(Prism::SplatNode) && p.rest.expression
+          es << seq(write(p.rest.expression, raw(var(t), "[]", int(p.requireds.length), { t: "binop", op: "-", lhs: size, rhs: int(least) })), bool(true))
+        end
+        all(es)
+      when Prism::HashPatternNode
+        t = tmp
+        es = []
+        es << match(p.constant, v) if p.constant
+        keys = p.elements.grep(Prism::AssocNode).map { |a| a.key.unescaped }
+        es << assign(t, w("deconstruct_keys", v, p.rest.is_a?(Prism::AssocSplatNode) ? nil_ : arr(keys.map { |k| sym(k) })))
+        es << raw(var(t), "empty?") if p.elements.empty? && p.rest.nil?
+        p.elements.each do |a|
+          k = sym(a.key.unescaped)
+          es << raw(var(t), "key?", k)
+          val = raw(var(t), "[]", k)
+          es << (a.value.is_a?(Prism::ImplicitNode) ? seq(write(a.value.value, val), bool(true)) : pattern(a.value, val))
+        end
+        if p.rest.is_a?(Prism::AssocSplatNode) && p.rest.value
+          es << seq(write(p.rest.value, w("kwrest", var(t), str(keys.join(",")))), bool(true))
+        elsif p.rest.is_a?(Prism::NoKeywordsParameterNode)
+          es << raw(w("kwrest", var(t), str(keys.join(","))), "empty?")
+        end
+        all(es)
+      when Prism::FindPatternNode then no("a find pattern")
+      else match(p, v)
+      end
+    end
+
+    def begin_(n)
+      b = body_of(n.statements)
+      if n.rescue_clause
+        arms = []
+        r = n.rescue_clause
+        while r
+          arms << arm(r)
+          r = r.subsequent
+        end
+        b = rescue_(b, arms, n.else_clause && expr(n.else_clause))
+      elsif n.else_clause
+        b = seq(b, expr(n.else_clause))
+      end
+      n.ensure_clause ? { t: "ensure", body: b, ensure: body_of(n.ensure_clause.statements) } : b
+    end
+
+    def arm(c) = [c.exceptions.empty? ? ["StandardError"] : c.exceptions, c.reference, -> { body_of(c.statements) }]
+
+    # どの例外も1つの節で受け、クラスが合うかを `===` で調べる。合わなければ起こし直す
+    def rescue_(body, arms, els)
+      x = tmp
+      handler = arms.reverse.inject({ t: "raise_v", value: var(x) }) do |acc, (classes, ref, code)|
+        cond = any(classes.map do |c|
+          k = c.is_a?(String) ? { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str(c)] } : (c.is_a?(Prism::SplatNode) ? no("a splat in rescue") : expr(c))
+          w("send", k, sym("==="), bool(true), nil_, nil_, var(x))
+        end)
+        ite(cond, ref ? seq(write(ref, var(x)), code.()) : code.(), acc)
+      end
+      e = { t: "rescue_ex", body: body, arms: [{ classes: ["Exception"], var: { t: "var", name: x } }], handlers: [handler] }
+      e[:else] = els if els
+      e
+    end
+
+    def def_(n)
+      name, spec = method_body(:method, n.locals, n.parameters, n.body)
+      if n.receiver
+        w("def", w("sclass", expr(n.receiver)), sym(n.name), str(name), str(spec), hidden("%cref"), bool(false))
+      else
+        w("def", definee, sym(n.name), str(name), str(spec), hidden("%cref"), bool(in_body?))
+      end
+    end
+
+    def defined(n)
+      case n
+      when Prism::ParenthesesNode then defined(n.body.body[0])
+      when Prism::LocalVariableReadNode then str("local-variable")
+      when Prism::InstanceVariableReadNode then w("ivdef", self_, sym(n.name))
+      when Prism::ClassVariableReadNode then w("cvdef", cvclass, sym(n.name))
+      when Prism::ConstantReadNode then w("constdef", hidden("%cref"), sym(n.name), core?(n.name))
+      when Prism::SuperNode, Prism::ForwardingSuperNode then w("supq", self_, hidden("%me"))
+      when Prism::YieldNode then ite(hidden("%blk"), str("yield"), nil_)
+      when Prism::SelfNode then str("self")
+      when Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::IntegerNode, Prism::StringNode then str("expression")
+      when Prism::CallNode
+        no("defined? of a call with arguments") if n.arguments || n.block
+        no("defined? of a call on an expression") unless n.receiver.nil? || [Prism::SelfNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].any? { |c| n.receiver.is_a?(c) }
+        w("respq", n.receiver ? expr(n.receiver) : self_, sym(n.name), flag(n.receiver))
+      else no("defined? of #{n.class.name}")
+      end
+    end
+  end
+end
