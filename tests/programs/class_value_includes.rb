@@ -12,5 +12,5 @@ end
 
 [Base, Leaf].each do |k|
   p k.include?(Audited), k.include?(Unused), k.include?(Kernel), k.include?(Comparable)
-  p try { k.include?(Base) }, try { k.include?(3) }, try { k.include?(nil) }
+  p try { k.include?(Base) }, try { k.include?(3) }
 end

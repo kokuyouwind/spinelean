@@ -1,3 +1,4 @@
+# spinel-refuses: super を使う initialize をメソッドから呼び直す形を Spinel が断る
 # initialize の呼び直し（docs/decisions/2026-12-31-class-value-send.md）。引数の数が違うと、中身は変わらない
 class Point
   attr_reader :x

@@ -4415,8 +4415,15 @@ module SpinelAst
     end
   end
 
-  # クラスの定数を値として読む形か
-  def class_value_json?(e) = e[:t] == "assign" ? class_value_json?(e[:value]) : e[:t] == "send" && e[:name] == "%conv" && e[:args].size == 2 && e[:args][0] == { t: "str", v: "%class_const" }
+  # 値がクラスの定数になる形か（かっこの中の文の並びと代入は、最後の値を見る）
+  def class_value_json?(e)
+    case e[:t]
+    when "assign" then class_value_json?(e[:value])
+    when "seq" then class_value_json?(e[:second])
+    when "send" then e[:name] == "%conv" && e[:args].size == 2 && e[:args][0] == { t: "str", v: "%class_const" }
+    else false
+    end
+  end
 
   # その場で使い切らない Range の値を作る書き方があるか。呼び出しの受け手・`[]` の引数・`when` の模様・`for` の列に書いた Range は、
   # `%` の左辺に届かない。`%` を持つクラスか、Range を継承したクラスがあれば、これまでどおり二項演算に読む
