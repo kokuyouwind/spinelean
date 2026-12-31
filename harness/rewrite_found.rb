@@ -1525,5 +1525,86 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     def run(a) = yield(a)
   end
   p "a".run(1) { |x| x }
+  #---
+  S = Struct.new(:a, :b)
+  def seek(e, &b) = e.find(&b)
+  p seek(S.new(1, 2).each_pair, &->(k, v) { v == 2 })
+  #---
+  S = Struct.new(:a, :b)
+  def turn(e, f) = e.map(&f)
+  p turn(S.new(1, 2).each_pair, ->(k, v) { [v, k] })
+  #---
+  class One < Array
+    def ==(o) = o == 1
+    def include?(x) = :own
+    def index(x) = super
+  end
+  def ask(xs, x) = xs.include?(x)
+  x = One[3]
+  p ask([x, 5], One.new), ask(x, 3), [x, 5].include?(One.new), [5, x].index(One.new), x.index(4)
+  #---
+  class Stamp < Time
+  end
+  module G
+    class R
+    end
+  end
+  k = Stamp.at(5) + 1
+  puts k.class
+  p [Time, G::R].map(&:name)
+  #---
+  module M
+    def inspect = "m"
+  end
+  class L
+    def inspect = "l"
+  end
+  class L
+    include M
+  end
+  class K
+    include M
+  end
+  class D < K
+  end
+  p L.new, K.new, D.new
+  class D
+    def inspect = "d"
+  end
+  p K.new, D.new
+  class K
+    def inspect = "k"
+  end
+  p K.new, D.new
+  #---
+  S = Struct.new(:a)
+  S.new(1).each_pair
+  def make
+    puts "make"
+    {a: 1}
+  end
+  f = proc { |k, v| v == 1 }
+  p make.map(&->(k, v) { [k, v] }).find(&f)
+  #---
+  class A < String
+    def ==(o) = false
+    def index(x)
+      super(/a/)
+      !$~.nil?
+    end
+  end
+  p A.new("abc").index(1)
+  #---
+  class Stamp < Time
+  end
+  module G
+    class R
+    end
+  end
+  begin
+    raise "Time_:sr_v"
+  rescue => e
+    puts e.message, Stamp.at(1).class, G::R
+  end
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
