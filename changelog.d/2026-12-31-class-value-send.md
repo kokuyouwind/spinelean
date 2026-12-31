@@ -10,3 +10,5 @@
 
 - `ks.map(&:make)` now runs an inherited class method with the class it was called on as `self`. It used the parent class.
 - `"abc".ljust(4, "hé")` is now out of model. CRuby marks the result as not ASCII-only even though only `h` was added, so it is a different Hash key.
+- `H.new { ... }` with a constant assigned from a class (`H = Hash`) no longer loses the block. It is out of model when the class is built in.
+- `(1..2).each_cons(3)` with a redefined `Range#each` now yields nothing, as in CRuby.

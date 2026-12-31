@@ -411,10 +411,10 @@ module SourceRewrite
       out << sum_text if @used.include?(:sum)
       out << "def #{WALK}_block(f) = f.nil? || f.is_a?(Proc) ? f : #{PREFIX}out_of_model(\"a block argument that is not a Proc\")" if @used.include?(:block)
       out << "def #{WALK}_name(e) = e.is_a?(NoMethodError) && e.message == \"#{MISSING}\" ? :each : #{PREFIX}out_of_model(\"the name of another exception\")" if @used.include?(:name)
-      # each_slice(n)・each_cons(n) の n は、Range の size より大きければ size になる。0 になれば、each_slice は1つにまとめ、each_cons は each を呼ばない（100 万個より多く渡す each は、意味論では動かしきれない）
+      # n が Range の size より大きければ、each_cons(n) は each を呼ばず、each_slice(n) の n は size になる。size が 0 なら、each_slice は1つにまとめる（100 万個より多く渡す each は、意味論では動かしきれない）
       if @used.include?(:size) || @used.any?(/\Aenum_each_(?:slice|cons)\z/)
         out << "def #{WALK}_size(r, n); return n if !r.is_a?(Range) || !n.is_a?(Integer) || n <= 0; s = r.size; s.is_a?(Integer) && s < n ? (s.equal?(0) ? 1000000 : s) : n; end"
-        out << "def #{WALK}_none(r, n) = r.is_a?(Range) && n.is_a?(Integer) && n > 0 && r.size.equal?(0)"
+        out << "def #{WALK}_none(r, n); return false if !r.is_a?(Range) || !n.is_a?(Integer) || n <= 0; s = r.size; s.is_a?(Integer) && s < n; end"
       end
       # Range の min(n) は、ブロックがなければ first(n) と同じ
       out << "def #{WALK}_least(r, n); return r.min(n) unless r.is_a?(Range); raise(RangeError, \"cannot get the minimum of beginless range\") if r.begin.nil?; #{WALK}_first(r, n); end" if @used.include?(:least)
