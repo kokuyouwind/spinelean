@@ -13,3 +13,4 @@
 - `H.new { ... }` with a constant assigned from a class (`H = Hash`) no longer loses the block. It is out of model when the class is built in.
 - `(1..2).each_cons(3)` with a redefined `Range#each` now yields nothing, as in CRuby.
 - `x.to_enum(:each_slice, 2)` no longer raises NameError when an `Enumerable` class is defined later in the file.
+- `o.initialize_copy`, `o.initialize_dup`, `o.initialize_clone`, and `o.respond_to_missing?` are now out of model with an explicit receiver. CRuby raises NoMethodError because these methods are always private.

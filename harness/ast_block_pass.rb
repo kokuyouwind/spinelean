@@ -553,7 +553,7 @@ module SpinelAst
   # トップレベルの def と `initialize` は、書かなくても private。名前になりうるファイルでは、`__send__` に重ねる `:public_send`
   def public_mark = ({ t: "sym", v: "public_send" } if @top_methods.any? || @growth_source.b.match?(/[:"']initialize\b/n))
 
-  PRIVACY = /\b(?:private|protected|module_function|private_class_method)\b/n
+  PRIVACY = /\b(?:private|protected|module_function|private_class_method)\b|[:"'](?:initialize_(?:copy|dup|clone)\b|respond_to_missing\?)/n
 
   def symbol_procs(k)
     arms = symbol_arms(false)

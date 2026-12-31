@@ -2876,6 +2876,11 @@ module SpinelAst
     end.uniq
   end
 
+  # 書かなくても private になるメソッド（`initialize` は reinit_send が読む）
+  ALWAYS_PRIVATE = %w[initialize_copy initialize_dup initialize_clone respond_to_missing?].freeze
+
+  def private_name?(name) = @private_names.include?(name) || (ALWAYS_PRIVATE.include?(name) && @class_methods.include?(name))
+
   # `private` の後の `attr_reader :x`・`attr_writer :x`・`attr_accessor :x` が定義する名前（`x`・`x=`。Ruby ではどれも private）
   def private_attr_names(n)
     return [] unless n.is_a?(Prism::CallNode) && n.receiver.nil? && %i[attr_reader attr_writer attr_accessor].include?(n.name)
@@ -5474,7 +5479,7 @@ module SpinelAst
         { t: "self" }
       else
         raise Unsupported, "*x in a call with a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode) || node.receiver.is_a?(Prism::ConstantPathNode)
-        if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+        if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
           raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
         end
         expr(node.receiver)
@@ -5506,7 +5511,7 @@ module SpinelAst
     as = node.arguments&.arguments || []
     raise Unsupported, "attribute assignment with #{as.size} arguments (#{loc(node)})" unless as.size == 1
     name = node.name.to_s
-    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+    if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
       raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
     end
     recv = expr(node.receiver)
@@ -5658,7 +5663,7 @@ module SpinelAst
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return { t: "send", recv: expr(node.receiver), name: "%lit_#{node.name}", args: [] } if lit_min_max?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
-    if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
+    if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && private_name?(node.name.to_s)
       raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
     end
     if %i[send __send__].include?(node.name) && node.receiver && (sent = node.arguments&.arguments&.first).respond_to?(:unescaped) &&
@@ -6018,7 +6023,7 @@ module SpinelAst
     end
 
     # 引数のない `private` の後に定義したメソッドの名前は、self 以外のレシーバでは呼ばない（Ruby では NoMethodError）
-    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+    if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
       raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
     end
     recv = expr(node.receiver)

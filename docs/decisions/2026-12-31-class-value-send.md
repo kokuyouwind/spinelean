@@ -39,6 +39,8 @@ Spinel のテストのうち 133 本が、次の3つの形で止まっていた�
   `new` が読めるようになって違う値になったので、組み込みのクラスなら対象外で止める
 - `each` を置き換えた Range の `each_cons(n)` は、n が Range の大きさより大きければ何も渡さない。書き換えは n を大きさに縮めていた
 - 式の値の `to_enum` の書き換えが、後に書いた Enumerable のクラスの定数を、定義の前に読んで NameError になっていた。名前で比べる
+- `initialize_copy`・`initialize_dup`・`initialize_clone`・`respond_to_missing?` は書かなくても private なのに、`o.initialize_copy` を呼べていた。
+  受け手を書いた呼び出しは対象外で止める
 
 ## 考えた別の案
 
