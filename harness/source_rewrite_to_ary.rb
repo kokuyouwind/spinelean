@@ -29,8 +29,11 @@ module SourceRewrite
                        instance_eval|instance_exec|class_eval|module_eval|class_exec|eval|binding|Marshal|ObjectSpace|Ractor|extend|public_send|__send__)(?!\w)/xn
     # ブロックに、いつも引数を2つ以上渡すもの
     PAIRS = %i[each_with_index each_with_object each_pair each_index].freeze
+    # ブロックに渡す値が、いつも配列のもの
+    ARRAYS = %i[product zip].freeze
     # 値を2つずつ渡す Enumerator でなければ、ブロックに値を1つずつ渡すもの
-    ONE = %i[each map collect flat_map each_value each_key transform_values transform_keys sum group_by each_entry reverse_each cycle filter_map].freeze
+    ONE = %i[each map collect flat_map each_value each_key transform_values transform_keys sum group_by each_entry reverse_each cycle filter_map
+             index rindex find_index find detect count partition step].freeze
     # Hash の片方だけを渡すもの
     VALUES = %i[each_value each_key transform_values transform_keys].freeze
     # 配列にも、to_ary を持つ値にもならない呼び出し
@@ -172,9 +175,17 @@ module SourceRewrite
       return format(n, as) if n.name == :%
       return if !ARGUMENTS.key?(n.name) || as.empty? || as.all? { fixed?(_1) }
 
+      return converted(n, as) if ARRAYS.include?(n.name) && as.size == 1 && n.block.is_a?(Prism::BlockNode) && !n.safe_navigation? && simple?(as)
       raise GiveUp if n.block || n.safe_navigation? || !simple?(as)
 
       call_helper(n, n.name, as)
+    end
+
+    # `a.product(w) { |x, y| … }`・`a.zip(w) { |x, y| … }`。引数が1つなら、変換は受け手の次に動く
+    def converted(n, as)
+      raise GiveUp if method_names.include?(n.name) || @edits[as[0]]
+
+      @edits[as[0]] = -> { "#{ARY}_#{ARGUMENTS.fetch(n.name)}(#{inner(as[0])})" }
     end
 
     def simple?(as) = as.none? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) || a.is_a?(Prism::BlockArgumentNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
@@ -306,17 +317,22 @@ module SourceRewrite
 
       all = (q.requireds + q.posts + [q.rest] + q.optionals).compact
       return unless all.size > 1 || all.any?(Prism::MultiTargetNode) || q.rest.is_a?(Prism::ImplicitRestNode)
+      # 必須の引数がなく、既定値のある引数も1つだけの `|a = 1, *r|` は、配列を分けない
+      return if q.requireds.empty? && q.posts.empty? && q.optionals.size < 2
 
       c = @parent[n]
       # 自作の with_index などもあれば、値を2つずつ渡す Enumerator か決まらない
       raise GiveUp if c.is_a?(Prism::CallNode) && paired_enumerator?(c.receiver) && method_names.include?(c.receiver.name)
 
       # 値をいつも2つ以上渡すか、要素が文面でわかる配列なら、そのまま分かれる
-      split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || hash_default?(c) || pairs?(c.receiver) && !VALUES.include?(c.name)))
+      split = all.size > 1 && !(c.is_a?(Prism::CallNode) && c.receiver && (PAIRS.include?(c.name) || ARRAYS.include?(c.name) && !method_names.include?(c.name) || hash_default?(c) || pairs?(c.receiver) && !VALUES.include?(c.name)))
       return if !split && all.none?(Prism::MultiTargetNode)
 
       raise GiveUp unless !split || c.is_a?(Prism::CallNode) && c.receiver && ONE.include?(c.name) && !method_names.include?(c.name) && !method_names.include?(:each)
-      raise GiveUp if all.size != q.requireds.size || ps.locals.any? || split && (paired_values? || several_values?(/\b(?:to_enum|enum_for|Enumerator)\b/n))
+      raise GiveUp if split && (paired_values? || several_values?(/\b(?:to_enum|enum_for|Enumerator)\b/n))
+      return bind(n, ps, q) if split && all.size != q.requireds.size
+
+      raise GiveUp if all.size != q.requireds.size || ps.locals.any?
 
       spread(n, ps, q.requireds, split)
     end
@@ -327,6 +343,32 @@ module SourceRewrite
 
       @paired_values = [@nodes.grep(Prism::CallNode).any? { |n| paired_enumerator?(n) && !((up = @parent[n]).is_a?(Prism::CallNode) && up.receiver.equal?(n)) }]
       @paired_values[0]
+    end
+
+    # `|a, b = 1, *r, z|`。CRuby は、既定値を計算する前に、書いた値を全部入れる
+    def bind(n, ps, q)
+      first, last = q.requireds, q.posts
+      opts = q.optionals
+      rest = q.rest.name if q.rest.is_a?(Prism::RestParameterNode)
+      raise GiveUp unless q.keywords.empty? && q.keyword_rest.nil? && q.block.nil? && (first + last).all?(Prism::RequiredParameterNode)
+      raise GiveUp if heredocs_in?(ps) || ps.locals.any?
+
+      t, v, k = temp, temp, temp
+      need = first.size + last.size
+      steps = ["#{v} = #{ARY}_one(#{t}) + []", "#{k} = #{v}.size - #{need}"]
+      steps << "#{k} = 0 if #{k} < 0" << "#{k} = #{opts.size} if #{k} > #{opts.size}"
+      first.each_with_index { |x, i| steps << "#{x.name} = #{v}[#{i}]" }
+      extra = temp if q.rest
+      steps << "#{extra} = #{v}.size > #{need + opts.size} ? #{v}.size - #{need + opts.size} : 0" if extra
+      last.each_with_index { |x, i| steps << "#{x.name} = #{v}[#{first.size + i} + #{k}#{" + #{extra}" if extra}]" }
+      steps << "#{rest} = #{extra} > 0 ? #{v}[#{first.size} + #{k}, #{extra}] : []" if rest
+      # 値がある引数を先に入れてから、残りの既定値を左から順に計算する
+      opts.each_with_index { |x, i| steps << "#{x.name} = #{k} > #{i} ? #{v}[#{first.size + i}] : nil" }
+      names = (first + opts + last).map(&:name) + [*rest, v, k, *extra]
+      @edits[ps] = lambda do
+        all = steps + opts.each_with_index.map { |x, i| "#{x.name} = (#{text(x.value)}) if #{k} <= #{i}" }
+        "|#{t}; #{names.uniq.join(", ")}| #{all.join("; ")};#{" nil" if n.body.nil?}#{blank_lines(ps)}"
+      end
     end
 
     def spread(n, ps, params, split)

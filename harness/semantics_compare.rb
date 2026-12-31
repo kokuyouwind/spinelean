@@ -45,7 +45,7 @@ module SemanticsCompare
   end
 
   def compare(source)
-    before, status = output(source)
+    before, status = output(source, source)
     return [:stopped, nil] unless status == 0
 
     json = ProgramInput.ruby_json(JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false), "cruby")

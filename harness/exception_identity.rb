@@ -6,7 +6,8 @@
 # - 例外を作る式（`C.new`）と、`rescue` の節の変数: `nil.%conv("%exc_id", 値)`。番号がまだなければ、新しい番号をつける
 # - 値の `raise v`: `nil.%conv("%exc_old", v)`。番号のない例外なら、番号の決まらない印をつける。同じ例外を2度 `raise` したときに、
 #   捕まえたところで別々の番号がつかないようにするため
-# 番号のない例外と、番号の決まらない例外の `equal?` は、意味論の対象外のまま。
+# 番号のない例外と、番号の決まらない例外の `equal?` は、意味論の対象外のまま。`name` の印（harness/exception_names.rb）は番号と同じ場所に
+# 入るので、印のある例外には番号をつけない。
 module ExceptionIdentity
   module_function
 
@@ -61,12 +62,20 @@ module ExceptionIdentity
 
     n = node.transform_values { walk(_1) }
     case n[:t]
-    when "send", "new" then made?(n) || (n[:t] == "new" && @exceptions.include?(n[:class])) ? conv("%exc_id", n) : n
+    when "send" then named?(n) ? n.merge(args: [n[:args][0], bare(n[:args][1]), *n[:args].drop(2)]) : numbered(n)
+    when "new" then numbered(n)
     when "rescue" then n.merge(handlers: n[:handlers].zip(n[:arms]).map { |h, arm| handler(h, arm[:var]) })
     when "raise_v" then own?(n[:value]) ? n : n.merge(value: conv("%exc_old", n[:value]))
     else n
     end
   end
+
+  def numbered(n) = made?(n) || (n[:t] == "new" && @exceptions.include?(n[:class])) ? conv("%exc_id", n) : n
+
+  def named?(n) = n[:name] == "%exc" && n[:args][0][:v] == "named"
+
+  # 番号を外した値
+  def bare(n) = n[:name] == "%conv" && n[:args][0][:v] == "%exc_id" ? n[:args][1] : n
 
   # いま捕まえた例外をそのまま `raise` し直す内部の変数か、例外でないとわかる値か
   def own?(v) = v[:t] == "str" || (v[:t] == "var" && v[:name].start_with?("%"))

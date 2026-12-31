@@ -44,6 +44,7 @@ module SourceRewrite
 
     def call(n)
       as = n.arguments&.arguments || []
+      return mixed(n, as) if as.size > 1
       return unless as.size == 1 && as[0].is_a?(Prism::KeywordHashNode) && n.block.nil? && n.receiver && !n.safe_navigation? && !heredocs_in?(n)
       return if plain?(n, as[0].elements)
 
@@ -64,6 +65,16 @@ module SourceRewrite
       end
     end
 
+    # `K.new(*xs, **h)`。どちらか片方だけに値があるときは、その片方で作り、両方にあれば引数の数の例外になる
+    def mixed(n, as)
+      return unless n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && @shapes.key?(n.receiver.name) && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n)
+      return unless as.last.is_a?(Prism::KeywordHashNode) && as[0..-2].none?(Prism::ForwardingArgumentsNode)
+
+      (@mixed ||= []) << n.receiver.name
+      @used << n.receiver.name
+      @edits[n] = -> { "#{PREFIX}data_new_#{n.receiver.name}([#{as[0..-2].map { text(_1) }.join(", ")}], #{hash_text(as.last.elements)})" }
+    end
+
     # そのまま読める `a: 1` の並びか。new にメンバーの順でなく並べた形は、値を順に読んで Hash にまとめる
     def plain?(n, elements)
       return false unless elements.all? { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) }
@@ -76,7 +87,16 @@ module SourceRewrite
     def helper(name)
       members = @shapes[name]
       list = "[#{members.map { ":#{_1}" }.join(", ")}]"
-      "def #{PREFIX}data_#{name}(h); v = #{PREFIX}data_values(h, #{list}); #{name}.new(#{members.each_index.map { "v[#{_1}]" }.join(", ")}); end; "
+      "def #{PREFIX}data_#{name}(h); v = #{PREFIX}data_values(h, #{list}); #{name}.new(#{members.each_index.map { "v[#{_1}]" }.join(", ")}); end; " \
+        "#{mixed_helper(name, members) if @mixed&.include?(name)}"
+    end
+
+    def mixed_helper(name, members)
+      many = members.size
+      "def #{PREFIX}data_new_#{name}(xs, h); " \
+        "return(xs.empty? ? #{PREFIX}data_#{name}(h) : raise(ArgumentError, \"wrong number of arguments (given \#{xs.size + 1}, expected 0)\")) unless h.empty?; " \
+        "raise(ArgumentError, \"wrong number of arguments (given \#{xs.size}, expected #{many.zero? ? 0 : "0..#{many}"})\") if xs.size > #{many}; " \
+        "k = {}; [#{members.map { ":#{_1}" }.join(", ")}].each_with_index { |m, i| k[m] = xs[i] if i < xs.size }; #{PREFIX}data_#{name}(k); end; "
     end
 
     def common

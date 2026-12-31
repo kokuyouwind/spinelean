@@ -97,6 +97,7 @@ module SourceRewrite
 
     def convertible?(c, s)
       as = c.arguments&.arguments || []
+      return true if mixed?(c, s)
       return false if c.block || heredocs_in?(c) || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
       return false if (kh = keywords(c)) && !splat_hash?(kh.elements)
       return !kh || as.size == 1 && s.mode != :false || (kh.elements.any?(Prism::AssocNode) && !c.opening_loc.nil?) if s.mode != :true
@@ -104,9 +105,21 @@ module SourceRewrite
       as.size <= 1
     end
 
+    # `K.new(*xs, **h)`・`K.new(1, **h)`。どちらに値があるかは、動かすまで決まらない
+    def mixed?(c, s)
+      *front, kh = c.arguments&.arguments || []
+      kh.is_a?(Prism::KeywordHashNode) && front.any? && (s.mode == :true || front.any?(Prism::SplatNode) || kh.elements.none?(Prism::AssocNode)) && front.none?(Prism::ForwardingArgumentsNode) &&
+        splat_hash?(kh.elements) && c.block.nil? && !heredocs_in?(c)
+    end
+
     def rewrite_new(c, s)
       as = c.arguments&.arguments || []
       return if as.empty?
+
+      if mixed?(c, s)
+        @helpers.push(helper(s), mixed_helper(s))
+        return @edits[c] = -> { "__sr_new_mixed_#{s.name}([#{as[0..-2].map { text(_1) }.join(", ")}], #{hash_text(as.last.elements)})" }
+      end
 
       kh = keywords(c)
       if s.mode == :true ? true : (kh && as.size == 1 && s.mode != :false)
@@ -131,6 +144,13 @@ module SourceRewrite
       list = Array.new(at.max + 1)
       elements.zip(at) { |e, i| list[i] = e }
       list
+    end
+
+    def mixed_helper(s)
+      most = s.members.size
+      alone = { true: "return(__sr_new_#{s.name}(xs[0])) if xs.size == 1; raise(ArgumentError, \"wrong number of arguments (given \#{xs.size}, expected 0)\") if xs.size > 1; " }.fetch(s.mode, "")
+      "def __sr_new_mixed_#{s.name}(xs, h); #{"return(__sr_new_#{s.name}(h)) if xs.empty?; " if s.mode != :false}xs = xs + [h] unless h.empty?; " \
+        "#{alone}raise(ArgumentError, \"struct size differs\") if xs.size > #{most}; #{s.name}.new(#{Array.new(most) { "xs[#{_1}]" }.join(", ")}); end"
     end
 
     # CRuby はメッセージを C の文字列として作るので、名前に NUL があればその前で切れる

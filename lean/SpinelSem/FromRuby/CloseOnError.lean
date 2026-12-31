@@ -93,7 +93,7 @@ def IO.«__sr_library» : MethodDef where
 def IO.«initialize» : MethodDef where
   name := "initialize"
   params := ["data", "path", "reads", "writes", "appends", "binary", "pipe"]
-  body := (.seq (.ivarSet "@data" (.var "data")) (.seq (.ivarSet "@path" (.var "path")) (.seq (.ivarSet "@reads" (.var "reads")) (.seq (.ivarSet "@writes" (.var "writes")) (.seq (.ivarSet "@appends" (.var "appends")) (.seq (.ivarSet "@binary" (.var "binary")) (.seq (.ivarSet "@pipe" (.var "pipe")) (.seq (.ivarSet "@pos" (.int 0)) (.seq (.ivarSet "@ahead" (.int 0)) (.seq (.ivarSet "@version" (.int 0)) (.seq (.ivarSet "@lineno" (.int 0)) (.seq (.ivarSet "@sync" (.andOp (.var "pipe") (.var "writes"))) (.seq (.ivarSet "@closed" (.bool false)) (.ivarSet "@peer" .nil))))))))))))))
+  body := (.seq (.ivarSet "@data" (.var "data")) (.seq (.ivarSet "@path" (.ite (.isA (.var "path") "String") (.send (.interp [(.var "path")]) "%str_new" []) (.var "path"))) (.seq (.ivarSet "@reads" (.var "reads")) (.seq (.ivarSet "@writes" (.var "writes")) (.seq (.ivarSet "@appends" (.var "appends")) (.seq (.ivarSet "@binary" (.var "binary")) (.seq (.ivarSet "@pipe" (.var "pipe")) (.seq (.ivarSet "@pos" (.int 0)) (.seq (.ivarSet "@ahead" (.int 0)) (.seq (.ivarSet "@version" (.int 0)) (.seq (.ivarSet "@lineno" (.int 0)) (.seq (.ivarSet "@sync" (.andOp (.var "pipe") (.var "writes"))) (.seq (.ivarSet "@closed" (.bool false)) (.ivarSet "@peer" .nil))))))))))))))
 
 /-- `class IO` の `def __sr_path()` -/
 def IO.«__sr_path» : MethodDef where
@@ -638,11 +638,10 @@ def IO.«__sr_library» (call : Callee) : RubyM Value := do
 theorem IO.«__sr_library_eq» (call : Callee) : denote call CloseOnError.IO.«__sr_library».body = IO.«__sr_library» call := by
   simp only [CloseOnError.IO.«__sr_library», IO.«__sr_library», denote_unfold] <;> rfl
 
-set_option linter.unusedVariables false in
 /-- `class IO` の `def initialize(data, path, reads, writes, appends, binary, pipe)` を翻訳した Lean のコード。 -/
 def IO.«initialize» (call : Callee) : RubyM Value := do
   let _ ← ivarSet "@data" (← var "data")
-  let _ ← ivarSet "@path" (← var "path")
+  let _ ← ivarSet "@path" (← (if (← isAM "String" (← var "path")).truthy then (do dispatch call (← interp [← var "path"]) "%str_new" []) else (do var "path")))
   let _ ← ivarSet "@reads" (← var "reads")
   let _ ← ivarSet "@writes" (← var "writes")
   let _ ← ivarSet "@appends" (← var "appends")

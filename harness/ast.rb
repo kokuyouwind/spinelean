@@ -1338,9 +1338,35 @@ module SpinelAst
     @private_calls = private_call_names(root)
     @match_quiet = pattern_quiet?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
-    if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
+    if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio") && frozen_contents?(root, calls)
       raise Unsupported, "freeze in a program with StringIO"
     end
+  end
+
+  # StringIO の中身の String が凍結しうるか（docs/decisions/2027-01-01-argument-rest-stops.md）。凍結した String の上の StringIO は、CRuby では
+  # 初めから書けず、開いた後に凍結すると IOError になる。意味論は区別しない。
+  # どの StringIO もその場で作った String の上にあり、その String を取り出さないファイルか、凍結するのが配列などのリテラルだけのファイルなら凍結しない
+  def frozen_contents?(root, calls)
+    literals = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::RegularExpressionNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode]
+    symbols = !find_nodes(root, Prism::SymbolNode) { _1.is_a?(Prism::SymbolNode) && _1.unescaped == "freeze" }.empty?
+    only_containers = !symbols && !@uses_argv && !@uses_env && calls.all? { _1.name != :freeze || literals.include?(_1.receiver.class) }
+    return false if only_containers && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :-@ && _1.arguments.nil? }.empty?
+
+    made = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :StringIO }
+    library = find_nodes(root, Prism::ClassNode) { _1.is_a?(Prism::ClassNode) && _1.name == :FileData__sr }.flat_map { |k| find_nodes(k, Prism::CallNode) { _1.is_a?(Prism::CallNode) } }
+    asked = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of?].include?(n.name) }.flat_map { |n| n.arguments&.arguments.to_a }
+    asked += find_nodes(root, Prism::WhenNode) { _1.is_a?(Prism::WhenNode) }.flat_map(&:conditions)
+    known = made.map(&:receiver) + asked
+    names = find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :StringIO }
+    taken = find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? %i[string string= reopen].include?(n.name) && n.receiver && n.receiver.slice != "Files__sr" : n.is_a?(Prism::SymbolNode) && %w[string string= reopen].include?(n.unescaped) }
+    !names.all? { |n| known.any? { _1.equal?(n) } } || !taken.empty? || !made.all? { |n| library.any? { _1.equal?(n) } || own_text?(n) }
+  end
+
+  # StringIO.new に渡すのが、ほかに読む人のいない、作ったばかりの String か
+  def own_text?(call)
+    as = call.arguments&.arguments.to_a
+    text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+    as.empty? || (as.size == 1 && (text.(as[0]) || (as[0].is_a?(Prism::CallNode) && as[0].name == :+@ && text.(as[0].receiver))))
   end
 
   # 値オブジェクトのままでは意味論が値を決められないので、ヒープに置くクラスの名前（docs/decisions/2026-12-24-heap-objects.md）。

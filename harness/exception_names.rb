@@ -16,6 +16,9 @@ module ExceptionNames
               undef_method remove_method remove_const class_variable_get class_variable_set instance_variable_get instance_variable_set
               private_class_method public_class_method private public protected module_function remove_instance_variable private_constant attr attr_reader attr_writer attr_accessor inject reduce].freeze
 
+  # 渡した名前を表に残す関数（harness/source_rewrite_error_fields.rb）
+  MADE = "__sr_error_made"
+
   # いつも Symbol になっている名前（演算子など）
   SYMBOLS = (["[]", "[]="] + %w[+ - * / % ** < > <= >= == != ! <=> === << >> & | ^ ~ =~ +@ -@ call each to_s to_str to_ary to_a to_i coerce]).freeze
 
@@ -98,6 +101,9 @@ module ExceptionNames
 
   def exc_op(name, *args) = { t: "send", recv: { t: "nil" }, name: "%exc", args: [{ t: "str", v: name }, *args] }
 
+  # 印を外した値
+  def bare(n) = n[:t] == "send" && n[:name] == "%exc" && n[:args][0][:v] == "named" ? n[:args][1] : n
+
   def named(value) = exc_op("named", value, { t: "nil" })
 
   def walk(node)
@@ -112,6 +118,7 @@ module ExceptionNames
       { t: "raise_v", value: named({ t: "send", recv: { t: "nil" }, name: "%exc_new", args: [{ t: "str", v: n[:class] }, n[:msg]] }) }
     when "new" then @family.include?(n[:class]) ? named(n) : n
     when "send" then sent(n)
+    when "call" then n[:name] == MADE ? n.merge(args: n[:args].map { bare(_1) }) : n
     else n
     end
   end
