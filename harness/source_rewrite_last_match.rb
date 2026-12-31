@@ -21,7 +21,7 @@ module SourceRewrite
     FORWARD = %i[[] slice partition index].freeze
     BACKWARD = %i[rpartition].freeze
     BYTES = { byteindex: "match", byterindex: "rindex" }.freeze
-    NAMES = { :[] => "index", :start_with? => "start", :slice! => "cut", :[]= => "set", :=== => "eqq", :sub! => "sub_bang", :gsub! => "gsub_bang" }.freeze
+    NAMES = { :[] => "index", :index => "index_of", :start_with? => "start", :slice! => "cut", :[]= => "set", :=== => "eqq", :sub! => "sub_bang", :gsub! => "gsub_bang" }.freeze
     WRITERS = %i[[] []= slice slice! partition rpartition byteindex byterindex index rindex start_with? === match split sub gsub sub! gsub! scan =~].freeze
     # ブロックを呼ぶ前に `$~` を書くもの
     BLOCK_SETTERS = %i[sub gsub sub! gsub! scan].freeze

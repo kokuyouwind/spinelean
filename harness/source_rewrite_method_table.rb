@@ -304,6 +304,9 @@ module SourceRewrite
       # 上に取り消したメソッドがあるときの super は、メッセージが変わる
       raise GiveUp if @nodes.of(Prism::SuperNode, Prism::ForwardingSuperNode).any? { |n| (n.is_a?(Prism::SuperNode) || n.is_a?(Prism::ForwardingSuperNode)) && enclosing(n, Prism::DefNode)&.name == m }
 
+      # トップレベルの同じ名前の def があると、ast_private.rb が、足した例外の文を `private method 'm' called for …` に直してしまう
+      raise GiveUp if @nodes.grep(Prism::DefNode).any? { |d| d.name == m && d.receiver.nil? && @parent[@parent[d]].equal?(@root) }
+
       @dead << [r, m]
       who = if r.singleton then "#{r.space.is_a?(Prism::ClassNode) ? "class" : "module"} \#{#{shown("self.name")}}"
             else SINGLE[name] || "an instance of \#{#{shown("self.class")}}"
