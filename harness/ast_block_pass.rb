@@ -380,7 +380,7 @@ module SpinelAst
     return nil if arms.empty?
 
     lambda do |x, y = nil|
-      arms.reverse.reduce(public_only? ? { t: "send", recv: x, name: "__send__", args: [k, y].compact } : NO_SYMBOL) do |acc, (sym, e)|
+      arms.reverse.reduce(public_only? ? { t: "send", recv: x, name: "__send__", args: [public_mark, k, y].compact } : NO_SYMBOL) do |acc, (sym, e)|
         inner = [["__bp_y", y], ["__bp_x", x]].reduce(e) { |b, (n, v)| v ? { t: "seq", first: { t: "assign", name: n, value: v }, second: b } : b }
         { t: "if", cond: { t: "binop", op: "==", lhs: k, rhs: { t: "sym", v: sym } }, then: inner, else: acc }
       end
@@ -549,6 +549,9 @@ module SpinelAst
 
   # 名前で断られるメソッド（private・トップレベルの def を除く）のないファイルか
   def public_only? = !@growth_source.b.match?(PRIVACY)
+
+  # トップレベルの def と `initialize` は、書かなくても private。名前になりうるファイルでは、`__send__` に重ねる `:public_send`
+  def public_mark = ({ t: "sym", v: "public_send" } if @top_methods.any? || @growth_source.b.match?(/[:"']initialize\b/n))
 
   PRIVACY = /\b(?:private|protected|module_function|private_class_method)\b/n
 

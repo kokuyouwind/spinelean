@@ -368,7 +368,9 @@ module SourceRewrite
     def no_symbol(s, x, args)
       return NO_SYMBOL if code.match?(/\b(?:private|protected|private_class_method|module_function|method_missing)\b/n) || @own.include?(:__send__) || handed_blocks?
 
-      "(#{ARM}; #{x}.__send__(#{[s, *args].join(", ")}))"
+      # トップレベルの def と initialize は private で、`Symbol#to_proc` では呼べない
+      hidden = top_defs.any? || code.match?(/[:"']initialize\b/n)
+      "(#{ARM}; #{x}.__send__(#{[(":public_send" if hidden), s, *args].compact.join(", ")}))"
     end
 
     # `x.map` のようにブロックなしで Enumerator を作る名前と、`x.any?(y)` は、候補にしない（あるだけで PackedProcPass が諦める）
