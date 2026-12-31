@@ -2525,6 +2525,7 @@ module SpinelAst
     if class_body(@class_nodes[name]).grep(Prism::ConstantWriteNode).count { |k| k.name.to_s == kname } > 1
       raise Unsupported, "constant #{kname} assigned twice in class #{name} (#{loc(n)})"
     end
+    refuse_shadowing(n)
     check_later_functions(n, @class_nodes[name], defined_funcs)
     @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name,
              const_init: true, class_const: true }
@@ -2536,6 +2537,14 @@ module SpinelAst
     user = json_sends(v) & @class_methods
     raise Unsupported, "call of #{user.first} in a constant of a class body (#{loc(n)})" unless user.empty?
     { t: "expr", e: { t: "const_set", name: "#{name}::#{kname}", value: v } }
+  end
+
+  # クラスの本体の定数が、クラスやモジュールと同じ名前か。`M.new`・`rescue M`・`M::K` は、名前だけで外側のクラスを指すものとして読むので断る
+  def refuse_shadowing(n)
+    kname = n.name.to_s
+    return unless @class_nodes.key?(kname) || @module_defs.key?(kname) || CoreMethods::CONSTANTS.include?(kname)
+
+    raise Unsupported, "constant #{kname} of a class body that hides a class or module of the same name (#{loc(n)})"
   end
 
   # 式の中の、レシーバつきの呼び出しの名前
@@ -2920,6 +2929,7 @@ module SpinelAst
             kname = n.name.to_s
             raise Unsupported, "#{record_label(n.value)} in a module (#{loc(n)})" if record_call?(n.value)
             raise Unsupported, "constant #{kname} assigned twice in module #{name} (#{loc(n)})" if consts.any? { |c| c[:e][:t] == "const_set" && c[:e][:name] == "#{name}::#{kname}" }
+            refuse_shadowing(n)
             check_later_functions(n, node, defined_funcs)
             @ctx = { members: [], init: false, parent: nil, mname: nil, node: n, sfuncs: defined_funcs.dup, mod: name, const_init: true }
             begin

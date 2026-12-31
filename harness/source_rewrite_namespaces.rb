@@ -893,7 +893,12 @@ module SourceRewrite
     # at は、参照を読むところ
     def resolve(node, scopes, inherit: true, at: node)
       if node.is_a?(Prism::ConstantReadNode)
-        scopes.each { |s| e = made(s + [node.name], at) and return e }
+        scopes.each_with_index do |s, i|
+          e = made(s + [node.name], at) or next
+          raise GiveUp if later?(e, at) && [*scopes.drop(i + 1), []].any? { |t| @table.key?(t + [node.name]) }
+
+          return e
+        end
         return (inherit && scopes.first && inherited_const(@table[scopes.first], node.name, at)) || top_const(node.name, at, inherit)
       end
       return top_const(node.name, at, inherit) if node.parent.nil?
@@ -919,6 +924,9 @@ module SourceRewrite
       e = @table[path] or return
       e if !in_order?(at) || made_at(e) <= at.location.start_offset
     end
+
+    # メソッドなどの中の at が、e のできる前にも動きうるか。外側に同じ名前があれば、それまではそちらを読む
+    def later?(e, at) = !in_order?(at) && made_at(e) > at.location.start_offset
 
     # e ができる位置。代入は右辺を計算した後、クラスは superclass を読んだ後
     def made_at(e)
