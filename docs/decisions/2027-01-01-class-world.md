@@ -37,6 +37,13 @@ Spinel のテストのうち読む側で止まる題材1,885本は、書き換�
 
 16台のビルドは、証明が壊れていても Actions の印が成功になる。通ったかは、手元に戻した成果物で `lake build` を流して確かめる。
 
+最後の版で確かめたこと（`lake build`、`scripts/check-proofs.sh`、`scripts/statement-diff.sh` と同じ比べ方）:
+
+- 2,719個のジョブが全部通り、凍結した主張13個に証明がある。公理は `propext`・`Classical.choice`・`Quot.sound` だけ
+- 前からある名前22,456個のうち、型が変わったのは39個。どれも `HeapObj` に種類を足したために Lean が作り直したもの（`sizeOf_spec`・`casesOn`・
+  `eq_def` など）で、手で書いた定理の主張は1つも変わっていない
+- `make check-pr` と `make check` は流していない
+
 ## 新しい読み方のプログラムの証明
 
 `ClassWorldTrial.lean` に、継承・`attr_reader`・`super` を使うプログラムの例を置いた。
