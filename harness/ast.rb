@@ -996,6 +996,7 @@ module SpinelAst
     root = root.accept(AliasExpander.new(@problems)) if source.b.include?("alias")
     stmts = root.statements.body
     @pass_root = root
+    @shadow_reads = nil
     @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
@@ -2539,12 +2540,37 @@ module SpinelAst
     { t: "expr", e: { t: "const_set", name: "#{name}::#{kname}", value: v } }
   end
 
-  # クラスの本体の定数が、クラスやモジュールと同じ名前か。`M.new`・`rescue M`・`M::K` は、名前だけで外側のクラスを指すものとして読むので断る
+  # クラスの本体の定数 n が、クラスやモジュールと同じ名前で、本体の中（継承や include で見えるところも）の `M.new`・`M.f`・`rescue M`・`M::K`・
+  # `class X < M` が、外側のクラスではなく n の値を指すか。読む側は、これらを名前だけで外側のクラスと読むので断る
   def refuse_shadowing(n)
     kname = n.name.to_s
-    return unless @class_nodes.key?(kname) || @module_defs.key?(kname) || CoreMethods::CONSTANTS.include?(kname)
+    core = CoreMethods::CONSTANTS.include?(kname)
+    return unless core || @class_nodes.key?(kname) || @module_defs.key?(kname)
 
-    raise Unsupported, "constant #{kname} of a class body that hides a class or module of the same name (#{loc(n)})"
+    @shadow_reads ||= shadow_reads(@pass_root)
+    r = @shadow_reads.fetch(kname, []).find { |use| !(core && use == :path) } or return
+    raise Unsupported, "constant #{kname} of a class body that hides a class or module of the same name, read as a class (#{r}, #{loc(n)})"
+  end
+
+  # クラスやモジュールの本体の中で、定数をクラスの名前として読むところ。名前ごとの、読み方の並び
+  def shadow_reads(root)
+    out = Hash.new { |h, k| h[k] = [] }
+    own = find_nodes(root, Prism::DefNode) { _1.is_a?(Prism::DefNode) }.to_set(&:name)
+    note = ->(e, use) { out[e.name.to_s] |= [use] if e.is_a?(Prism::ConstantReadNode) }
+    walk = lambda do |n, inside|
+      if inside
+        case n
+        when Prism::CallNode then note.(n.receiver, :call) if n.name == :new || !Class.method_defined?(n.name) || own.include?(n.name)
+        when Prism::RescueNode then n.exceptions.each { |e| note.(e, :rescue) }
+        when Prism::ConstantPathNode then note.(n.parent, :path)
+        when Prism::ClassNode then note.(n.superclass, :superclass)
+        end
+      end
+      inside ||= n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode)
+      n.compact_child_nodes.each { |c| walk.(c, inside) }
+    end
+    walk.(root, false)
+    out
   end
 
   # 式の中の、レシーバつきの呼び出しの名前
