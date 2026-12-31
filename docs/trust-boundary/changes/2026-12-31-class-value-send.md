@@ -35,4 +35,8 @@ docs/decisions/2026-12-31-class-value-send.md
   片方がクラスの定数の `<`・`<=`・`>`・`>=` を、左辺がクラスかで分ける
 - `harness/ast_class_body.rb`: 名前だけで呼ばれうるクラスの関数も、下のクラスに写す
 - `harness/source_rewrite_module_values.rb`: クラスに変えたモジュールに、印の関数 `__sr_module` をつける
+- `harness/source_rewrite_send.rb`・`harness/ast_block_pass.rb`: `Symbol#to_proc` などの public の呼び出しは、private の名前がありうるファイルでは
+  `__send__(:public_send, …)` に書く
+- 前からある誤りの直し: `source_rewrite_handed_blocks.rb`（代入した定数の `new` のブロック）、`source_rewrite_range_walk.rb`（`each_cons` の大きさ）、
+  `source_rewrite_enum_for.rb`（後に書いたクラスの定数）
 - 検査: `class-value-check`（`harness/class_value_check.rb`）
