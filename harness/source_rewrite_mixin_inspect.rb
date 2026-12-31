@@ -41,7 +41,7 @@ module SourceRewrite
       end
       defs.each { |d| at = d.name_loc; @edits[d] = -> { "#{render(d.location.start_offset, at.start_offset, [])}#{name(module_of(d).name)}#{render(at.end_offset, d.location.end_offset, d.compact_child_nodes)}".b } }
       # 自分の inspect の super は、モジュールの inspect を呼ぶ
-      raise GiveUp if added.any? { |c, _| own?(c) && descendants(c).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } }
+      raise GiveUp if added.any? { |c, _| own_defs(c).any? { |d| [c, d].any? { |k| descendants(k).any? { |x| x.is_a?(Prism::SuperNode) || x.is_a?(Prism::ForwardingSuperNode) } } } }
       added.each { |c, (call, m)| @edits[call] = -> { "#{inner(call)}; def inspect#{mods.any? { |k, d| k.name == m && d.parameters } ? "(*a) = #{name(m)}(*a)" : " = #{name(m)}"}" } unless own?(c) || above(c).any? { |k| added.key?(k) && added[k][1] == m } }
     rescue GiveUp
       @edits.clear
@@ -66,9 +66,14 @@ module SourceRewrite
       ups + ups.flat_map { above(_1) }
     end
 
-    # 自分の inspect を持つクラス（開き直したものも見る）
+    # include したときに、自分の inspect をもう持つクラスか。後で開き直して足す inspect は、ここに置くものを上書きするので数えない
     def own?(c)
-      @nodes.grep(Prism::DefNode).any? do |d|
+      own_defs(c).any? { |d| !(@parent[@parent[d]].is_a?(Prism::ClassNode) && d.location.start_offset > c.location.end_offset) }
+    end
+
+    # c と同じクラスの本体（開き直したものも）に書いた inspect
+    def own_defs(c)
+      @nodes.grep(Prism::DefNode).select do |d|
         d.name == :inspect && d.receiver.nil? && enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode).then { |k| k.is_a?(Prism::ClassNode) && k.name == c.name }
       end
     end

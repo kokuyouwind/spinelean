@@ -1098,6 +1098,7 @@ module SourceRewrite
       return "#{PREFIX}copy_#{name}(#{r})" if copied?(name) && args.empty? && block.nil?
       # `alias_method :get, :[]` に、`*xs` などを渡す
       return "#{r}.#{name}(#{args})#{block}" if args.is_a?(String) && OPERATORS.include?(name)
+      return native_find(r, name, args, block) if @finds&.key?(name) && !args.empty?
       return "#{PREFIX}core_inspect_in(#{r})" if name == :inspect && @spelled && args.empty? && block.nil?
       return "#{PREFIX}core_to_s(#{r})" if name == :to_s && @spelled && @groups.key?(:inspect) && args.empty? && block.nil?
       return kept_copy(r, name, "#{r}.#{name}#{"(#{Array(args).join(", ")})" unless args.empty?}#{block}") unless OPERATORS.include?(name)
@@ -1117,6 +1118,14 @@ module SourceRewrite
       when :<=> then redefined?(:<=>) ? "#{PREFIX}core_compare(#{r}, #{args[0]})" : "(#{r} <=> #{args[0]})"
       else "(#{r} #{name} #{args[0]})"
       end
+    end
+
+    # `==` を定義し直したファイルの、組み込みの include?・member?・index。配列は、要素の `==` を前から呼ぶ
+    def native_find(r, name, args, block)
+      raise GiveUp if block || args.is_a?(String)
+      return "#{r}.#{name}(#{args.join(", ")})" unless args.size == 1
+
+      "#{PREFIX}core_#{FINDS[name]}(#{r}, #{args[0]})"
     end
 
     # name を定義し直したか（private にしただけなら、組み込みの操作は前と同じ）

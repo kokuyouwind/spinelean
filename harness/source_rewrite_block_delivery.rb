@@ -246,10 +246,26 @@ module SourceRewrite
         as_block(n, lambda)
       elsif %i[map collect].include?(n.name) && form[0] > 2 && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         stop_if(n, "%s.is_a?(Hash)")
+      elsif %i[map collect].include?(n.name) && form == PAIR && struct_steps? && !fixed_values?(r)
+        stop_if(n, "%s.is_a?(Enumerator)")
       elsif FORCED.include?(n.name) && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         unsure(n, r, form)
       end
     end
+
+    # 必須の引数が2つだけの形
+    PAIR = [2, 0, false, false].freeze
+
+    # Struct のブロックなしの each_pair（組を配列にまとめて1つ渡す Enumerator）が、ファイルのどこかにありうるか。CRuby の map と find は、
+    # その組を、必須の引数が2つの lambda には2つに分けて渡す
+    def struct_steps?
+      @struct_steps ||= @src.include?("Struct") && (@nodes.grep(Prism::CallNode).any? { |x| blockless?(x, %i[each_pair]) && !resolve(x.receiver).is_a?(Prism::HashNode) } ||
+                                                    @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == "each_pair" }) ? :yes : :no
+      @struct_steps == :yes
+    end
+
+    # 文面からわかる、配列・Range・Hash か
+    def fixed_values?(r) = r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::RangeNode) || r.is_a?(Prism::HashNode)
 
     # 配列の zip は組を1つ、必須の引数が2つ以上の lambda には2つに分けて渡す。ほかの受け手の zip は、いつも proc のように呼ぶ
     def whole_zip?(r, form) = r.is_a?(Prism::RangeNode) || blockless?(r, SHARED + TWO_VALUES) || r.is_a?(Prism::ArrayNode) && form[0] == 2 && form[3]
@@ -258,7 +274,8 @@ module SourceRewrite
     def unsure(n, r, form)
       tests = []
       tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
-      tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != [2, 0, false, false]
+      tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != PAIR
+      tests << "%s.is_a?(Enumerator)" if %i[find detect].include?(n.name) && form == PAIR && struct_steps?
       tests << "!%s.is_a?(Array)" if n.name == :zip
       tests << "%s.is_a?(Array)" if n.name == :zip && form[0] > 1 && form[3]
       stop_if(n, tests.uniq.join(" || ")) if tests.any? && !called_class?(r)
@@ -319,7 +336,8 @@ module SourceRewrite
 
         tests = []
         tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
-        tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != [2, 0, false, false] }
+        tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != PAIR }
+        tests << "%s.is_a?(Enumerator)" if %i[find detect].include?(n.name) && forms.include?(PAIR) && struct_steps?
         tests << "!%s.is_a?(Array)" if n.name == :zip
         tests << "%s.is_a?(Array)" if n.name == :zip && forms.any? { |f| f[0] > 1 && f[3] }
         return if tests.empty? || r.is_a?(Prism::ArrayNode) && n.name != :zip
@@ -327,10 +345,12 @@ module SourceRewrite
         stop_if(n, "(#{tests.uniq.join(" || ")})", loose)
       elsif n.name == :to_h && forms.any? { _1 != [2, 0, false, false] }
         stop_if(n, "(%s.is_a?(Array)#{" || %s.is_a?(Struct)" if @src.include?("Struct")})", loose)
-      elsif %i[map collect].include?(n.name) && (many = forms.select { _1[0] >= 2 && _1 != [2, 0, false, false] }).any? && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
+      elsif %i[map collect].include?(n.name) && (many = forms.select { _1[0] >= 2 && _1 != PAIR }).any? && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         # Hash と、Hash の each の Enumerator は、必須の引数が2つ以上の lambda に、組を2つに分けて渡す
-        wide_form = many.any? { _1[3] } ? "" : " && #{k}.arity != 2"
+        wide_form = many.any? { _1[3] } || forms.include?(PAIR) && struct_steps? ? "" : " && #{k}.arity != 2"
         stop_if(n, "%s.is_a?(Hash) || %s.is_a?(Enumerator)", "#{loose}#{wide_form} && (#{k}.arity > 1 || #{k}.arity < -2)")
+      elsif %i[map collect].include?(n.name) && forms.include?(PAIR) && struct_steps? && !fixed_values?(r)
+        stop_if(n, "%s.is_a?(Enumerator)", "#{loose} && #{k}.arity == 2")
       end
     end
 

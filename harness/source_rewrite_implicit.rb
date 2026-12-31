@@ -434,20 +434,30 @@ module SourceRewrite
       raise GiveUp if @stage.keys.any? { |n| n.is_a?(Prism::CallNode) && n.name == :== } || code.match?(/\b(?:Struct|Data|Set|to_str)\b|\bdef !/n)
       raise GiveUp if @nodes.grep(Prism::CallNode).any? { |n| n.name == :!= }
 
-      @nodes.grep(Prism::CallNode).each { |n| found_call(n) if %i[include? member? index].include?(n.name) && n.receiver && !@groups.key?(n.name) }
+      # 同じ名前を定義し直していれば、呼び分ける関数が、組み込みの値の枝で下の関数を呼ぶ（`native_find`）。組み込みの値とわかる
+      # 受け手への呼び出しは、呼び分けずに残っている（`@edits` にない）ので、ここで書き出す
+      own = FINDS.keys.select { @groups.key?(_1) }
+      raise GiveUp if own.any? && code.match?(LAZY_FINDS)
+
+      own.each { |name| (@finds ||= {})[name] = true }
+      @nodes.grep(Prism::CallNode).each { |n| found_call(n) if FINDS.key?(n.name) && n.receiver && !(@groups.key?(n.name) && @edits.key?(n)) }
     end
+
+    # 配列の要素の `==` を前から呼ぶメソッドと、代わりの関数の名前
+    FINDS = { include?: :include, member?: :member, index: :index }.freeze
+    # 配列のほかにも要素の `==` を呼ぶ受け手があるファイル
+    LAZY_FINDS = /\b(?:Enumerable|Enumerator|lazy|to_enum|enum_for)\b/n
 
     # `xs.include?(x)`・`xs.index(x)`。配列は、要素の `==` を前から呼ぶ
     def found_call(n)
       as = n.arguments&.arguments || []
       return if n.block || text_literal?(n.receiver) || (n.name == :index && as.size != 1)
-      raise GiveUp if as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || n.safe_navigation? || code.match?(/\b(?:Enumerable|Enumerator|lazy|to_enum|enum_for)\b/n)
+      raise GiveUp if as.size != 1 || as[0].is_a?(Prism::SplatNode) || as[0].is_a?(Prism::KeywordHashNode) || n.safe_navigation? || code.match?(LAZY_FINDS)
 
       raise GiveUp if n.name == :index && last_match_beside?(n, as[0])
 
-      kind = n.name == :index ? :index : :include
-      (@finds ||= {})[kind] = true
-      spell(n) { "#{PREFIX}core_#{kind}(#{argument_text(n.receiver)}, #{argument_text(as[0])})" }
+      (@finds ||= {})[n.name] = true
+      spell(n) { "#{PREFIX}core_#{FINDS[n.name]}(#{argument_text(n.receiver)}, #{argument_text(as[0])})" }
     end
 
     # 文面の `a <=> b` は、呼び分ける関数が、足した定義か __sr_core_compare を呼ぶ
@@ -593,7 +603,7 @@ module SourceRewrite
         out[:==] = "#{"def #{PREFIX}core_same(r, x); return true if r.equal?(x); return false if r.size != x.size; i = 0; while i < r.size; return false unless r[i].equal?(x[i]) || #{fn}(r[i], x[i]); i += 1; end; true; end; " if rows}def #{PREFIX}core_equal(r, x) = #{array}r.is_a?(Array) || r.is_a?(Hash) || r.is_a?(Range) || r.is_a?(Exception) ? " \
                    "#{PREFIX}out_of_model(\"== of a value that compares its parts\") : " \
                    "#{numbers}r == x"
-        out[:==] += (@finds || {}).keys.map { |f| "; def #{PREFIX}core_#{f}(r, x) = r.is_a?(Array) ? r.#{f == :index ? "index" : "any?"} { |v| v.equal?(x) || #{fn}(v, x) } : r.#{f == :index ? "index" : "include?"}(x)" }.join
+        out[:==] += (@finds || {}).keys.map { |f| "; def #{PREFIX}core_#{FINDS[f]}(r, x) = r.is_a?(Array) ? r.#{f == :index ? "index" : "any?"} { |v| v.equal?(x) || #{fn}(v, x) } : r.#{f}(x)" }.join
       end
       if @groups.key?(:<=>)
         # 組み込みの `<=>`。文字列は、文字列でない右辺の `<=>` を呼んで符号を逆にする。配列は要素の `<=>` を前から呼ぶ
