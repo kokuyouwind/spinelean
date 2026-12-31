@@ -62,7 +62,9 @@ module SourceRewrite
       when Prism::MultiWriteNode then multi_store(n)
       when Prism::IndexOrWriteNode then index_or(n)
       when Prism::ForwardingSuperNode then written_super(n)
-      when Prism::DefNode then n.receiver.is_a?(Prism::SelfNode) ? class_super(n) : unused_singleton(n)
+      when Prism::DefNode
+        unused_forward(n)
+        n.receiver.is_a?(Prism::SelfNode) ? class_super(n) : unused_singleton(n)
       when Prism::IfNode then jit(n)
       when Prism::GlobalVariableReadNode then global(n)
       when Prism::KeywordHashNode then repeated_keys(n)
@@ -401,6 +403,15 @@ module SourceRewrite
       raise GiveUp unless n.block.nil? && ps.keywords.empty? && ps.keyword_rest.nil? && ps.block.nil? && (ps.rest.nil? || ps.rest.is_a?(Prism::RestParameterNode) && ps.rest.name) && (ps.requireds + ps.posts).all?(Prism::RequiredParameterNode)
 
       @edits[n] = -> { "super(#{[*ps.requireds, *ps.optionals].map(&:name).push(*("*#{ps.rest.name}" if ps.rest), *ps.posts.map(&:name)).join(", ")})" }
+    end
+
+    # `def f(a, ...) = a` のように、受け取った残りの引数をどこにも渡さない `...`。`*, **` と書いても、受け取る引数は同じ
+    def unused_forward(d)
+      rest = d.parameters&.keyword_rest
+      return unless rest.is_a?(Prism::ForwardingParameterNode) && !code.match?(/\.parameters\b/n)
+      return if descendants(d).any? { |x| x.is_a?(Prism::ForwardingArgumentsNode) || x.is_a?(Prism::ForwardingSuperNode) }
+
+      @edits[rest] = -> { "*, **" }
     end
 
     # `class B < A; def self.f(...) = super; end`。A の f が self を使わず、数の決まった引数だけを取るなら、`A.f(a, b)` と同じ

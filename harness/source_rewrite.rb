@@ -860,8 +860,10 @@ module SourceRewrite
       end
     end
 
-    # 同じ書いたキーが2回ある（CRuby は組を先に1つにまとめるので、順番が変わる）
+    # 同じ書いたキーが2回ある（CRuby は組を先に1つにまとめるので、順番が変わる。`**h` もあれば、左から順に Hash に入れるのと同じ）
     def repeated_keys?(elements)
+      return false if elements.any?(Prism::AssocSplatNode)
+
       keys = elements.grep(Prism::AssocNode).map { _1.key.is_a?(Prism::SymbolNode) ? _1.key.unescaped : _1.key.slice }
       keys.uniq.size != keys.size
     end
@@ -2255,6 +2257,7 @@ require_relative "source_rewrite_number_convert"
 require_relative "source_rewrite_object_ids"
 require_relative "source_rewrite_operators"
 require_relative "source_rewrite_own_exec"
+require_relative "source_rewrite_own_freeze"
 require_relative "source_rewrite_own_names"
 require_relative "source_rewrite_own_new"
 require_relative "source_rewrite_pack"
@@ -2451,6 +2454,7 @@ module SourceRewrite
     VisibilityPass,      # `private`・`protected`・`public`・`private_class_method`（source_rewrite_visibility.rb）
     ClassNamePass,       # （2回目。上の段が private などを消した後の `K.send(:f)`）
     ProcSamePass,        # 別々に作った Proc どうしの `equal?`（source_rewrite_proc_same.rb）
+    OwnFreezePass,       # クラスが自分で定義する `freeze`・`frozen?`（source_rewrite_own_freeze.rb）
     CopyPass,            # ふつうのクラスと Struct のオブジェクトの `dup`・`clone` と `initialize_copy`（source_rewrite_copies.rb）
     OwnNewPass,          # クラスが自分で定義する `def self.new`・`def self.allocate` と、`C.allocate`（source_rewrite_own_new.rb）
     InheritedAliasPass,  # 上のクラスや前に開いた本体のメソッドの `alias`（source_rewrite_top_names.rb）

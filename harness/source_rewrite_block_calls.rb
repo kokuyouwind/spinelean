@@ -7,6 +7,7 @@ module SourceRewrite
   # ブロックを渡す組み込みの呼び出しの残り（docs/decisions/2026-12-27-block-forms.md）。定義は library_sources/block_calls.rb。
   #
   #   Array.new(3, &b)・Hash.new(&b)・proc(&b)・loop(&b)  → __sr_array_by([3], b)・__sr_hash_by(b)・__sr_proc_of(b)・__sr_loop_by(b)
+  #   Array.new(*xs)                                        → __sr_array_by([*xs], nil)
   #   Array.new(n, v) { |i| … }                             → Array.new(__sr_array_size(n), v を計算) { |i| … }
   #   s.scrub { |x| … }                                     → __sr_scrub(s) { |x| … }
   class BlockCallPass < Pass
@@ -19,7 +20,7 @@ module SourceRewrite
     private
 
     def plan
-      calls = @nodes.grep(Prism::CallNode).select { |n| n.block && kind(n) }
+      calls = @nodes.grep(Prism::CallNode).select { |n| (n.block || counted?(n)) && kind(n) }
       return if calls.empty? || helpers_redefined? || code.match?(/\b(?:BasicObject|method_missing)\b/n)
 
       @used = []
@@ -41,6 +42,9 @@ module SourceRewrite
       elsif %i[scrub scrub!].include?(n.name) && !defined_names.include?(n.name) then n.name
       end
     end
+
+    # ブロックのない `Array.new(*xs)`。引数の数は、動かすまで決まらない
+    def counted?(n) = n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :Array && n.arguments&.arguments.to_a.any?(Prism::SplatNode)
 
     # このファイルが、クラスの `new` か initialize を変えうるか
     def reopened?(name) = @nodes.of(Prism::ClassNode, Prism::ConstantWriteNode).any? { |c| c.name == name && !stand_in?(c) } || defined_names.include?(:new)
@@ -73,6 +77,7 @@ module SourceRewrite
 
     def array(n, as, passed)
       return if as.any?(Prism::KeywordHashNode)
+      return use(n, :array_by) { "#{PREFIX}array_by([#{as.map { text(_1) }.join(", ")}], nil)" } if n.block.nil?
 
       if passed && (s = n.block.expression).is_a?(Prism::SymbolNode)
         return unless as.size == 1 && !as[0].is_a?(Prism::SplatNode) && s.unescaped.match?(/\A[a-z_]\w*[?!]?\z/)

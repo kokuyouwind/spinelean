@@ -742,9 +742,21 @@ module SourceRewrite
       end
     end
 
+    # 凍結した File や Dir は、書き込みや読み込みが FrozenError になる。代わりのクラスは凍結を写さないので、凍結するところで止める
+    LITERALS = [Prism::StringNode, Prism::InterpolatedStringNode, Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::RegularExpressionNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode].freeze
+
+    def freezing(n)
+      raise GiveUp if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? @reopened.any? : n.safe_navigation? || heredocs_in?(n)
+      return if n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) || LITERALS.include?(n.receiver.class) || n.arguments
+
+      (@helpers ||= []) << :"#{PREFIX}freezable"
+      @edits[n] = -> { "Files__sr.#{PREFIX}freezable(#{text(n.receiver)}).freeze" }
+    end
+
     def call(n)
       as = n.arguments&.arguments.to_a
-      if n.receiver.nil?
+      if n.name == :freeze then freezing(n)
+      elsif n.receiver.nil?
         case n.name
         when :require then @edits[n] = -> { "nil" } if as[0].is_a?(Prism::StringNode) && ["tmpdir", "stringio", "io/wait", *("socket" if sockets?)].include?(as[0].unescaped)
         when :open
