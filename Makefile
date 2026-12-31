@@ -153,6 +153,7 @@ check-multi: class-body-check
 check-multi: class-form-check
 check-multi: class-statement-check
 check-multi: class-stop-check
+check-multi: class-value-check
 check-multi: clock-value-check
 check-multi: constant-block-check
 check-multi: constant-lookup-check
@@ -1086,6 +1087,12 @@ bare-call-check: $(LEAN_DEP)
 .PHONY: error-fields-check
 error-fields-check: $(LEAN_DEP)
 	$(CRUBY) harness/error_fields_check.rb
+
+# クラスの値への send・include?・大小の比較、initialize の呼び直し、send で呼ぶ Object のメソッドの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-31-class-value-send.md）
+.PHONY: class-value-check
+class-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_value_check.rb
 
 # Symbol でない札の catch / throw、例外の name、Range の cover?・step・% の、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-30-exception-range-rest.md）

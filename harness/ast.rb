@@ -1359,9 +1359,19 @@ module SpinelAst
     needs = inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if !identity && @growth_source.b.match?(/(?<![.\w])instance_variable_set|variable(?=[_"'].*set)|\binstance(?=_?["'#])/n) && @growth_source.b.match?(/\b(?:send|__send__|public_send)\b/n)
     # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
     needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
+    # 作った後に initialize をもう一度呼びうるファイルでは、同じオブジェクトを書き換える
+    needs |= inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if calls_initialize?(root)
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
     needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
     needs - writers
+  end
+
+  # def・undef・可視性の宣言のほかに、`initialize` の名前を書いた呼び出しがあるか
+  def calls_initialize?(root)
+    @growth_source.b.match?(/(?<!def )\binitialize\b/n) && find_nodes(root, Prism::CallNode) { |n|
+      n.is_a?(Prism::CallNode) && (n.name == :initialize || %i[send __send__ public_send].include?(n.name) &&
+        (a = n.arguments&.arguments&.first) && (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped == "initialize")
+    }.any?
   end
 
   # `{ C.new(…) => v }`・`h[C.new(…)] = v`・`s.add(C.new(…))` の C のうち、`hash` を定義していないもの
@@ -4367,6 +4377,10 @@ module SpinelAst
       # 変数 % 整数のリテラルは、何度読んでも同じなので、そのまま書く
       return lhs[:t] == "var" && rhs[:t] == "int" ? split.(lhs, rhs) : with_held(lhs, rhs, &split)
     end
+    # クラスの値の `k < A` は `Class#<` を呼ぶ。二項演算はクラスを比べないので、左辺がクラスかを動かして分ける
+    if %w[< <= > >=].include?(op) && [lhs, rhs].any? { class_value_json?(_1) }
+      return with_held(lhs, rhs) { |l, r| { t: "if", cond: { t: "is_a", recv: l, class: "Class" }, then: { t: "send", recv: l, name: op, args: [r] }, else: node.(l, r) } }
+    end
     return node.(lhs, rhs) unless op == "+" && adds_enumerators?
 
     # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
@@ -4374,6 +4388,9 @@ module SpinelAst
       { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) }
     end
   end
+
+  # クラスの定数を値として読む形か
+  def class_value_json?(e) = e[:t] == "assign" ? class_value_json?(e[:value]) : e[:t] == "send" && e[:name] == "%conv" && e[:args].size == 2 && e[:args][0] == { t: "str", v: "%class_const" }
 
   # その場で使い切らない Range の値を作る書き方があるか。呼び出しの受け手・`[]` の引数・`when` の模様・`for` の列に書いた Range は、
   # `%` の左辺に届かない。`%` を持つクラスか、Range を継承したクラスがあれば、これまでどおり二項演算に読む
@@ -5752,10 +5769,12 @@ module SpinelAst
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       if @ctx && @ctx[:members].include?(name)
         return { t: "send", recv: { t: "self" }, name: "%vcall", args: [{ t: "sym", v: name }] } if late_vcall?(node, name)
+        return reinit_send(true, { t: "self" }, args) || { t: "send", recv: { t: "self" }, name:, args: } if name == "initialize"
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
       # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
       if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name) && !(node.variable_call? && !Object.const_get(@ctx[:builtin]).method_defined?(name))
+        return reinit_send(true, { t: "self" }, args) || { t: "send", recv: { t: "self" }, name:, args: } if name == "initialize"
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
       # `print`・`format`・`sprintf`・`printf`（docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
@@ -6036,6 +6055,8 @@ module SpinelAst
         { t: "if", cond: { t: "if", cond: { t: "is_a", recv: r, class: "Array" }, then: { t: "is_a", recv: a, class: "Enumerator" }, else: { t: "false" } },
           then: { t: "send", recv: r, name: "%aref_seq", args: [a] }, else: { t: "send", recv: r, name:, args: [a] } }
       end
+    elsif name == "initialize" && node.block.nil? && (sent = reinit_send(node.receiver.is_a?(Prism::SelfNode), recv, args))
+      sent
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
@@ -6044,6 +6065,13 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # できているオブジェクトの `initialize(...)`・`self.initialize(...)` は `send(:initialize, ...)`、受け手を書いた `o.initialize(...)` は
+  # private なので `public_send` と同じ（意味論の reinitCall?）。自作の `send` があれば nil
+  def reinit_send(own, recv, args)
+    name = own ? "__send__" : "public_send"
+    { t: "send", recv:, name:, args: [{ t: "sym", v: "initialize" }, *args] } unless @class_methods.include?(name)
   end
 
   BUILTIN_LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::StringNode, Prism::InterpolatedStringNode].freeze
