@@ -187,6 +187,10 @@ json = loop do
   stopped = run_lean(json, "cruby", timeout: 300)
   break json unless stopped.exc == "LeanOutOfModel"
 
+  # 止まる前までの出力は、除く前に CRuby と比べる
+  before = run_cruby(path, timeout: 60)
+  abort "regexp-check: 止まる前の出力が CRuby と違う\n  CRuby: #{before.stdout[0, stopped.stdout.size][-300..]}\n  意味論: #{stopped.stdout[-300..]}" unless before.stdout.start_with?(stopped.stdout)
+
   at = stopped.stdout[/.*^case (\d+)$/m, 1]
   cases.reject! { _1.start_with?("def c#{at}\n") } or break json
   cut += 1

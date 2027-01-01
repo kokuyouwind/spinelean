@@ -30,7 +30,7 @@ module SpinelAst
   # 正しくない正規表現の RegexpError を受け止めうるファイルは、RegexpError のクラスを足した文面（source_rewrite_small_calls.rb の
   # CoreErrorPass）で読む。意味論は組み込みの RegexpError のすぐ上のクラスを知らないので、そのまま読むと `rescue => e` を素通りする
   def regexp_error_class(node)
-    return if !@growth_source.b.match?(/\brescue\b/n) || @class_names.include?("RegexpError")
+    return if @class_names.include?("RegexpError") || find_nodes(@pass_root, Prism::RescueNode, Prism::RescueModifierNode) { true }.empty?
 
     raise Unsupported, "a regexp made at run time where RegexpError may be rescued (#{loc(node)})"
   end
