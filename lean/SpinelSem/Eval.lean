@@ -7293,9 +7293,10 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     | .obj d fs =>
       if op = .mul ∧ numNotInt (.obj d fs) = true ∧ (c = "String" ∨ c = "Array") then timesNumO mode c a (.obj d fs) st
       else liftE st (evalBinOp mode op (.ref c a) (.obj d fs))
-    | w =>
-      if op = .mod ∧ c = "String" then strBinO mode op (strDeref st.heap (.ref c a)) w st
-      else liftE st (evalBinOp mode op (.ref c a) w)
+    | .sym x =>
+      if op = .mod ∧ c = "String" then strBinO mode op (strDeref st.heap (.ref c a)) (.sym x) st
+      else liftE st (evalBinOp mode op (.ref c a) (.sym x))
+    | w => liftE st (evalBinOp mode op (.ref c a) w)
   -- 左辺が文字列の値で右辺が書き換えできる String（`"a" == s`・`"a" + s`）
   | .str t =>
     match w with
@@ -21365,7 +21366,7 @@ def inspectConvO (inv : String → List Value → St → Outcome Value) (v : Val
 
 /-- `instance_variables_to_inspect` の値 `v` を入れた、既定の表示の印。配列でも nil でもなければ TypeError。 -/
 def inspectOnlyO (v : Value) (st : St) : Outcome Value :=
-  match v with
+  match strDeref st.heap v with
   | .nil | .ref "Array" _ => (.ok (.obj "%inspect" [("only", v)]), st)
   | v => (.error (if v.isObj then .outOfModel "instance_variables_to_inspect that returns an object" else
       .exc "TypeError" s!"Expected #instance_variables_to_inspect to return an Array or nil, but it returned {v.className}"), st)
