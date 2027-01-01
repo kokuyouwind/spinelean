@@ -90,7 +90,8 @@ class WorldCase
         include Enumerable
         def each = (yield H.new; puts "g"; yield H.new; self)
       end
-      try { r = #{call}#{passed}; r.is_a?(Array) ? r.length : r }
+      def show(x) = x.instance_of?(Array) ? x.map { |y| show(y) } : [Integer, Float, NilClass, Symbol, String, Hash].include?(x.class) ? x : x.class
+      try { show(#{call}#{passed}) }
     RUBY
   end
 

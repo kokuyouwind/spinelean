@@ -23,6 +23,7 @@ module WorldReader
   def self.program(src, mutable: nil, file: nil)
     raise Unsupported, "a source that is not valid UTF-8" unless src.encoding == Encoding::UTF_8 && src.valid_encoding?
     raise Unsupported, "a reserved name in the text" if src.match?(RESERVED)
+    raise Unsupported, "a name of the prelude in the text" if src.include?("__w_")
     lead = []
     at = nil
     lead << "enumerable" if src.match?(/\b(Enumerable|Struct|Data)\b/)
@@ -72,7 +73,7 @@ module WorldReader
         ns = (n.requireds + n.optionals + [n.rest] + n.posts + n.keywords + [n.keyword_rest, n.block]).filter_map { |x| x.name if x.respond_to?(:name) }
         raise Unsupported, "two parameters of the same name" if ns.uniq.size < ns.size && ns.tally.any? { |x, k| k > 1 && n.requireds.count { |r| r.respond_to?(:name) && r.name == x } < k }
       end
-      if lead && core_changes.intersect?(prelude_calls)
+      if lead && redefines_core?
         raise Unsupported, "a method of a built-in class that the prelude calls"
       end
       if lead && members.intersect?(RESERVED_MEMBERS)
@@ -122,43 +123,64 @@ module WorldReader
       names.uniq
     end
 
-    # 前置きが配列・数・文字列などの値で呼ぶメソッド。CRuby の中の処理は、ファイルが定義し直しても変わらない
-    CORE_RECEIVERS = %w[Array Hash Integer Float Numeric String Symbol Proc Method Range Regexp NilClass TrueClass FalseClass Class Module].freeze
-    CHANGERS = %i[class_eval class_exec module_eval module_exec define_method prepend alias_method remove_method undef_method attr_reader attr_accessor
-                  send __send__ public_send].freeze
+    # 前置きが配列・数・文字列などの値で呼ぶメソッドを、ファイルが定義し直していないか。CRuby の中の処理は、定義し直しても変わらない。
+    # 前置きが作るクラスは、ファイルが足したメソッドを使ってよい
+    PRELUDE_CLASSES = %w[Struct Data Enumerable Forwardable].freeze
+    CHANGERS = %i[class_eval class_exec module_eval module_exec instance_eval instance_exec define_method define_singleton_method alias_method remove_method
+                  undef_method attr attr_reader attr_writer attr_accessor include prepend extend send __send__ public_send].freeze
 
     def prelude_calls
-      names = [:dynamic]
+      names = []
       walk(@root) do |n|
         next if n.location.start_line != @lead_line
         names << n.name if n.is_a?(Prism::CallNode)
         names << n.binary_operator if n.respond_to?(:binary_operator)
       end
-      names
+      names.uniq
     end
 
-    # 組み込みのクラスに、ファイルが定義し直すメソッドの名前。名前がわからない変え方は :dynamic
-    def core_changes
-      names = []
-      core = ->(n) { n && CORE_RECEIVERS.include?(n.slice.delete_prefix("::")) }
-      walk(@root) do |n|
-        next if n.location.start_line == @lead_line
-        names << :dynamic if n.is_a?(Prism::CallNode) && core.(n.receiver) && CHANGERS.include?(n.name)
-        next unless n.is_a?(Prism::ClassNode) && core.(n.constant_path) && n.body
-        walk(n.body) do |x|
-          case x
-          when Prism::DefNode then names << x.name
-          when Prism::AliasMethodNode then names << x.new_name.slice.delete_prefix(":").to_sym
-          when Prism::UndefNode then names.concat(x.names.map { |y| y.slice.delete_prefix(":").to_sym })
-          when Prism::CallNode
-            next unless x.receiver.nil? && CHANGERS.include?(x.name) || x.name == :attr
-            syms = (x.arguments&.arguments || []).grep(Prism::SymbolNode).map { |y| y.unescaped.to_sym }
-            names.concat(syms.empty? || %i[send __send__ public_send].include?(x.name) ? [:dynamic] : syms)
-          end
-        end
-      end
-      names
+    # 定数の指すクラス: 組み込みのもの（:core）、Object にメソッドを足すもの（:object）、自作のもの（:user）
+    def place_of(node)
+      name = node.slice.delete_prefix("::")
+      return :object if %w[Object Kernel BasicObject].include?(name)
+      return :user if PRELUDE_CLASSES.include?(name)
+      @aliased ||= [].tap { |ns| walk(@root) { |n| ns << n.name.to_s if n.is_a?(Prism::ConstantWriteNode) && !n.value.is_a?(Prism::CallNode) } }
+      name.match?(/\A[A-Z]\w*\z/) && Object.const_defined?(name) && CORE.key?(name.to_sym) || @aliased.include?(name.split("::").last) ? :core : :user
     end
+
+    def redefines_core?
+      used = prelude_calls
+      kernel = used.select { |n| Object.method_defined?(n) || Object.private_method_defined?(n) }
+      hit = ->(place, names) { names.intersect?(place == :core ? used : place == :object ? kernel : []) }
+      visit = lambda do |n, place|
+        next false if n.location.start_line == @lead_line && !n.equal?(@root) && !n.equal?(@root.statements)
+        inner = place
+        case n
+        when Prism::ClassNode, Prism::ModuleNode then inner = place_of(n.constant_path)
+        when Prism::SingletonClassNode
+          inner = n.expression.is_a?(Prism::SelfNode) ? place : constant?(n.expression) && place_of(n.expression) != :user ? :core : :user
+        when Prism::DefNode
+          at = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? place : constant?(n.receiver) && place_of(n.receiver) != :user ? :core : :user
+          next true if hit.(at, [n.name])
+        when Prism::AliasMethodNode then next true if hit.(place, [n.new_name.slice.delete_prefix(":").to_sym])
+        when Prism::UndefNode then next true if hit.(place, n.names.map { |y| y.slice.delete_prefix(":").to_sym })
+        when Prism::CallNode
+          at = n.receiver.nil? || n.receiver.is_a?(Prism::SelfNode) ? place : constant?(n.receiver) ? place_of(n.receiver) : :user
+          if CHANGERS.include?(n.name) && at != :user
+            syms = (n.arguments&.arguments || []).grep(Prism::SymbolNode).map { |y| y.unescaped.to_sym }
+            # 名前が書いていなければ、ファイルの中のどのメソッドも入りうる
+            syms = @defs if syms.empty? || %i[include prepend extend send __send__ public_send].include?(n.name)
+            next true if hit.(n.name == :include || n.name == :extend ? :object : at, syms)
+          end
+          # `Struct.new(:a) do … end` などの中の `def` は、できたクラスのメソッドになる
+          inner = n.name.end_with?("_eval", "_exec") ? at : :user if n.receiver && n.block && (%i[new define].include?(n.name) || n.name.end_with?("_eval", "_exec"))
+        end
+        n.compact_child_nodes.any? { |c| visit.(c, inner) }
+      end
+      visit.(@root, :object)
+    end
+
+    def constant?(n) = n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)
 
     def program
       body = scoped(:top, @root.locals) do

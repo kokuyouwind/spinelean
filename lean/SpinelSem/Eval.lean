@@ -19060,6 +19060,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   -- `sub`・`gsub` のブロックの値を文字列にし、`sum` のブロックの値が足せるかを確かめる。元のブロックを呼ぶブロックで包むので、
   -- `next`・`break`・`return` は元のまま動く
   let op : Option String := if ["sub", "gsub", "sub!", "gsub!"].contains m then some "tos" else if m = "sum" && args.all (fun a => match a with | .int _ | .float _ => true | _ => false) then some "sumv" else none
+  if op.isSome && (match pv with | .ref "Proc" a => (match st.heap[a]? with | some (.proc _ _ _ _) => false | _ => true) | _ => false) then wOom s!"{m} with a composed Proc" st else
   let (pv, st) := match op, pv with
     | some o, .ref "Proc" a => (match st.heap[a]? with
       -- 引数の形は元のブロックと同じにする（値をいくつ渡すかが、それで変わるため）
