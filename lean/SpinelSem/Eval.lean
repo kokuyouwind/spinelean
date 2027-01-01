@@ -6043,7 +6043,7 @@ def MethodDef.restDef (m : MethodDef) (r : String) : MethodDef :=
   { m with params := m.params ++ [r], defaults := m.defaults ++ [.arr []], rest := none, arityMsg := some restArityTag }
 
 
-/-! ### クラスの表の型（試作。docs/decisions/2027-01-01-class-world.md） -/
+/-! ### クラスの表の型（docs/decisions/2027-01-01-class-world.md） -/
 
 /-- 仮引数の形: 必須・必須でない・`*r`・後ろの必須の数と、キーワード引数の名前。 -/
 structure WParams where
@@ -6167,7 +6167,7 @@ inductive HeapObj where
   /-- クラス（かモジュール）C が `==`・`eql?`・`hash` のどれか m を自分で定義した（か、継承・include した）ことの印
   （docs/decisions/2026-12-24-value-object-keys.md）。クラスの定義を実行したときにヒープの末尾に置く -/
   | defines : String → String → HeapObj
-  /-- クラスの表（試作。docs/decisions/2027-01-01-class-world.md）。0 番地にだけ置く。Ruby の値としては指されない -/
+  /-- クラスの表（docs/decisions/2027-01-01-class-world.md）。0 番地にだけ置く。Ruby の値としては指されない -/
   | world : World → HeapObj
   deriving Repr, Inhabited
 
@@ -17802,10 +17802,10 @@ def classCallPlan (mode : IntMode) (ms : Methods) (f : String) (vs : List Value)
       | _, _ => miss
     | _, _, _ => miss
 
-/-! ## クラスの表（試作。docs/decisions/2027-01-01-class-world.md）
+/-! ## クラスの表（docs/decisions/2027-01-01-class-world.md）
 
 クラス・モジュールの仕組み（メソッドの表・祖先の並び・特異クラス・可視性・クラスのインスタンス変数とクラス変数）を、プログラムの文面では
-なく、ヒープの 0 番地に置いた表 `HeapObj.world` に持つ。`harness/world_reader.rb` が読んだプログラムだけが表を置き、呼び出し・定義・
+なく、ヒープの 0 番地に置いた表 `HeapObj.world` に持つ。クラスの表を作る読み方（まだ読む側にはつないでいない）のプログラムだけが表を置き、呼び出し・定義・
 定数の参照をどれも `%world` への呼び出しにする。ほかのプログラムの評価は何も変わらない。
 
 - 表のクラスの番号は `%w:` で始まる（`%w:M::C`）。`%` で始まる名前は、これまでの意味論ではユーザーのクラスにならない
@@ -19246,7 +19246,7 @@ def invokeO (mode : IntMode) (ms : Methods) (run : MethodDef → St → Outcome 
           | some (m, b) => invokeBuiltinO mode run m b vs st
           | none =>
             -- ユーザーのクラスのオブジェクトの `respond_to?`・`__send__`・`defined?(@x)`（`objIntrospect`）
-            -- クラスの表を持つプログラムの呼び出し（試作）
+            -- クラスの表を持つプログラムの呼び出し
             match worldHook? ms f vs st with
             | some (.inl o) => o
             | some (.inr (d, ws, s)) => invokeDefO run d ws s

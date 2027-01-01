@@ -1,7 +1,7 @@
 import SpinelSem.Eval
 
 /-!
-# クラスの表を持つ意味論（試作）の補題
+# クラスの表を持つ意味論の補題
 
 `invokeO` は、クラスの仕組みの前に `worldHook?` を見る（docs/decisions/2027-01-01-class-world.md）。表を持たないこれまでの読み方の
 プログラムでは、`worldHook?` は何もしない（`none`）ことを示す。これまでの補題の証明は、これで `worldHook?` の分岐を消す。

@@ -834,7 +834,7 @@ def excResultTerm : Value → String
 def envTerm (env : Env) : String := leanList (env.map fun (x, v) => s!"({x.quote}, {valueTermFull v})")
 
 def heapObjTerm : HeapObj → String
-  -- クラスの表を持つプログラムの定理は、まだ作れない（試作）。この名前は定義されていないので、作った定理は Lean が受け付けない
+  -- クラスの表を持つプログラムの定理は、まだ作れない。この名前は定義されていないので、作った定理は Lean が受け付けない
   | .world _ => "classWorldIsNotPrinted"
   | .fields fs => s!"(.fields {envTerm fs})"
   | .arr vs => s!"(.arr {leanList (vs.map valueTermFull)})"
