@@ -224,7 +224,9 @@ module WorldReader
       pre = []
       take = lambda do |p|
         case p
-        when Prism::RequiredParameterNode then names << (names.include?(p.name.to_s) ? tmp : p.name.to_s)
+        when Prism::RequiredParameterNode
+          no("a repeated parameter name beside parameters") if names.include?(p.name.to_s) && @calls.include?(:parameters)
+          names << (names.include?(p.name.to_s) ? tmp : p.name.to_s)
         when Prism::MultiTargetNode
           t = tmp
           names << t

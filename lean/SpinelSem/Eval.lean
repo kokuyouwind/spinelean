@@ -18411,6 +18411,9 @@ def wConstOf (w : World) (h : Heap) (c n : String) (up : Bool) : Option Value :=
   | none => if (w.get c).isMod || (w.mro c).contains "Object" then
       (match wConstIn w h "Object" n with | some v => some v | none => if wCoreClass n then some (classVal n) else none) else none
 
+/-- 内部の名前の印を含むか。 -/
+def wInside (s : String) : Bool := s.kContains '%' && (s.kSplitOn worldPre).length > 1
+
 /-- 表示する文字列から内部の名前を外す。名前のないクラスが残れば none。 -/
 def wStrip? (w : World) (s : String) : Option String :=
   if !s.kContains '%' then some s else
@@ -19589,12 +19592,13 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
         match wFind w "to_ary" (w.mroOf x) with
         | .missing => wEval [x] (wCallE "tos" [wV 0]) st
         | _ => wOom "puts of an object that has to_ary" st
-    | "tos", [x] => match x with
+    -- 内部の名前が残った文字列は書き出さない（組み込みのメソッドが、ブロックの値などを中で文字列にした形）
+    | "tos", [x] => if (match x with | .str s => wInside s | .ref "String" a => ((strGet st.heap a).any wInside) | _ => false) then wOom "a string that may have an internal name" st else match x with
       | .str _ => wOk x st
       | .ref "String" _ => (match wFind w "to_s" (w.mroOf x) with | .meth _ _ => wOom "to_s of a String" st | _ => wOk x st)
       | _ => let own := match wFind w "to_s" (w.mroOf x) with | .meth d _ => w.own d | _ => false
         wEval [x] (wCallE (if own then "strown" else "strcheck") [wSendE (wV 0) "to_s" []]) st
-    | "strown", [x] => match x with
+    | "strown", [x] => if (match x with | .str s => wInside s | .ref "String" a => ((strGet st.heap a).any wInside) | _ => false) then wOom "a string that may have an internal name" st else match x with
       | .str _ | .ref "String" _ => wOk x st
       | _ => wOom "to_s that does not return a String" st
     | "strcheck", [x] => match x with
