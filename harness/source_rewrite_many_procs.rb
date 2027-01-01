@@ -78,6 +78,9 @@ module SourceRewrite
       end
     end
 
+    # list[0] は引数でなく本体の変数になるので、外に同じ名前の変数があれば別の名前にする（引数なら外の変数を隠す）
+    def rest_list(l, name) = assigned(l, name)
+
     # 引数 list[0] を、組の配列から始める
     def literal_text(node, list, pre)
       many = "#{MANY}#{@counter.n += 1}"

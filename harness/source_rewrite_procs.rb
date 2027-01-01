@@ -1007,7 +1007,7 @@ module SourceRewrite
       p = checked(l)
       need, most = p ? limits(p) : [0, 0]
       only_rest = p && p.compact_child_nodes == [p.rest] && p.rest.is_a?(Prism::RestParameterNode) && p.rest.name
-      t = only_rest ? p.rest.name.to_s : temp
+      t = only_rest ? rest_list(l, p.rest.name) : temp
       pre = []
       h = temp if mode == :pass
       # キーワードを書いた呼び出しは、`**{}` でも配列を分けて渡さない。必須の引数だけのブロックは、中身が空なら分ける
@@ -1036,6 +1036,9 @@ module SourceRewrite
       list = [t, *h, *(b ? b.to_s : temp if blocks == :pass)]
       @edits[l.node] = -> { literal_text(l.node, list, pre) }
     end
+
+    # `*x` だけのリテラルで、値の並びを入れる引数の名前
+    def rest_list(_l, name) = name.to_s
 
     # 配列 t の要素を引数に入れる文
     def distribute(l, p, t)
