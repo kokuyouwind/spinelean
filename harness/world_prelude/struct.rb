@@ -77,7 +77,7 @@ class Struct
     raise RangeError, "float #{i.nan? ? "NaN" : i > 0 ? "Inf" : "-Inf"} out of range of integer" if i.is_a?(Float) && !i.finite?
     i = i.to_i if i.is_a?(Float)
     i = i.to_int if !i.is_a?(Integer) && i.respond_to?(:to_int)
-    raise TypeError, "no implicit conversion of #{i == true || i == false ? i : i.class} into Integer" unless i.is_a?(Integer)
+    raise TypeError, "no implicit conversion of #{true.equal?(i) || false.equal?(i) ? i : i.class} into Integer" unless i.is_a?(Integer)
     raise RangeError, "integer #{i} too #{i > 0 ? "big" : "small"} to convert to 'int'" if i.abs > 2147483647 && i.abs < 9223372036854775807 && i != -2147483648
     raise RangeError, "bignum too big to convert into 'long'" if i.abs >= 9223372036854775807
     n = __w_values.length
@@ -108,7 +108,7 @@ class Struct
     return h if ks.length > __w_values.length
     ks.each do |k|
       raise TypeError, "no implicit conversion from nil to integer" if k.nil?
-      raise TypeError, "no implicit conversion of #{k == true || k == false ? k.inspect : k.class} into Integer" unless k.is_a?(Symbol) || k.is_a?(String) || k.is_a?(Integer)
+      raise TypeError, "no implicit conversion of #{true.equal?(k) || false.equal?(k) ? k.inspect : k.class} into Integer" unless k.is_a?(Symbol) || k.is_a?(String) || k.is_a?(Integer)
       return h unless k.is_a?(Integer) ? k >= -__w_values.length && k < __w_values.length : __w_values.key?(k.to_sym)
       h[k] = k.is_a?(Integer) ? __w_values.values[k] : __w_values[k.to_sym]
     end

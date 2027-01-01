@@ -156,7 +156,7 @@ module Enumerable
     h = {}
     each do |*x|
       v = on ? yield(*x) : x.length < 2 ? x[0] : x
-      raise TypeError, "wrong element type #{v.nil? || v == true || v == false ? v.inspect : v.class} (expected array)" unless v.is_a?(Array)
+      raise TypeError, "wrong element type #{v.nil? || true.equal?(v) || false.equal?(v) ? v.inspect : v.class} (expected array)" unless v.is_a?(Array)
       raise ArgumentError, "element has wrong array length (expected 2, was #{v.length})" unless v.length == 2
       h[v[0]] = v[1]
       h
