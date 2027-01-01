@@ -32,6 +32,9 @@ module RandomCompare
           # 乱数か時計を使うなら、CRuby が取り出した値を意味論に渡す
           drawn = SpinelAst.inputs_used(prog).intersect?(%w[$%random $%clock])
           want, input = drawn ? inside(fresh) { run_cruby_recorded(path, input:, timeout: limit) } : [inside(fresh) { run_cruby(path, input:, timeout: limit) }, input]
+          # 終わらない再帰は、意味論では時間の上限まで動き続けるので比べない
+          next [i, :cut, want.show] if want.exc == "SystemStackError"
+
           # ディレクトリの並ぶ順は記録できない。乱数を取り出していなければ、決まった2つの列で動かす
           input = input.with(random: nil) if drawn && input.random.empty?
           gots = run_lean_draws(prog, input, "cruby", timeout: 60)
