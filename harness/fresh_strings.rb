@@ -496,7 +496,7 @@ module FreshStrings
       end
       send_node(key_param(fresh_params(fresh_body(n)), scope), false)
     when "send_proc" then send_node(n, false)
-    when "raise_c" then @wide && !@added ? n.merge(msg: message(n[:msg])) : n
+    when "raise_c" then @wide && (!@added || n[:msg][:t] == "var") ? n.merge(msg: message(n[:msg])) : n
     when "raise_v" then @wide && !@added ? n.merge(value: message(n[:value])) : n
     else n
     end

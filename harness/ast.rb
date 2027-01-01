@@ -1619,8 +1619,14 @@ module SpinelAst
     return @class_freeze unless @class_freeze.nil?
 
     src = @growth_source.b
-    @class_freeze = !@foreign && src.match?(/(?<![\w:])[A-Z]\w*(?:::\w+)*\.freeze|self\.freeze|class\.freeze/n) && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
+    @class_freeze = !@foreign && class_frozen?(src) && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
                     !src.match?(/\b(?:Object|Kernel|BasicObject)\b/n) && late_openings_new?(src)
+  end
+
+  # クラスかモジュールの `freeze` がありうるか（`K.freeze`・`self.freeze`・`k = K` の後の `k.freeze`）
+  def class_frozen?(src)
+    src.match?(/(?<![\w:])[A-Z]\w*(?:::\w+)*\.freeze|self\.freeze|class\.freeze/n) ||
+      src.scan(/(?<![\w.@$])([a-z_]\w*)\.freeze/n).flatten.uniq.any? { |v| src.match?(/(?<![\w.@$])#{v} = [A-Z]\w*(?:::\w+)*\s*(?:;|$)/n) }
   end
 
   # はじめの `freeze` より後で開くクラスとモジュールは、どれも初めて書くもの

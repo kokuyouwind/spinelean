@@ -137,7 +137,7 @@ def Range__sr_v.«first» : MethodDef where
 def Range__sr_v.«__sr_count» : MethodDef where
   name := "__sr_count"
   params := ["n", "m"]
-  body := (.seq (.ite (.isA (.var "n") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "n") "Integer") .nil (.send .nil "%oom:first(n) of a Range with a value other than an Integer" [])) (.seq (.ite (.opCall .lt (.var "n") (.int 0)) (.raiseC "ArgumentError" (.var "m")) .nil) (.var "n"))))
+  body := (.seq (.ite (.isA (.var "n") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "n") "Integer") .nil (.send .nil "%oom:first(n) of a Range with a value other than an Integer" [])) (.seq (.ite (.opCall .lt (.var "n") (.int 0)) (.raiseC "ArgumentError" (.send .nil "%conv" [(.str "%msg"), (.var "m")])) .nil) (.var "n"))))
 
 /-- `class Range__sr_v` の `def last(*n)` -/
 def Range__sr_v.«last» : MethodDef where
@@ -672,7 +672,7 @@ def Range__sr_v.«__sr_count» (call : Callee) : RubyM Value := do
       dispatch call .nil "%oom:first(n) of a Range with a value other than an Integer" []
     )
   let _ ← if (← binopM call .lt (← var "n") (← lit 0)).truthy then (do
-      raiseCM "ArgumentError" (← var "m")
+      raiseCM "ArgumentError" (← dispatch call .nil "%conv" [← strLit "%msg", ← var "m"])
     ) else (do
       pure .nil
     )

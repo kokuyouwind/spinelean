@@ -10,7 +10,7 @@ open SpinelSem
 def «__sr_miscounted» : MethodDef where
   name := "__sr_miscounted"
   params := ["message"]
-  body := (.raiseC "ArgumentError" (.var "message"))
+  body := (.raiseC "ArgumentError" (.send .nil "%conv" [(.str "%msg"), (.var "message")]))
 
 /-- `def __sr_known(x, names)` -/
 def «__sr_known» : MethodDef where
@@ -137,10 +137,9 @@ namespace SpinelSem.FromRuby.RegexpForms.Code
 
 open SpinelSem
 
-set_option linter.unusedVariables false in
 /-- `def __sr_miscounted(message)` を翻訳した Lean のコード（引数はローカル変数 `message`）。 -/
 def «__sr_miscounted» (call : Callee) : RubyM Value := do
-  raiseCM "ArgumentError" (← var "message")
+  raiseCM "ArgumentError" (← dispatch call .nil "%conv" [← strLit "%msg", ← var "message"])
 
 /-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
 theorem «__sr_miscounted_eq» (call : Callee) : denote call RegexpForms.«__sr_miscounted».body = «__sr_miscounted» call := by
