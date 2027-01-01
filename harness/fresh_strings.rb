@@ -51,7 +51,8 @@ module FreshStrings
   MIXED_NAMES = %w[upcase downcase capitalize swapcase succ next].freeze
   COUNTERS = %w[times upto downto].freeze
   # 要素がいつも新しい String の配列を返すメソッド。要素を書き換えられるように、位置によらず `x.%fresh("split", ...)` に読む
-  FRESH_ELEMS = %w[split chars lines partition rpartition scan grapheme_clusters].freeze
+  # `partition`・`rpartition` の真ん中は引数そのもののことがあるので、`%made` に読む
+  FRESH_ELEMS = %w[split chars lines scan grapheme_clusters].freeze
 
   # ブロックの値を、そのまま配列の要素にするメソッド（Array.new(n) { … } も map に読む）
   COLLECTING = %w[map collect filter_map].freeze
@@ -469,6 +470,8 @@ module FreshStrings
       end
 
       n = n.merge(recv: made(n[:recv])) if @asks && !@added && orig[:recv].is_a?(Hash) && orig[:recv][:t] == "send" && MADE_LISTS.include?(orig[:recv][:name]) && @flow.seen?(orig[:recv])
+      return made(n) if (!@narrow || @flow.elements?) && !@added && %w[partition rpartition].include?(n[:name]) && n[:recv]
+
       (!@narrow || @flow.elements?) && fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
     when "send_block"
       if @asks && !@added && orig[:recv].is_a?(Hash) && orig[:recv][:t] == "send" && MADE_LISTS.include?(orig[:recv][:name]) && @flow.elements?

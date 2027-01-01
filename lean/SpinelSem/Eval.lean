@@ -21903,6 +21903,8 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
     match f, strGet st.heap a, strGetF st.heap a with
     | "+@", none, some s => allocO "String" (.strBuf s) st
     | "+@", none, none => match st.heap[a]? with
+      -- 例外の文にした String（`excTextO`）は、凍結しているかがわからない
+      | some (.frozen (.frozen _ true) _) => (.error (.outOfModel "+@ of a String given to an exception"), st)
       | some (.frozen _ _) => match byteGet st.heap a with
         | some (e, bs) => allocO "String" (.byteStr e bs) st
         | none => (.ok (.ref "String" a), st)
