@@ -2,8 +2,8 @@
 
 # 文字列から作る正規表現（`Regexp.new`・式展開のある `/…#{x}…/`）の読み方（docs/decisions/2026-12-24-module-body.md。ast.rb が読み込む）。信頼する基盤。
 #
-# どちらもリテラルと同じ内部のメソッド `%regexp` にする。受け手の文字列は動かすときに決まるので、読めない書き方（RegexpError になるものを含む）は
-# 意味論の対象外で止まる。
+# どちらもリテラルと同じ内部のメソッド `%regexp` にする。受け手の文字列は動かすときに決まるので、正しくない書き方はそこで RegexpError になり、
+# 意味論がまだ扱わない書き方は対象外で止まる。
 module SpinelAst
   REGEXP_CONSTS = { IGNORECASE: 1, EXTENDED: 2, MULTILINE: 4, FIXEDENCODING: 16, NOENCODING: 32 }.freeze
   # 読まないオプション。`n`（ASCII-8BIT）はバイト列の文字列との照合に使うもので、意味論の正規表現は UTF-8 の文字の並びだけを見る
@@ -23,7 +23,26 @@ module SpinelAst
     raise Unsupported, "Regexp.new with a block (#{loc(node)})" if node.block
     raise Unsupported, "Regexp.new with #{args.size} arguments (#{loc(node)})" unless [1, 2].include?(args.size)
 
+    regexp_error_class(node) unless (src = node.arguments.arguments[0]).is_a?(Prism::StringNode) && valid_regexp?(src.unescaped)
     regexp_of(args[0], regexp_options(node.arguments.arguments[1], args[1]))
+  end
+
+  # 正しくない正規表現の RegexpError を受け止めうるファイルは、RegexpError のクラスを足した文面（source_rewrite_small_calls.rb の
+  # CoreErrorPass）で読む。意味論は組み込みの RegexpError のすぐ上のクラスを知らないので、そのまま読むと `rescue => e` を素通りする
+  def regexp_error_class(node)
+    return if @class_names.include?("RegexpError") || find_nodes(@pass_root, Prism::RescueNode, Prism::RescueModifierNode) { true }.empty?
+
+    raise Unsupported, "a regexp made at run time where RegexpError may be rescued (#{loc(node)})"
+  end
+
+  def valid_regexp?(text)
+    verbose, $VERBOSE = $VERBOSE, nil
+    [0, Regexp::EXTENDED].each { |o| Regexp.new(text, o) } # どちらの読み方になっても正しいもの
+    true
+  rescue RegexpError
+    false
+  ensure
+    $VERBOSE = verbose
   end
 
   # `"i"` のような書いた文字列・true・false・nil は数に直す。ほかの式は、Integer でなければ意味論の対象外で止まる
@@ -62,6 +81,7 @@ module SpinelAst
     raise Unsupported, "regexp option or encoding once? (#{loc(node)})" if node.once?
 
     regexp_flags(node)
+    regexp_error_class(node)
     node.parts.grep(Prism::StringNode).each { |part| regexp_text(node, part.unescaped) }
     regexp_of({ t: "interp", parts: node.parts.map { |part| interp_part(part) } }, { t: "int", v: regexp_flag_bits(node).to_s })
   end

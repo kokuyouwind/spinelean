@@ -2458,7 +2458,7 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
   let reLit (o : Int) : Except Error Value :=
     match reCompile s o with
     | some _ => .ok (mkRegexp s o)
-    | none => .error (.outOfModel s!"the regular expression /{s}/ is not in the semantics")
+    | none => .error (((reBadMsg s o).map (.exc "RegexpError")).getD (.outOfModel s!"the regular expression /{s}/ is not in the semantics"))
   match f, vs with
   -- `Regexp.new(s, "ix")`・`Regexp.new(s, nil)` など（CRuby の `reg_extract_args`・`str_to_option`）
   | "%regexp", [.str t] =>
@@ -2478,7 +2478,7 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
   -- `s =~ x`: x が Regexp なら照合（MatchData か nil。位置は `=~` を読んだ形が取り出す）、String なら TypeError
   | "%tilde", [.str _] => .error (.exc "TypeError" "type mismatch: String given")
   | "%tilde", [v] => match regexpOf? v with
-    | some _ => reMatchV v s 0
+    | some _ => if ((reProgOf? v).map (·.keepMoves s.toList)).getD false then .error (reOom f 1) else reMatchV v s 0
     | none => .error (reOom f 1)
   | "index", [re] => (reMatchV re s 0).map (fun r => match mdOf? r with
       | some (_, _, caps) => .int (capWhole caps).1
@@ -14237,7 +14237,7 @@ def regexpMethods : Methods :=
    enumMethod "Regexp" "%match_md" ["%s", "%p"] [.int 0] (posFirst "match" matchE),
    enumMethod "Regexp" "match?" ["%s", "%p"] [.int 0] <| posFirst "match?"
      (.ite isNil (.bool false) (.send reSubjE "%re_match_p" [.self, .var "%p"])),
-   enumMethod "Regexp" "%tilde" ["%s"] [] (.ite isNil .nil (.send reSubjE "%re_match" [.self, .int 0])),
+   enumMethod "Regexp" "%tilde" ["%s"] [] (.ite isNil .nil (.send reSubjE "%tilde" [.self])),
    enumMethod "Regexp" "===" ["%s"] []
      (.ite (.orOp (.isA (.var "%s") "String") (.isA (.var "%s") "Symbol"))
        (.send reSubjE "%re_match_p" [.self, .int 0]) (.bool false)),
