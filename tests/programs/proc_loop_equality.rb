@@ -50,3 +50,20 @@ p again[0] == again[1]
 rescue ArgumentError => e
   puts e.message
 end
+
+# `for` の `in` の右は、`for` の外の呼び出しの中で動く
+in_for = []
+2.times do
+  for made in (xs = []; k = 0; while k < 2; xs << proc { 1 }; k += 1; end; xs)
+    in_for << made
+  end
+end
+p in_for.map { |x| in_for.map { |y| x == y } }
+k = 0
+while k < 2
+  for made in [proc { 1 }]
+    in_for << made
+  end
+  k += 1
+end
+p in_for[4] == in_for[5], in_for[0] == in_for[4]

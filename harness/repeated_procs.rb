@@ -26,21 +26,28 @@ module RepeatedProcs
   end
 
   def walk(node, frame, inside, found)
+    outer, inner = parts(node)
     if FRAMES.include?(node.class)
       if inside && (node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode))
         name = found.names[node] = "%here#{found.names.size}"
         found.within[frame] += [name]
       end
-      frame = node
-      inside = again?(node, Prism::RedoNode)
-    elsif LOOPS.include?(node.class) || (node.is_a?(Prism::BeginNode) && again?(node, Prism::RetryNode))
+      again = again?(inner, Prism::RedoNode)
+      inner.each { |c| walk(c, node, again, found) }
+    elsif LOOPS.include?(node.class) || (node.is_a?(Prism::BeginNode) && again?(outer, Prism::RetryNode))
       inside = true
     end
-    node.compact_child_nodes.each { |c| walk(c, frame, inside, found) }
+    outer.each { |c| walk(c, frame, inside, found) }
   end
 
-  # 中の、別の呼び出しになる所（ブロック・def など）を除いた所に `kind` があるか
-  def again?(node, kind)
-    node.compact_child_nodes.any? { |c| c.is_a?(kind) || (!FRAMES.include?(c.class) && again?(c, kind)) }
+  # 子を、いまの呼び出しの中で動く所（`for` の `in` の右・`class` の親クラスの式・`def` の受け手も）と、新しい呼び出しの中で動く所に分ける
+  def parts(node)
+    return [node.compact_child_nodes, []] unless FRAMES.include?(node.class)
+
+    fresh = node.is_a?(Prism::ForNode) ? [node.index, node.statements] : [(node.parameters if node.respond_to?(:parameters)), node.body]
+    node.compact_child_nodes.partition { |c| fresh.none? { c.equal?(_1) } }
   end
+
+  # 別の呼び出しになる所を除いて、`kind` があるか
+  def again?(nodes, kind) = nodes.any? { |c| c.is_a?(kind) || again?(parts(c).first, kind) }
 end

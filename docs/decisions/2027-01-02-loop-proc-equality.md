@@ -10,7 +10,8 @@ CRuby の `Proc#==`（`rb_proc_eq`）は、同じ場所に書いた `proc { }` �
 
 - 読む側（`harness/repeated_procs.rb`）が、そうなりうる `proc { }` に、とらえる変数 `%here<番号>` を1つ足す。番号は書いた場所ごとに違う
 - とらえた変数のセルは呼び出しごとに1つなので、名前とセルの番地が同じなら、場所も環境も同じ。意味論の `procTwin` がこれを見る。
-  ブロックの中のものは、ブロックの呼び出しごとに新しい変数にする
+  ブロックの中のものは、ブロックの呼び出しごとに新しい変数にする。
+  `for` の `in` の右は、`for` の外の呼び出しの中で動くものとして数える
 - `==`・`!=`・`eql?` と、`==` で比べる配列・Hash・Struct・`include?`・`index` などに効く
 - Spinel のモードでは、Proc を作るときに印をとらえない（`procCaps`）ので、別に作った Proc はいつも等しくない
 - くり返しの外の `proc { }` の読み方は変わらない。定理の対象の生成物（`FromRuby/`）も1つも変わらなかった
@@ -29,6 +30,6 @@ Proc の `hash`・Hash のキー・`uniq`・`-` は、いままでどおり対�
 
 ## 確かめたこと
 
-- `harness/proc_equality_check.rb`（`make proc-equality-check`）: くり返しとブロックを入れ子にして作った Proc を総当たりで比べる。種4つの 1,700 本で違い0
+- `harness/proc_equality_check.rb`（`make proc-equality-check`）: くり返しとブロックを入れ子にして作った Proc を総当たりで比べる。種をいくつか変えて 2,000 本あまりで違い0
 - `clamp`: 受け手4種類と端20種類の組 1,600 通りのうち 800 通りで、違い0（346 通りは対象外）
 - `tests/programs/proc_loop_equality.rb`

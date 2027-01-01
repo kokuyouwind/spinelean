@@ -54,7 +54,7 @@ class ProcEqualityCase
 
   def make
     b = pick(BODIES).sub("i0", "x")
-    pick(["L << proc { #{b} }", "L << lambda { #{b} }", "L << ->(z) { z }", "L << Proc.new { #{b} }", "keep { #{b} }", "L << fresh", "L << proc { |y| y }"])
+    pick(["L << proc { #{b} }", "L << lambda { #{b} }", "L << ->(z) { z }", "L << Proc.new { #{b} }", "keep { #{b} }", "L << fresh", "L << proc { |y| y }", "L << proc { }"])
   end
 
   def block(depth) = Array.new(1 + @rng.rand(2)) { statement(depth) }.join("\n")
@@ -67,7 +67,10 @@ class ProcEqualityCase
     case @rng.rand(10)
     when 0, 1, 2 then "#{v} = 0\nwhile #{v} < 2\n#{v} += 1\n#{inner}\nend"
     when 3 then "#{v} = 0\nuntil #{v} == 2\n#{inner}\n#{v} += 1\nend"
-    when 4 then "for #{v} in [1, 2]\n#{inner}\nend"
+    when 4
+      # `in` の右は、外の呼び出しの中で動く
+      list = pick(["[1, 2]", "[1, 2]", "(#{make}; [1, 2])", "(#{v}w = 0; while #{v}w < 2; #{v}w += 1; #{make}; end; [1, 2])"])
+      "for #{v} in #{list}\n#{inner}\nend"
     when 5 then "2.times { |#{v}|\n#{inner}\n}"
     when 6 then "#{v} = 0\nbegin\n#{v} += 1\n#{inner}\nraise \"again\" if #{v} < 2\nrescue\nretry\nend"
     when 7 then "#{v} = 0\nloop do\n#{inner}\nbreak if (#{v} += 1) == 2\nend"
