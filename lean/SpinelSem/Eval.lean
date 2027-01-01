@@ -5961,7 +5961,7 @@ def missingOf (f : String) : Error :=
   let ms := if "&proc".toList.isSuffixOf ms then ms.take (ms.length - 5) else if ms.getLast? == some '&' && 1 < ms.length then ms.dropLast else ms
   let c := String.ofList cs
   let m := String.ofList ms
-  if coreLacks c m || (c == "Enumerator" && enumeratorLacks m) then .exc "NoMethodError" s!"undefined method '{m}' for an instance of {c}"
+  if coreLacks c m then .exc "NoMethodError" s!"undefined method '{m}' for an instance of {c}"
   else .outOfModel s!"method {f} is not defined (methods of Object are not in the semantics)"
 
 /-- メソッド表にないメソッドを呼んだときの失敗。
@@ -16217,7 +16217,10 @@ def missingCall (mode : IntMode) (ms : Methods) (f : String) (vs : List Value) (
     if f.startsWith (v.className ++ "#") then
       let m := f.drop (v.className.length + 1) |>.toString
       let m := if m.endsWith "&proc" then (m.dropEnd 5).toString else if m.endsWith "&" && 1 < m.length then (m.dropEnd 1).toString else m
-      ((absentMatchErr? v m).or (absentErr? ms h false v m)).getD e
+      -- 書き換えが足した関数（`__sr_join`）と名前が重なるときも、Enumerator に組み込みのメソッドがないことは言い切れる
+      let enumrMiss : Option Error := if plainEnumr h v && enumeratorLacks m && (ms.find? m).isNone
+        then some (.exc "NoMethodError" s!"undefined method '{m}' for an instance of Enumerator") else none
+      (((absentMatchErr? v m).or (absentErr? ms h false v m)).or enumrMiss).getD e
     else ((classFnParts? ms f).bind fun (k, m) => absentErr? ms h false (classVal k) m).getD e
   | [] => ((classFnParts? ms f).bind fun (k, m) => absentErr? ms h false (classVal k) m).getD e
 
