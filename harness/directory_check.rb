@@ -84,11 +84,12 @@ class DirectoryProgram
     end
   end
 
+  # `include?` が止まる位置は並ぶ順で変わるので、後の `read` のために頭へ戻す
   def opened
     at = base
     ["d = Dir.open(#{@dirs.empty? ? '"."' : pick(@dirs).inspect})"] + Array.new(10) do
       pick(["p t { d.children.sort }", "p t { d.read.class }", "p t { d.each { |x| x }.equal?(d) }", "xs = []\n    t { d.each { |x| xs << x } }\n    p xs.sort", "p t { d.rewind.equal?(d) }", "p t { d.each { |x| break x.class } }",
-            "p t { d.path }", "p t { d.inspect }", "p t { d.close }", "p t { d.sort }", "p t { d.include?(\"a\") }", "p t { d.count }", "p t { d.map { |x| x.size }.sum }", "p t { d.each_child { |x| x }.equal?(d) }",
+            "p t { d.path }", "p t { d.inspect }", "p t { d.close }", "p t { d.sort }", "p t { [d.include?(\"a\"), d.rewind.equal?(d)] }", "p t { d.count }", "p t { d.map { |x| x.size }.sum }", "p t { d.each_child { |x| x }.equal?(d) }",
             "p t { Dir.entries(#{at}).sort }", "p t { Dir.children(#{at}).sort }", "p t { Dir.foreach(#{at}).sort }", "p t { Dir.each_child(#{at}).to_a.size }", "p t { Dir.foreach(#{at}) { |x| x } }",
             "p t { Dir.open(#{at}) { |x| x.children.size } }", "p t { Dir.chdir(#{at}) { Dir.glob(\"*\") } }", "p t { Dir.empty?(#{at}) }", "p t { Dir.exist?(#{at}) }", "p t { Dir.chdir(#{at}) { |x| x } }",
             "p t { Dir.children(#{at}, encoding: \"BINARY\").map { |x| x.encoding }.uniq }", "p t { Dir.glob(\"*\", base: d) }", "p t { File.exist?(\"a/../b\") }", "p t { Dir.new(#{at}).read.nil? }"])
