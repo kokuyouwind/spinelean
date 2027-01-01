@@ -321,6 +321,8 @@ module SourceRewrite
         out = @names - real(o)
         raise GiveUp if out.any? { |m| @loose[o].include?(m) || (@bare || []).include?(m) && explicit?(m) }
 
+        # Enumerable の each_slice・each_cons は、受け手が size を持つときだけ呼ぶ。足す def は「持つ」ことになってしまう
+        raise GiveUp if !o.singleton && out.include?(:size) && code.match?(/\bEnumerable\b/n) && code.match?(/\beach_(?:slice|cons)\b/n)
         raise GiveUp if (@names & real(o)).any? { |m| defined_late?(o, m) }
 
         out.select { |m| m.match?(/\A[a-z_A-Z]\w*[?!=]?\z/) || OPERATORS.key?(m) || m == :[] }

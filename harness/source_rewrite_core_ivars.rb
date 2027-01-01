@@ -39,6 +39,9 @@ module SourceRewrite
         next unless (size = ASKS[n.name])
 
         as = n.arguments&.arguments || []
+        # 例外の中身のように、前の段が自分のものとわかっている値に置いた変数は、そのまま読む
+        next if as[0].is_a?(Prism::SymbolNode) && as[0].unescaped.start_with?("@#{PREFIX}")
+
         raise GiveUp if n.receiver.nil? || n.safe_navigation? || n.block || as.size != size || @edits[n] || heredocs_in?(n) || as.any?(Prism::SplatNode)
         raise GiveUp unless size.zero? || (as[0].is_a?(Prism::SymbolNode) && as[0].unescaped.match?(/\A@[a-z_]\w*\z/))
 
