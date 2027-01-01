@@ -99,7 +99,8 @@ module Enumerable
     unless a.empty? || a[0].nil?
       n = __w_int(a[0])
       return [].min(n) if n <= 0
-      return __w_alike("min with a count").min(n, &b)
+      __w_stop("min with a count and a block") if b
+      return __w_alike("min with a count").min(n)
     end
     s = false
     m = nil
@@ -112,7 +113,8 @@ module Enumerable
     unless a.empty? || a[0].nil?
       n = __w_int(a[0])
       return [].max(n) if n <= 0
-      return __w_alike("max with a count").max(n, &b)
+      __w_stop("max with a count and a block") if b
+      return __w_alike("max with a count").max(n)
     end
     s = false
     m = nil

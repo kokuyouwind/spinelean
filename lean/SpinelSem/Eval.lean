@@ -18620,11 +18620,11 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
     match args.mapM (wName? st) with
     | none => wOom "module_function" st
     | some ns => match ns.mapM fun n => (k.meths.find? (·.name == n)).bind fun d => match d.kind with
-        -- 可視性だけを変えた行は、上のモジュールにある本体を写す
-        | .above => (match wFind w n (w.mro c) with | .meth d _ => some d | _ => none)
-        | _ => some d with
+        -- 可視性だけを変えた行は、上のモジュールにある本体を特異メソッドに写し、インスタンスの側の行はそのまま残す
+        | .above => (match wFind w n (w.mro c) with | .meth d' _ => some (d, d') | _ => none)
+        | _ => some (d, d) with
       | none => wOom "module_function of a method that is not in the module" st
-      | some ds => wOk retArgs.1 (wSetWorld retArgs.2 (ds.foldl (fun w d => (w.addMeth c { d with vis := "private" }).addMeth (wSing c) { d with owner := wSing c, vis := "public" }) w))
+      | some ds => wOk retArgs.1 (wSetWorld retArgs.2 (ds.foldl (fun w d => (w.addMeth c { d.1 with vis := "private" }).addMeth (wSing c) { d.2 with owner := wSing c, vis := "public" }) w))
   | "private_class_method", [] | "public_class_method", [] => some (wOk v st)
   | "private_class_method", _ => some (vis (wSing c) "private")
   | "public_class_method", _ => some (vis (wSing c) "public")
@@ -19607,6 +19607,8 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     | "excfin", [x] => match x, wExcMsg x st with
       | .exc c _ r, .str s => wOk (.exc c s r) st
       | _, _ => wOk x st
+    -- `sub`・`gsub` のブロックの値。例外をつなぐときの文面は、組み込みの中からは決められない
+    | "subv", [x] => if (match x with | .exc _ _ _ => true | _ => false) then wOom "an exception as the value of the block of sub or gsub" st else wOk x st
     -- `sum` のブロックの値。数でない値は、CRuby では足す途中で失敗する
     | "sumv", [x] => if (match x with | .int _ | .float _ | .nil | .bool _ | .str _ | .ref "String" _ | .sym _ | .obj "Rational" _ | .obj "Complex" _ => true | _ => false) then wOk x st
       else wOom "sum of a value that is not a number" st

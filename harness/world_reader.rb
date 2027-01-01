@@ -64,6 +64,9 @@ module WorldReader
       if @defs.intersect?(%i[block_given? lambda proc __method__ require eval binding])
         raise Unsupported, "a method of the file named like one the reader handles"
       end
+      if lead && @defs.intersect?(%i[public_send is_a? equal? nil?])
+        raise Unsupported, "a method named like one the prelude calls on any value"
+      end
       if lead && members.intersect?(%i[class hash freeze frozen? members to_h to_a values length inspect is_a? equal? instance_variable_get instance_variable_set respond_to? dup])
         raise Unsupported, "a member named like a method the prelude uses"
       end
@@ -430,16 +433,14 @@ module WorldReader
         [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
       else
         old, @eval_self = @eval_self, %i[instance_eval instance_exec].include?(name)
-        begin [:lit, replacing(node, name == :sum && !bare ? nil : name, proc_(node, false))] ensure @eval_self = old end
+        begin [:lit, checked(name == :sum && !bare ? nil : name, proc_(node, false))] ensure @eval_self = old end
       end
     end
 
-    # ブロックの値を、メソッドが使う前に直す。`sub`・`gsub` は `to_s` で String にし、`sum` は足せない値で止まる
-    def replacing(node, name, e)
-      return e.merge(body: w("sumv", e[:body])) if name == :sum && !@defs.include?(name)
-      return e if !%i[sub sub! gsub gsub!].include?(name) || @defs.include?(name)
-      walk(node) { |n| no("next with a value in the block of #{name}") if n.is_a?(Prism::NextNode) && n.arguments }
-      e.merge(body: w("tos", e[:body]))
+    # ブロックの値のうち、`sub`・`gsub` でつなげない例外と、`sum` で足せない値は、対象外で止める。呼ぶ先がどのメソッドでも、止めるだけなら違う値にはならない
+    def checked(name, e)
+      op = { sub: "subv", sub!: "subv", gsub: "subv", gsub!: "subv", sum: "sumv" }[name]
+      op ? e.merge(body: w(op, e[:body])) : e
     end
 
     def proc_(node, lam)
