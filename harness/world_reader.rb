@@ -67,6 +67,14 @@ module WorldReader
       if lead && @defs.intersect?(%i[public_send is_a? equal? nil?])
         raise Unsupported, "a method named like one the prelude calls on any value"
       end
+      walk(@root) do |n|
+        next unless n.is_a?(Prism::ParametersNode)
+        ns = (n.requireds + n.optionals + [n.rest] + n.posts + n.keywords + [n.keyword_rest, n.block]).filter_map { |x| x.name if x.respond_to?(:name) }
+        raise Unsupported, "two parameters of the same name" if ns.uniq.size < ns.size && ns.tally.any? { |x, k| k > 1 && n.requireds.count { |r| r.respond_to?(:name) && r.name == x } < k }
+      end
+      if lead && core_changes.intersect?(prelude_calls)
+        raise Unsupported, "a method of a built-in class that the prelude calls"
+      end
       if lead && members.intersect?(RESERVED_MEMBERS)
         raise Unsupported, "a member named like a method the prelude uses"
       end
@@ -112,6 +120,44 @@ module WorldReader
         end
       end
       names.uniq
+    end
+
+    # 前置きが配列・数・文字列などの値で呼ぶメソッド。CRuby の中の処理は、ファイルが定義し直しても変わらない
+    CORE_RECEIVERS = %w[Array Hash Integer Float Numeric String Symbol Proc Method Range Regexp NilClass TrueClass FalseClass Class Module].freeze
+    CHANGERS = %i[class_eval class_exec module_eval module_exec define_method prepend alias_method remove_method undef_method attr_reader attr_accessor
+                  send __send__ public_send].freeze
+
+    def prelude_calls
+      names = [:dynamic]
+      walk(@root) do |n|
+        next if n.location.start_line != @lead_line
+        names << n.name if n.is_a?(Prism::CallNode)
+        names << n.binary_operator if n.respond_to?(:binary_operator)
+      end
+      names
+    end
+
+    # 組み込みのクラスに、ファイルが定義し直すメソッドの名前。名前がわからない変え方は :dynamic
+    def core_changes
+      names = []
+      core = ->(n) { n && CORE_RECEIVERS.include?(n.slice.delete_prefix("::")) }
+      walk(@root) do |n|
+        next if n.location.start_line == @lead_line
+        names << :dynamic if n.is_a?(Prism::CallNode) && core.(n.receiver) && CHANGERS.include?(n.name)
+        next unless n.is_a?(Prism::ClassNode) && core.(n.constant_path) && n.body
+        walk(n.body) do |x|
+          case x
+          when Prism::DefNode then names << x.name
+          when Prism::AliasMethodNode then names << x.new_name.slice.delete_prefix(":").to_sym
+          when Prism::UndefNode then names.concat(x.names.map { |y| y.slice.delete_prefix(":").to_sym })
+          when Prism::CallNode
+            next unless x.receiver.nil? && CHANGERS.include?(x.name) || x.name == :attr
+            syms = (x.arguments&.arguments || []).grep(Prism::SymbolNode).map { |y| y.unescaped.to_sym }
+            names.concat(syms.empty? || %i[send __send__ public_send].include?(x.name) ? [:dynamic] : syms)
+          end
+        end
+      end
+      names
     end
 
     def program
@@ -550,6 +596,8 @@ module WorldReader
         return proc_(n.block, name == :lambda)
       end
       # 配列リテラルの max・min は、CRuby が `<=>` を逆の向きで呼ぶ
+      # 配列では、引数が多くてもブロックがなければ Enumerator になり、ほかの値では例外になる
+      no("#{name} with more arguments") if %i[find detect].include?(name) && n.arguments && n.arguments.arguments.length > 1 && n.block.nil? && n.location.start_line != @lead_line
       no("#{name} of an array literal beside <=>") if %i[max min minmax].include?(name) && literal_array?(n.receiver) && @defs.include?(:<=>) && n.location.start_line != @lead_line
       if n.receiver.is_a?(Prism::ConstantReadNode)
         e = module_call(n)
