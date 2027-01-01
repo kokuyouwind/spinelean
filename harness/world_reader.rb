@@ -430,6 +430,7 @@ module WorldReader
 
     # --- 呼び出し ---
     def call(recv, name, args, splatted, kw, blk, flag, op: "send", head: nil)
+      blk[1][:args] << bool(true) if splatted && blk && blk[0] == :value && blk[1][:args]&.first == sym("toproc")
       xs = splatted ? args : nil
       no("...") if name.nil?
       if op == "super"
@@ -600,6 +601,8 @@ module WorldReader
       no("super outside of a method") unless s.kind == :method
       depth = @scopes.reverse.index(s)
       ps = s.params
+      names = ps ? [*ps.requireds, *ps.optionals, ps.rest, *ps.posts, *ps.keywords, ps.keyword_rest].compact.filter_map { |p| p.name.to_s if p.respond_to?(:name) } : []
+      no("super in a block that hides a parameter") if @scopes.last(depth).any? { |b| b.names.map(&:to_s).intersect?(names) }
       rd = lambda { |x| cvar(local(x, depth)) }
       as = arr([])
       kw = nil_

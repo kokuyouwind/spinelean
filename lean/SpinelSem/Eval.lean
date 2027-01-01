@@ -19101,7 +19101,8 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let sort1 (a : Value) : Nat := match a with | .int _ | .float _ => 1 | .str _ | .ref "String" _ => 2 | .ref "Array" _ => 3 | .sym _ => 4 | _ => 0
   -- 配列リテラルの max・min は、比べられないときの文の向きが変わる
   if ["max", "min"].contains m && args.isEmpty && elems.length > 1 && (elems.any fun a => sort1 a = 0 || sort1 a != sort1 (elems.headD .nil)) then wOom s!"{m} of values that may not be comparable" st else
-  if args.any (own · "to_str") && ["include?", "member?", "index", "find_index", "rindex", "count", "delete", "assoc", "rassoc", "key", "value?", "has_value?", "-", "&", "|", "uniq"].contains m then wOom s!"{m} given an object that has to_str" st else
+  if args.any (fun a => ["to_str", "respond_to_missing?", "respond_to?"].any (own a ·)) && ["include?", "member?", "index", "find_index", "rindex", "count", "delete", "assoc", "rassoc", "key", "value?", "has_value?", "-", "&", "|", "uniq"].contains m then wOom s!"{m} given an object that has to_str" st else
+  if ["transform_keys", "transform_keys!", "to_h", "group_by", "tally", "invert"].contains m && w.klass.any (fun e => w.root e.2 = "String") then wOom s!"{m} beside an instance of a subclass of String" st else
   if procForm.any (fun f => !f.1 && (f.2.1 > 1 || f.2.2.1)) && ((elems ++ vals).any (fun a => own a "to_ary" || own a "method_missing") || ((match v with | .ref c _ => c != "Array" && c != "Hash" && c != "Proc" && c != "String" | _ => false) && w.classes.any fun k => k.meths.any fun d => d.name == "to_ary" || (d.name == "method_missing" && w.own d))) then wOom "a block that may call to_ary" st else
   if ["upcase", "downcase", "capitalize", "swapcase", "upcase!", "downcase!", "capitalize!", "swapcase!"].contains m && !args.isEmpty then wOom s!"{m} with options" st else
   -- `keyword_init: true` の Struct は、自分の `inspect` を持つ
@@ -19110,7 +19111,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   if m = "slice_after" || ["digits", "chr", "each_line", "each_byte", "each_char", "lines"].contains m && args.length > 1 || ["rfind", "each_entry", "to_set", "each_with_index"].contains m && !args.isEmpty then wOom s!"{m} with arguments" st else
   if m = "sum" && args.any (fun a => match a with | .ref "Set" _ => true | _ => false) then wOom "sum of Sets" st else
   let eqCls (a : Value) : Bool := (classValOf? a).isSome && own a "=="
-  if args.any eqCls || (["include?", "member?", "index", "find_index", "rindex", "count", "delete", "==", "!=", "uniq", "-", "&", "|", "eql?", "difference", "intersection", "union", "intersect?", "assoc", "rassoc"].contains m && elems.any eqCls) then wOom s!"{m} may call == of a class" st else
+  if args.any (wDeep st.heap eqCls 20) || (["include?", "member?", "index", "find_index", "rindex", "count", "delete", "==", "!=", "uniq", "-", "&", "|", "eql?", "difference", "intersection", "union", "intersect?", "assoc", "rassoc"].contains m && wDeep st.heap eqCls 20 v) then wOom s!"{m} may call == of a class" st else
   if args.any (fun a => !(a.className.startsWith "%w:") && own a "===") then wOom s!"{m} may call === of the file" st else
   if m = "transpose" && elems.any kl then wOom "transpose of instances of a subclass" st else
   if ["max", "min"].contains m && elems.any (fun a => match a with | .float f => f != f | _ => false) then wOom s!"{m} of an Array that has NaN" st else
@@ -19394,6 +19395,10 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
         | none => wOom "**" st
       | some (es, _), .nil => .inl (allocO "Hash" (.hash es .nil 0) st)
       | _, _ => wOom "**" st
+    -- 呼び出しの引数に `*xs` があるとき、CRuby は `xs` を写さずに `to_proc` を呼ぶことがある
+    | "toproc", [x, .bool _] => match wFind w "to_proc" (w.mroOf x) with
+      | .meth _ _ => wOom "to_proc after a splat" st
+      | _ => wEval [x] (wCallE "toproc" [wV 0]) st
     | "toproc", [x] => match x with
       | .nil | .ref "Proc" _ => wOk x st
       | .sym m => .inl (allocO "Proc" (.proc true ["*%xs"] (wCallE "symproc" [.var "%s", .var "%xs", .var "%pkw", .var "%pblk"]) [("%s", .sym m), ("%pkw", .nil), ("%pblk", .nil)]) st)
