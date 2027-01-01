@@ -96,6 +96,9 @@ class Struct
     __w_set(__w_name(i), v)
   end
   def each = (return to_enum unless block_given?; __w_values.keys.each { |k| yield __w_values[k] }; self)
+  # `each` を定義し直しても、値を直接見る
+  def select = (return to_enum(:select) unless block_given?; r = []; __w_values.keys.each { |k| v = __w_values[k]; r << v if yield v }; r)
+  def filter = (return to_enum(:filter) unless block_given?; r = []; __w_values.keys.each { |k| v = __w_values[k]; r << v if yield v }; r)
   def each_pair = (return to_enum(:each_pair) unless block_given?; __w_values.keys.each { |k| yield [k, __w_values[k]] }; self)
   def to_h(&b) = b ? __w_values.to_h(&b) : __w_values.dup
   def deconstruct_keys(ks)

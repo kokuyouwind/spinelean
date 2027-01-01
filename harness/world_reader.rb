@@ -420,7 +420,7 @@ module WorldReader
     def assoc_value(e) = expr(e.value.is_a?(Prism::ImplicitNode) ? e.value.value : e.value)
 
     # ブロック。戻り値は [渡し方, 式]（:lit は書いたブロック、:value は Proc か nil の値）
-    def block_of(node, name = nil)
+    def block_of(node, name = nil, bare: true)
       if node.is_a?(Prism::BlockNode) && %i[define_method define_singleton_method].include?(name)
         return [:value, proc_(node, true)]
       end
@@ -430,12 +430,13 @@ module WorldReader
         [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
       else
         old, @eval_self = @eval_self, %i[instance_eval instance_exec].include?(name)
-        begin [:lit, replacing(node, name, proc_(node, false))] ensure @eval_self = old end
+        begin [:lit, replacing(node, name == :sum && !bare ? nil : name, proc_(node, false))] ensure @eval_self = old end
       end
     end
 
-    # `sub`・`gsub` のブロックの値は、つなぐ前に `to_s` で String にする
+    # ブロックの値を、メソッドが使う前に直す。`sub`・`gsub` は `to_s` で String にし、`sum` は足せない値で止まる
     def replacing(node, name, e)
+      return e.merge(body: w("sumv", e[:body])) if name == :sum && !@defs.include?(name)
       return e if !%i[sub sub! gsub gsub!].include?(name) || @defs.include?(name)
       walk(node) { |n| no("next with a value in the block of #{name}") if n.is_a?(Prism::NextNode) && n.arguments }
       e.merge(body: w("tos", e[:body]))
@@ -551,7 +552,7 @@ module WorldReader
         return seq(assign(t, recv), attribute_write(n, t, f))
       end
       args, sp, kw = arguments(n.arguments)
-      call(recv, name, args, sp, kw, block_of(n.block, name), f)
+      call(recv, name, args, sp, kw, block_of(n.block, name, bare: n.arguments.nil?), f)
     end
 
     # 代入の式の値は、メソッドの戻り値ではなく右辺の値
@@ -565,7 +566,7 @@ module WorldReader
       t = tmp
       return ite(w("isnil", assign(t, recv)), nil_, attribute_write(n, t, f)) if n.attribute_write?
       args, sp, kw = arguments(n.arguments)
-      ite(w("isnil", assign(t, recv)), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block), f))
+      ite(w("isnil", assign(t, recv)), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block, n.name, bare: n.arguments.nil?), f))
     end
 
     def kernel = { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str("Kernel")] }

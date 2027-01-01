@@ -19082,6 +19082,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let frozen : Bool := match v with | .ref _ a => (match st.heap[a]? with | some (.frozen _ _) => true | _ => false) | _ => false
   -- 例外の文面に、組み込みのクラスでなく、継承したクラスの名前が入る形
   let hasExc : Bool := match v with | .ref _ a => (((arrGetF st.heap a).getD []).any fun x => match x with | .exc _ _ _ => true | _ => false) | _ => false
+  if m = "force_encoding" && (frozen || (match v with | .str _ => true | _ => false)) && args.any (fun a => a.className != "String") then wOom "force_encoding of a frozen String with a value that is not a String" st else
   if (kl v || hasExc || pv != .nil) && frozen && (m.endsWith "!" || ["<<", "[]=", "store", "push", "append", "pop", "shift", "unshift", "prepend", "insert", "concat", "clear", "replace", "delete", "delete_at", "delete_if", "keep_if", "fill", "update", "merge!", "setbyte", "force_encoding", "default=", "default_proc=", "rehash", "compare_by_identity"].contains m) then wOom s!"{m} of a frozen instance of a subclass" st else
   if args.any kl && (match v with | .int _ | .float _ => true | .ref "Array" _ => ["+", "concat", "zip", "product", "-", "&", "|", "<=>", "replace", "transpose", "fill", "first", "last", "*", "[]", "at"].contains m | _ => false) then wOom s!"{m} given an instance of a subclass" st else
   if ["==", "!=", "==="].contains m && ["Array", "Hash"].contains v.className && args.any (fun a => a.className != v.className && ["to_ary", "to_hash", "respond_to_missing?", "respond_to?"].any (own a ·)) then wOom s!"== of {v.className} and an object that may have a conversion" st else
@@ -19601,6 +19602,9 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     | "excfin", [x] => match x, wExcMsg x st with
       | .exc c _ r, .str s => wOk (.exc c s r) st
       | _, _ => wOk x st
+    -- `sum` のブロックの値。数でない値は、CRuby では足す途中で失敗する
+    | "sumv", [x] => if (match x with | .int _ | .float _ | .nil | .bool _ | .str _ | .ref "String" _ | .sym _ | .obj "Rational" _ | .obj "Complex" _ => true | _ => false) then wOk x st
+      else wOom "sum of a value that is not a number" st
     | "excshow", [.str s, .str n] => wOk (.str (if s.isEmpty then n else if s.kContains '\n' then s!"#<{n}:{(strInspect? s).getD ""}>" else s!"#<{n}: {s}>")) st
     | "excshow", [.ref "String" a, n] => match strGetF st.heap a with
       | some s => wEval [.str s, n] (wCallE "excshow" [wV 0, wV 1]) st | none => wOom "excshow" st
