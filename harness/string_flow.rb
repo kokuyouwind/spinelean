@@ -62,6 +62,9 @@ class StringFlow
 
   def seen?(n) = @wide || @seen.include?(n)
 
+  # 調べる式か書き換える受け手から、たどって届いた式か
+  def reached?(n) = @seen.include?(n)
+
   # たどった式に、ファイルのクラスのオブジェクトを作るものがあるか
   def made_objects? = @seen.any? { _1[:t] == "new" }
 
@@ -69,7 +72,7 @@ class StringFlow
   def asked?(name, scope) = @wide || @keys.include?([scope.__id__, name])
 
   # 書き換えた後のノード new を、元のノード old と同じに扱う
-  def moved(old, new) = seen?(old) && @seen << new
+  def moved(old, new) = reached?(old) && @seen << new
 
   # 文面にない名前でメソッドを呼びうる組み込みのメソッド
   DYNAMIC = %w[send __send__ public_send method instance_method public_method to_proc instance_exec %exec].freeze

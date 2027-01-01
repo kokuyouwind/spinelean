@@ -289,7 +289,7 @@ def program : Program := [
   .expr (.pOut [(.call "__sr_range" [(.var "low"), .nil, (.bool false)]), (.send (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)]) "max" []), (.call "__sr_range_clamp" [(.new "Version" [(.int 9)]), (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)])])]),
   .expr (.assign "label" (.send (.str "a") "%str_new" [])),
   .expr (.send (.var "label") "<<" [(.str "x")]),
-  .expr (.pOut [(.send (.call "__sr_range" [(.var "label"), (.str "bb"), (.bool false)]) "first" [(.int 3)])]),
+  .expr (.pOut [(.send (.call "__sr_range" [(.var "label"), (.send .nil "%conv" [(.str "%str_lit"), (.str "bb")]), (.bool false)]) "first" [(.int 3)])]),
   .expr (.pOut [(.send (.call "__sr_range" [(.sym "low"), (.sym "new"), (.bool false)]) "cover?" [(.sym "mid")]), (.send (.call "__sr_range" [(.sym "low"), (.sym "new"), (.bool false)]) "cover?" [(.sym "old")])])]
 
 end SpinelSem.FromRuby.VersionRange

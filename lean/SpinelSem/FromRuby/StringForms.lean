@@ -76,7 +76,7 @@ def «__sr_each_codepoint» : MethodDef where
 def «slug» : MethodDef where
   name := "slug"
   params := ["title"]
-  body := (.seq (.assign "s" (.send (.send (.sendBlock (.send (.var "title") "%fresh" [(.str "split"), (.str " ")]) "map" [] ["w"] ["w"] (.ite (.isA (.var "w") "String") (.send (.var "w") "%fresh" [(.str "downcase")]) (.send (.var "w") "downcase" []))) "join" [(.str "-")]) "%str_new" [])) (.seq (.send (.var "s") "<<" [(.str ".")]) (.seq (.send (.var "s") "delete_suffix!" [(.str ".")]) (.var "s"))))
+  body := (.seq (.assign "s" (.send (.send (.sendBlock (.send (.var "title") "%fresh" [(.str "split"), (.str " ")]) "map" [] ["w"] ["w"] (.send (.var "w") "%fresh" [(.str "downcase")])) "join" [(.str "-")]) "%str_new" [])) (.seq (.send (.var "s") "<<" [(.str ".")]) (.seq (.send (.var "s") "delete_suffix!" [(.str ".")]) (.var "s"))))
 
 /-- `def command(line)` -/
 def «command» : MethodDef where
@@ -106,7 +106,7 @@ def «quoted» : MethodDef where
 def «camel» : MethodDef where
   name := "camel"
   params := ["name"]
-  body := (.seq (.assign "$~" .nil) (.seq (.assign "words" (.seq (.assign "__sr_1" (.call "__sr_lm_sub2" [(.var "name"), (.str "__"), (.str "_")])) (.call "__sr_lm_split" [(.var "__sr_1"), (.send (.str "_|-") "%regexp" [(.int 0)])]))) (.send (.binop .add (.send (.var "words") "[]" [(.int 0)]) (.send (.sendBlock (.send (.var "words") "drop" [(.int 1)]) "map" [] ["w"] ["w"] (.seq (.assign "%rm0" (.send (.var "w") "%gsub_md" [(.send (.str "\\A(.)") "%regexp" [(.int 0)]), (.str "")])) (.seq (.assign "%rv0" (.sendBlock (.var "w") "%gsub_blk" [(.send (.str "\\A(.)") "%regexp" [(.int 0)])] ["%bm"] ["%bm"] (.seq (.assign "$~" (.var "%bm")) (.send (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil) "upcase" [])))) (.seq (.assign "$~" (.var "%rm0")) (.var "%rv0"))))) "join" [])) "%str_new" [])))
+  body := (.seq (.assign "$~" .nil) (.seq (.assign "words" (.seq (.assign "__sr_1" (.call "__sr_lm_sub2" [(.var "name"), (.send .nil "%conv" [(.str "%str_lit"), (.str "__")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "_")])])) (.call "__sr_lm_split" [(.var "__sr_1"), (.send (.str "_|-") "%regexp" [(.int 0)])]))) (.send (.binop .add (.send (.var "words") "[]" [(.int 0)]) (.send (.sendBlock (.send (.var "words") "drop" [(.int 1)]) "map" [] ["w"] ["w"] (.seq (.assign "%rm0" (.send (.var "w") "%gsub_md" [(.send (.str "\\A(.)") "%regexp" [(.int 0)]), (.str "")])) (.seq (.assign "%rv0" (.sendBlock (.var "w") "%gsub_blk" [(.send (.str "\\A(.)") "%regexp" [(.int 0)])] ["%bm"] ["%bm"] (.seq (.assign "$~" (.var "%bm")) (.send (.ite (.var "$~") (.send (.var "$~") "[]" [(.int 1)]) .nil) "%fresh" [(.str "upcase")])))) (.seq (.assign "$~" (.var "%rm0")) (.var "%rv0"))))) "join" [])) "%str_new" [])))
 
 /-- `def tagged(a, b)` -/
 def «tagged» : MethodDef where
@@ -134,21 +134,21 @@ def program : Program := [
   .defn «quoted»,
   .defn «camel»,
   .defn «tagged»,
-  .expr (.pOut [(.call "slug" [(.str "  Hello  Big World ")]), (.call "slug" [(.str "")])]),
+  .expr (.seq (.send .nil "%conv" [(.str "%ascii_utf8")]) (.pOut [(.call "slug" [(.send .nil "%conv" [(.str "%str_lit"), (.str "  Hello  Big World ")])]), (.call "slug" [(.send .nil "%conv" [(.str "%str_lit"), (.str "")])])])),
   .expr (.pOut [(.call "command" [(.send .nil "%conv" [(.str "%str_lit"), (.str "add  one two")])]), (.call "command" [(.send .nil "%conv" [(.str "%str_lit"), (.str "  quit now")])])]),
-  .expr (.pOut [(.call "checksum" [(.str "abc")]), (.call "checksum" [(.str "")])]),
-  .expr (.pOut [(.call "paragraphs" [(.str "a\nb\n\n\nc\n")]), (.call "paragraphs" [(.str "")])]),
-  .expr (.puts [(.call "quoted" [(.str "it's")]), (.call "quoted" [(.str "ok")])]),
-  .expr (.pOut [(.call "camel" [(.str "read__line-count")]), (.call "camel" [(.str "x")])]),
-  .expr (.pOut [(.call "tagged" [(.send .nil "%conv" [(.str "%str_lit"), (.str "ab")]), (.str "cd")])]),
-  .expr (.assign "names" (.sendBlock (.arr [(.str "a"), (.str "b")]) "map" [] ["x"] ["x"] (.send (.binop .add (.var "x") (.str "1")) "%str_new" []))),
+  .expr (.pOut [(.call "checksum" [(.send .nil "%conv" [(.str "%str_lit"), (.str "abc")])]), (.call "checksum" [(.send .nil "%conv" [(.str "%str_lit"), (.str "")])])]),
+  .expr (.pOut [(.call "paragraphs" [(.send .nil "%conv" [(.str "%str_lit"), (.str "a\nb\n\n\nc\n")])]), (.call "paragraphs" [(.send .nil "%conv" [(.str "%str_lit"), (.str "")])])]),
+  .expr (.puts [(.call "quoted" [(.send .nil "%conv" [(.str "%str_lit"), (.str "it's")])]), (.call "quoted" [(.send .nil "%conv" [(.str "%str_lit"), (.str "ok")])])]),
+  .expr (.pOut [(.call "camel" [(.send .nil "%conv" [(.str "%str_lit"), (.str "read__line-count")])]), (.call "camel" [(.send .nil "%conv" [(.str "%str_lit"), (.str "x")])])]),
+  .expr (.pOut [(.call "tagged" [(.send .nil "%conv" [(.str "%str_lit"), (.str "ab")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "cd")])])]),
+  .expr (.assign "names" (.sendBlock (.arr [(.send .nil "%conv" [(.str "%str_lit"), (.str "a")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "b")])]) "map" [] ["x"] ["x"] (.send (.binop .add (.var "x") (.str "1")) "%str_new" []))),
   .expr (.sendBlock (.var "names") "each" [] ["x"] ["x"] (.send (.var "x") "<<" [(.str "?")])),
   .expr (.pOut [(.var "names"), (.binop .mod (.str "%03d") (.int 7))]),
   .expr (.assign "t" (.send (.str "a.b.c") "%str_new" [])),
-  .expr (.pOut [(.sendBlock (.var "t") "sub!" [(.send (.str "\\.") "%regexp" [(.int 0)])] ["m"] ["m"] (.seq (.ite (.isA (.var "m") "String") (.assign "m" (.send (.var "m") "%str_new" [])) .nil) (.interp [(.str "<"), (.var "m"), (.str ">")]))), (.sendBlock (.var "t") "gsub!" [(.send (.str "z") "%regexp" [(.int 0)])] [] [] (.str "?")), (.var "t")]),
-  .expr (.pOut [(.send (.call "__sr_each_codepoint" [(.str "héy")]) "to_a" []), (.send (.call "__sr_each_byte" [(.str "héy")]) "size" []), (.call "__sr_split_limit" [(.send .nil "%conv" [(.str "%str_lit"), (.str "a b ")]), (.int (-1))])]),
-  .expr (.sendBlock (.send (.call "__sr_each_byte" [(.str "ab")]) "each" []) "with_index" [] ["b", "i"] ["b", "i"] (.puts [(.interp [(.var "i"), (.str ": "), (.var "b")])])),
-  .expr (.sendBlock (.call "__sr_paragraphs" [(.str "x\n\ny"), (.bool false)]) "each" [] ["l"] ["l"] (.pOut [(.var "l")]))]
+  .expr (.pOut [(.sendBlock (.var "t") "sub!" [(.send (.str "\\.") "%regexp" [(.int 0)])] ["m"] ["m"] (.seq (.ite (.isA (.var "m") "String") (.assign "m" (.send (.var "m") "%str_new" [])) .nil) (.send (.interp [(.str "<"), (.var "m"), (.str ">")]) "%str_new" []))), (.sendBlock (.var "t") "gsub!" [(.send (.str "z") "%regexp" [(.int 0)])] [] [] (.send .nil "%conv" [(.str "%str_lit"), (.str "?")])), (.var "t")]),
+  .expr (.pOut [(.send (.call "__sr_each_codepoint" [(.send .nil "%conv" [(.str "%str_lit"), (.str "héy")])]) "to_a" []), (.send (.call "__sr_each_byte" [(.send .nil "%conv" [(.str "%str_lit"), (.str "héy")])]) "size" []), (.call "__sr_split_limit" [(.send .nil "%conv" [(.str "%str_lit"), (.str "a b ")]), (.int (-1))])]),
+  .expr (.sendBlock (.send (.call "__sr_each_byte" [(.send .nil "%conv" [(.str "%str_lit"), (.str "ab")])]) "each" []) "with_index" [] ["b", "i"] ["b", "i"] (.puts [(.interp [(.var "i"), (.str ": "), (.var "b")])])),
+  .expr (.sendBlock (.call "__sr_paragraphs" [(.send .nil "%conv" [(.str "%str_lit"), (.str "x\n\ny")]), (.bool false)]) "each" [] ["l"] ["l"] (.pOut [(.var "l")]))]
 
 end SpinelSem.FromRuby.StringForms
 
@@ -367,10 +367,7 @@ theorem «__sr_each_codepoint_eq» (call : Callee) : denote call StringForms.«_
 /-- `def slug(title)` を翻訳した Lean のコード（引数はローカル変数 `title`）。 -/
 def «slug» (call : Callee) : RubyM Value := do
   let _ ← assign "s" (← dispatch call (← dispatch call (← sendBlock call (← dispatch call (← var "title") "%fresh" [← strLit "split", ← strLit " "]) "map" [] (blockM ["w"] ["w"] (do
-    if (← isAM "String" (← var "w")).truthy then
-      dispatch call (← var "w") "%fresh" [← strLit "downcase"]
-    else
-      dispatch call (← var "w") "downcase" []
+    dispatch call (← var "w") "%fresh" [← strLit "downcase"]
   ))) "join" [← strLit "-"]) "%str_new" [])
   let _ ← dispatch call (← var "s") "<<" [← strLit "."]
   let _ ← dispatch call (← var "s") "delete_suffix!" [← strLit "."]
@@ -421,12 +418,12 @@ theorem «quoted_eq» (call : Callee) : denote call StringForms.«quoted».body 
 /-- `def camel(name)` を翻訳した Lean のコード（引数はローカル変数 `name`）。 -/
 def «camel» (call : Callee) : RubyM Value := do
   let _ ← assign "$~" .nil
-  let _ ← assign "words" (← (do let _ ← assign "__sr_1" (← call "__sr_lm_sub2" [← var "name", ← strLit "__", ← strLit "_"]); call "__sr_lm_split" [← var "__sr_1", ← dispatch call (← strLit "_|-") "%regexp" [← lit 0]]))
+  let _ ← assign "words" (← (do let _ ← assign "__sr_1" (← call "__sr_lm_sub2" [← var "name", ← dispatch call .nil "%conv" [← strLit "%str_lit", ← strLit "__"], ← dispatch call .nil "%conv" [← strLit "%str_lit", ← strLit "_"]]); call "__sr_lm_split" [← var "__sr_1", ← dispatch call (← strLit "_|-") "%regexp" [← lit 0]]))
   dispatch call (← binop .add (← dispatch call (← var "words") "[]" [← lit 0]) (← dispatch call (← sendBlock call (← dispatch call (← var "words") "drop" [← lit 1]) "map" [] (blockM ["w"] ["w"] (do
     let _ ← assign "%rm0" (← dispatch call (← var "w") "%gsub_md" [← dispatch call (← strLit "\\A(.)") "%regexp" [← lit 0], ← strLit ""])
     let _ ← assign "%rv0" (← sendBlock call (← var "w") "%gsub_blk" [← dispatch call (← strLit "\\A(.)") "%regexp" [← lit 0]] (blockM ["%bm"] ["%bm"] (do
       let _ ← assign "$~" (← var "%bm")
-      dispatch call (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil))) "upcase" []
+      dispatch call (← (if (← var "$~").truthy then (do dispatch call (← var "$~") "[]" [← lit 1]) else (do pure .nil))) "%fresh" [← strLit "upcase"]
     )))
     let _ ← assign "$~" (← var "%rm0")
     var "%rv0"

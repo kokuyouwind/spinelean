@@ -46,7 +46,7 @@ def program : Program := [
   .expr (.puts [(.var "up")]),
   .expr (.assign "ids" (.arr [])),
   .expr (.sendBlock (.int 3) "times" [] ["i"] ["i"] (.send (.var "ids") "<<" [(.send (.var "i") "%fresh" [(.str "to_s")])])),
-  .expr (.send (.send (.var "ids") "[]" [(.int 0)]) "<<" [(.str "x")]),
+  .expr (.send (.send (.var "ids") "[]" [(.int 0)]) "<<" [(.send .nil "%conv" [(.str "%str_lit"), (.str "x")])]),
   .expr (.pOut [(.var "ids")]),
   .expr (.assign "counts" (.hash [.nil])),
   .expr (.sendBlock (.send (.str "a b a") "%fresh" [(.str "split"), (.str " ")]) "each" [] ["w"] ["w"] (.send (.var "counts") "[]=" [(.var "w"), (.binop .add (.orOp (.send (.var "counts") "[]" [(.var "w")]) (.int 0)) (.int 1))])),

@@ -54,6 +54,7 @@ import SpinelSem.ClassValueLemmas
 import SpinelSem.Codegen
 import SpinelSem.CodegenLemmas
 import SpinelSem.CodegenProof
+import SpinelSem.CodepointLemmas
 import SpinelSem.ComparableLemmas
 import SpinelSem.ComparableRestLemmas
 import SpinelSem.ComplexArgLemmas

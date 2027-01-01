@@ -93,7 +93,7 @@ module FreshStrings
     @asks = @same || asks?(own)
     # 大きい繰り返しのあるプログラムでは、ヒープが長くなりすぎる
     @ends = ends
-    @wide = !large && (@asks || (!busy && mutates?(own)))
+    @wide = !large && (@asks ? mutates?(own) : !busy && text_writes?(own))
     @core = core
     @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?), asking: @asks, wide: @wide) { |r, scope| array_recv?(r, scope) }
     @user = user_methods
@@ -122,6 +122,23 @@ module FreshStrings
     scoped_nodes(root).any? do |n, scope|
       MUTATORS.include?(n[:name]) && n[:t] == "send" && !(n[:name] == "<<" && array_recv?(n[:recv], scope)) && !skip&.call(n)
     end
+  end
+
+  # ヒープの String を作る式があるか
+  def heap_strings?(program)
+    scoped_nodes(program).any? { |n, _| n[:t] == "send" && (%w[%str_new %fresh dup clone +@].include?(n[:name]) || (n[:name] == "%conv" && n[:args][0][:v].to_s.match?(/\A%(?:made|str_lit|fstr|lit|str)/))) } &&
+      scoped_nodes(program).any? { |n, _| n[:t] == "send" && MUTATORS.include?(n[:name]) && !number?(n[:recv]) }
+  end
+
+  # 数とわかる式（`(x >> 3) << 2` の受け手）
+  def number?(n) = n.is_a?(Hash) && (n[:t] == "int" || (%w[send binop op_call].include?(n[:t]) && %w[>> & | ^ ~ - / **].include?(n[:name] || n[:op])))
+
+  # 配列にもあるメソッド
+  SHARED = %w[<< concat prepend replace clear insert slice! reverse!].freeze
+
+  # String の書き換えとみなせる呼び出しがあるか。配列にもあるメソッドは、文字列を渡すものだけを数える
+  def text_writes?(root)
+    mutates?(root) { |n| SHARED.include?(n[:name]) && n[:args].none? { |a| %w[str interp].include?(a[:t]) } }
   end
 
   # 式の同一性か凍結を調べる。書き換えが足したクラスとメソッドの中は数えない
@@ -243,7 +260,7 @@ module FreshStrings
     in { t: "and" } unless @added then return n.merge(rhs: wrap(n[:rhs]))
     in { t: "seq" } if !@added && @flow.seen?(n) then return n.merge(second: wrap(n[:second]))
     in { t: "case" } if !@added && @flow.seen?(n) then return n.merge(bodies: n[:bodies].map { wrap(_1) })
-    in { t: "rescue" } if !@added && @flow.seen?(n) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
+    in { t: "rescue" } if !@added && (@asks ? @flow.seen?(n) : @flow.reached?(n)) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
     in { t: "str" } if @literals && (@literals != :asked || @same) && !@added && @flow.seen?(n)
       return @same ? conv("%fstr", n) : SpinelAst.frozen_str(n[:v]) if @literals == :frozen
 
@@ -425,7 +442,7 @@ module FreshStrings
     outer = @temps
     @temps = [] if orig[:locals]
     n = orig.transform_values { walk(_1, inner) }
-    n = message_args(n) if @wide && n[:t] == "send"
+    n = message_args(n) if @wide && !@added && n[:t] == "send"
     # 足した変数は、囲むブロックの変数にする
     n = n.merge(locals: n[:locals] + @temps) if orig[:locals]
     @temps = outer if orig[:locals]
@@ -479,8 +496,8 @@ module FreshStrings
       end
       send_node(key_param(fresh_params(fresh_body(n)), scope), false)
     when "send_proc" then send_node(n, false)
-    when "raise_c" then @wide ? n.merge(msg: message(n[:msg])) : n
-    when "raise_v" then @wide ? n.merge(value: message(n[:value])) : n
+    when "raise_c" then @wide && !@added ? n.merge(msg: message(n[:msg])) : n
+    when "raise_v" then @wide && !@added ? n.merge(value: message(n[:value])) : n
     else n
     end
   end
@@ -567,7 +584,8 @@ module FreshStrings
       elsif n[:name] == "[]=" then args[0..-2] + [wrap(args[-1])]
       elsif STORING.include?(n[:name]) || @user.include?(n[:name]) then args.map { wrap(_1) }
       # 配列とみなせるレシーバへの `a << x.to_s` の x.to_s（Array#<< ではしまう）
-      elsif n[:name] == "<<" && @wide && !@added then args.map { wrap(_1) }
+      # 変数の String に足すリテラルは、中身を読むだけ。配列なら、しまったリテラルの同一性は決まらないまま
+      elsif n[:name] == "<<" && @wide && !@added then args.map { _1[:t] == "str" && !array && (%w[var ivar cvar].include?(n[:recv][:t]) || n[:recv][:name] == "<<") ? _1 : wrap(_1) }
       elsif n[:name] == "<<" && array then args.map { fresh_call?(_1, FRESH_CALLS) ? wrap(_1) : _1 }
       else args
       end

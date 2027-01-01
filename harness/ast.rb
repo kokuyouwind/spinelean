@@ -1248,12 +1248,25 @@ module SpinelAst
     program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
     program = ExceptionNames.mark(program, @growth_source.b) { |name| foreign?(name) }
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
-    FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
+    out = FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
                       names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root),
                       core: core_method_names(root),
                       large: @growth_source.b.match?(/(?:\d{2,}_000|\d{5,})\s*(?:\)|\.(?:times|upto|step))/n),
                       busy: @growth_source.b.match?(/\d_?\d{3}\.(?:times|upto|step)|\b(?:upto|downto|step)\([^)]*\d_?\d{3}|Array\.new\(\d{3}/n),
                       ends: @growth_source.b.match?(/[.:](?:begin|end|first|last|min|max|minmax)\b/n))
+    FreshStrings.heap_strings?(out) ? out : without_conv(out, "%ascii_utf8")
+  end
+
+  # はじめに置いた印 name を除く（`gvar_init` が、最初の文の前につないでいる）
+  def without_conv(n, name)
+    case n
+    when Array then n.map { without_conv(_1, name) }
+    when Hash
+      return without_conv(n[:second], name) if n[:t] == "seq" && n[:first] == conv_call(name)
+
+      n.transform_values { without_conv(_1, name) }
+    else n
+    end
   end
 
   # 組み込みの値かクラスの値への呼び出しで、組み込みのメソッドの代わりに動きうる定義の名前
@@ -1593,7 +1606,7 @@ module SpinelAst
     end
     # MatchData は凍結の印を持てないので、何も凍結しないプログラムでだけ答える
     asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.b.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
-    asks = "%frozen?re" if asks == "%frozen?" && !@foreign && !@growth_source.b.match?(/Regexp|freeze|dup|clone|marshal/i)
+    asks = "%frozen?re" if asks == "%frozen?" && !@foreign && code_source.match?(%r{/|%r}) && !@growth_source.b.match?(/Regexp|freeze|dup|clone|marshal/i)
     conv = name == "frozen?" ? asks : (@freeze_quiet ? "%freeze_q" : "%freeze")
     return conv_call("%freeze_class", recv, { t: @freeze_quiet ? "false" : "true" }) if name == "freeze" && class_freeze?
 
@@ -1606,7 +1619,7 @@ module SpinelAst
     return @class_freeze unless @class_freeze.nil?
 
     src = @growth_source.b
-    @class_freeze = !@foreign && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
+    @class_freeze = !@foreign && src.match?(/(?<![\w:])[A-Z]\w*(?:::\w+)*\.freeze|self\.freeze|class\.freeze/n) && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
                     !src.match?(/\b(?:Object|Kernel|BasicObject)\b/n) && late_openings_new?(src)
   end
 
@@ -4357,7 +4370,10 @@ module SpinelAst
 
   # ASCII だけの文字列がいつも UTF-8 だと、Spinel モードの意味論に伝えるか（docs/decisions/2027-01-01-string-sharing.md の `%ascii_utf8`）。
   # ASCII でない文字かバイトを足しうるファイルだけ
-  def ascii_utf8? = @growth_source.b.match?(/append_as_bytes|setbyte|<<|concat|insert|replace|prepend/) && @growth_source.b.match?(/append_as_bytes|setbyte|encod|\b(?:1[3-9]\d|12[89]|[2-9]\d\d|\d{4,}|0x\h{2,})\b/i) && !@foreign && !binary_text?
+  def ascii_utf8? = code_source.match?(/append_as_bytes|setbyte|<<|concat|insert|replace|prepend/) && code_source.match?(/append_as_bytes|setbyte|encod|\b(?:1[3-9]\d|12[89]|[2-9]\d\d|\d{4,}|0x\h{2,})\b/i) && !@foreign && !binary_text?
+
+  # 行末までのコメントを除いた文面
+  def code_source = @growth_source.b.gsub(/(?:^|\s)#(?![{$@]).*/n, "")
 
   # 引数の String を値に入れない `a % b`（数の剰余と、`%s` などのない書式）
   def text_free_mod?(call, arg)
