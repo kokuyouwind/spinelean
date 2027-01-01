@@ -460,14 +460,16 @@ module WorldReader
     # メソッドの本体の直下でない（クラスの本体・トップレベル・そこに書いたブロック）か
     def in_body? = @scopes.reverse_each.find { |s| s.kind != :block }.kind != :method
 
+    # CRuby が内部のハッシュ表の順に並べる一覧。順は、プログラムからは決まらない
+    TABLE_LISTS = %i[constants instance_methods public_instance_methods private_instance_methods protected_instance_methods singleton_methods].freeze
     # 並び順によらない使い方
     ANY_ORDER = %i[sort size length count include? empty? any? sort_by to_set min max].freeze
 
     def callnode(n)
       name = n.name
       r = n.receiver
-      (@sorted ||= {}.compare_by_identity)[r] = true if r.is_a?(Prism::CallNode) && r.name == :constants && ANY_ORDER.include?(name)
-      return w("oneconst", callnode(n)) if name == :constants && !(@sorted ||= {}.compare_by_identity).key?(n).tap { @sorted[n] = true }
+      (@sorted ||= {}.compare_by_identity)[r] = true if r.is_a?(Prism::CallNode) && TABLE_LISTS.include?(r.name) && ANY_ORDER.include?(name) && !n.block.is_a?(Prism::BlockNode)
+      return w("oneconst", callnode(n)) if TABLE_LISTS.include?(name) && !(@sorted ||= {}.compare_by_identity).key?(n).tap { @sorted[n] = true }
       if n.receiver.nil?
         e = special(n)
         return e if e

@@ -6084,6 +6084,8 @@ inductive WKind where
   | proc : Value → WKind
   | core : String → String → WKind
   | undef : WKind
+  /-- 上のクラスのメソッドの可視性だけを変えたもの。本体は、呼んだときの上のクラスから探す -/
+  | above : WKind
   deriving Repr, Inhabited, DecidableEq
 
 structure WMeth where
@@ -18090,6 +18092,10 @@ def wFind (w : World) (m : String) : List String → WFound
     match (w.get k).meths.find? (·.name == m) with
     | some d => match d.kind with
       | .undef => .missing
+      | .above => match wFind w m ks with
+        | .meth d' _ => .meth { d' with vis := d.vis } ks
+        | .builtin _ => .unsure
+        | r => r
       | _ => .meth d ks
     | none =>
       -- 組み込みの表は include したモジュールのメソッドも含むので、上の祖先でプログラムが定義していたら決めない
@@ -18172,9 +18178,6 @@ def wLeft (w : World) (v : Value) (d : WMeth) (rest : List String) : Nat :=
   | _ :: up => up.length
   | [] => rest.length
 
-/-- メソッドの持ち主として見せるクラス。alias したものは、alias を書いたクラス `o`。 -/
-def wOwner (d : WMeth) (o : String) : String := if d.name == d.orig then d.owner else o
-
 def wPlural (n : Nat) (s : String) : String := if n = 1 then s else s ++ "s"
 
 /-- キーワード引数の検査。値は、本体に渡す Hash（なければ nil）と、位置の引数に足すもの。 -/
@@ -18241,7 +18244,7 @@ def wInvoke (ms : Methods) (d : WMeth) (left : Nat) (recv : Value) (kw : Value) 
       let all := selfMark recv :: p :: (if has then args else args')
       wEval all (.call procCallName (wVs all.length)) st
   | .core _ m => wEval ([recv, kw, pv] ++ args) (wCallE "core" (wV 0 :: .sym m :: wV 1 :: wV 2 :: ((wVs (args.length + 3)).drop 3))) st
-  | .undef => wOom "undef" st
+  | .undef | .above => wOom "undef" st
 
 def wName? (st : St) : Value → Option String
   | .sym s | .str s => some s
@@ -18272,6 +18275,21 @@ def wRemark (w : World) (st : St) : St :=
 
 def wExpand (w : World) (m : String) : List String := let k := w.get m; k.pres ++ [m] ++ k.incs
 
+/-- `c` の上のクラスの並び。ここにあるモジュールは、include・extend しても入らない。 -/
+def wSupers (w : World) (c : String) : List String :=
+  if c.startsWith "%s:" then
+    let o := (c.drop 3).toString
+    -- 特異クラスの `sup` は、オブジェクトならそのクラス、クラスなら元のクラスそのもの
+    if w.has o then (match (w.get o).sup with | some s => w.classMro s | none => [])
+    else match (w.get c).sup with | some s => w.mro s | none => []
+  else match (w.get c).sup with | some s => w.mro s | none => []
+
+/-- クラス `o` が自分で持つメソッド `n`。 -/
+def wMethAt (w : World) (o n : String) : Option WMeth :=
+  if (w.get o).meths.any (·.name == n) then
+    match wFind w n (o :: (w.get o).incs ++ wSupers w o) with | .meth d _ => some d | _ => none
+  else none
+
 /-- `c` に `m` を include する（`pre` なら prepend）。`m` を持っていたモジュールを先に入れたクラスにも伝える。 -/
 def wInclude (w : World) (c m : String) (pre : Bool) : World :=
   -- 組み込みのモジュールに足すときは、それを持つ組み込みのクラスの行を表に置いてから
@@ -18283,8 +18301,7 @@ def wInclude (w : World) (c m : String) (pre : Bool) : World :=
   let w := hold.foldl (fun (w : World) k => if w.has k then w else w.put (wBase k)) w
   let add (w : World) (c : String) (at? : Option String) : World :=
     let k := w.get c
-    -- 特異クラスの `sup` は、元のオブジェクトのクラス（か、元のクラスそのもの）の名前なので、上のクラスとしては見ない
-    let supers := if c.startsWith "%s:" then [] else match k.sup with | some s => w.mro s | none => []
+    let supers := wSupers w c
     let new := (wExpand w m).filter fun x => !(if pre then k.pres else k.pres ++ k.incs).contains x && (pre || !supers.contains x) && x != c
     let after (xs : List String) (a : String) : List String := xs.flatMap fun x => if x == a then (if pre then new ++ [x] else x :: new) else [x]
     match at? with
@@ -18395,8 +18412,8 @@ def wVisSet (w : World) (c : String) (vis : String) (ns : List String) : World �
       let mro := if all.contains c then all.dropWhile (· != c) else all
       let mro := if (w.get c).isMod then mro ++ ["Object", "Kernel"] else mro
       match wFind w n mro with
-      | .meth d _ => (w.addMeth c { d with vis }, none)
-      | .builtin o => (w.addMeth c { name := n, orig := n, owner := o, vis, kind := .core o n }, none)
+      | .meth d _ => (if d.vis == vis then w else w.addMeth c { d with vis, kind := .above }, none)
+      | .builtin o => (if vis == (if coreObjectPrivate.contains n then "private" else "public") then w else w.addMeth c { name := n, orig := n, owner := o, vis, kind := .core o n }, none)
       | _ => if c.startsWith "%s:" && ((w.mro ((c.drop 3).toString)).filter fun (a : String) => !(a.startsWith "%") && !objectTail.contains a && !wBuiltinMods.contains a).any (fun (b : String) => match coreClassFns b with | some ns => ns.contains n | none => !isExcClass b || n == "exception")
           then (w, some ("%" ++ n)) else (w, some n)) (w, none)
 
@@ -18506,6 +18523,13 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
       wOk (.bool (if m = "private_method_defined?" then priv else if m = "protected_method_defined?" then false else !priv)) st
     | .missing => wOk (.bool false) st
     | .unsure => wOom s!"{m} of {n}" st
+  | "method_defined?", [x, inh] | "public_method_defined?", [x, inh] | "private_method_defined?", [x, inh] | "protected_method_defined?", [x, inh] =>
+    if inh.truthy then some (wEval [v, x] (wSendE (wV 0) m [wV 1]) st) else
+    (wName? st x).map fun n => match wFind w n (w.mro c) with
+      | .meth d rest => wOk (.bool (rest.length ≥ ((w.mro c).dropWhile (· != c)).length - 1 && (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?"))) st
+      | .builtin o => if o = c then wOom s!"{m} of a built-in class" st else wOk (.bool false) st
+      | .missing => wOk (.bool false) st
+      | .unsure => wOom s!"{m} of {n}" st
   | "include", _ :: _ | "prepend", _ :: _ => some <|
     match args.mapM cls? with
     | none => wRaise "TypeError" s!"wrong argument type {wTypeName w (((args.filter fun a => (cls? a).isNone).head?).getD .nil)} (expected Module)" st
@@ -18603,8 +18627,8 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
         some (wHook w (wDefMark w c n (wSetWorld st w)) v "method_added" [.sym n] (.sym n))
       | _ => some (wOom "define_method" st)
     | [.obj "%Method" [_, (_, .str o), (_, .sym g)]], .nil =>
-      (w.get o).meths.find? (·.name == g) |>.map fun d =>
-        let from' := wOwner d o
+      (wMethAt w o g).map fun d =>
+        let from' := o
         if !(w.get from').isMod && !(w.mro c).contains from' then
           (if c.startsWith "%s:" || from'.startsWith "%s:" then wOom "define_method of a method of another class" st
             else wRaise "TypeError" s!"bind argument must be a subclass of {from'}" st)
@@ -18755,9 +18779,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
     | some ds => if ds.any fun d => !(w.get d).isMod then wRaise "TypeError" "wrong argument type Class (expected Module)" st else
       if ds.any fun d => (match wFind w "extend_object" (w.classMro d) with | .meth _ _ => true | _ => false) then wOom "extend_object" st else
       sing fun w id _ =>
-        let k := w.get id
-        let w := ds.reverse.foldl (fun w d => let k := w.get id; w.put { k with incs := ((wExpand w d).filter fun x => !k.incs.contains x) ++ k.incs }) w
-        let _ := k
+        let w := ds.reverse.foldl (fun w d => wInclude w id d false) w
         match ds with
         | [d] => wHook w (wSetWorld st w) (classVal d) "extended" [v] v
         | _ => if ds.any fun d => (match wFind w "extended" (w.classMro d) with | .meth _ _ => true | _ => false) then wOom "extended with several modules" st else wOk v (wSetWorld st w)
@@ -18820,17 +18842,16 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
 
 /-- Method・UnboundMethod の値。 -/
 def wMethodCall (ms : Methods) (w : World) (r : Value) (o n : String) (m : String) (args : List Value) (kw pv : Value) (st : St) : Option WStep :=
-  let d? := (w.get o).meths.find? (·.name == n)
+  let d? := wMethAt w o n
   let unbound := r = .sym "%unbound"
   match m, args with
   | "name", [] => some (wOk (.sym n) st)
   | "owner", [] =>
-    let o := (d?.map (wOwner · o)).getD o
     some (if o.startsWith "%s:" then wOom "a singleton class shown" st else wOk (classVal o) st)
   | "receiver", [] => if unbound then none else some (wOk r st)
   | "unbind", [] => some (wOk (.obj "%Method" [("@r", .sym "%unbound"), ("@o", .str o), ("@n", .sym n)]) st)
   | "bind", [x] => if !unbound then none else
-    let from' := (d?.map (wOwner · o)).getD o
+    let from' := o
     some (if (w.get from').isMod || w.isA x from' then wOk (.obj "%Method" [("@r", x), ("@o", .str o), ("@n", .sym n)]) st
       else wRaise "TypeError" s!"bind argument must be an instance of {from'}" st)
   | "arity", [] => d?.bind fun d => match d.kind with
@@ -19331,7 +19352,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     -- クラス変数は、シングルトンクラスの本体を飛ばして探す
     | "cvcls", [cref] => wOk (classVal (((wCrefs 50 cref).filter fun c => !(c.startsWith "%s:")).headD "Object")) st
     -- `constants` の並ぶ順は CRuby の表の中の順で、決められない
-    | "oneconst", [.ref "Array" a] => if ((arrGetF st.heap a).getD []).length < 2 then wOk (.ref "Array" a) st else wOom "the order of constants" st
+    | "oneconst", [.ref "Array" a] => if ((arrGetF st.heap a).getD []).length < 2 then wOk (.ref "Array" a) st else wOom "the order of a list of names" st
     | "oneconst", [x] => wOk x st
     | "crefcls", [cref] => wOk (classVal ((wCrefs 50 cref).headD "Object")) st
     | "open", [v, .sym n, .bool isMod, sup, .bool core] => match classValOf? v with

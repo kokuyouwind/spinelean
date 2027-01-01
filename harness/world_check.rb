@@ -1,0 +1,137 @@
+# frozen_string_literal: true
+
+# クラスの表を使う読み方（harness/world_reader.rb。docs/decisions/2027-01-01-class-world-reader.md）の差分テスト。
+#
+#   $CRUBY harness/world_check.rb [--seed N] [--count N] [--jobs N] [--every N]
+#
+# 1. テストプログラム集（tests/programs/）の N 本に1本を、この読み方で読んで CRuby と比べる（--every 1 で全部）。いまの読み方で動くものも、
+#    この読み方で動かす。途中で対象外になったものは、そこまでの出力を比べる
+# 2. クラスの仕組み（継承・include・prepend・extend・super・可視性・alias・undef・define_method・method_missing・定数・クラス変数・
+#    シングルトン・Struct）を、ランダムに組み合わせたプログラムを CRuby と比べる
+
+require_relative "semantics_compare"
+require_relative "runners"
+require_relative "class_world"
+
+class WorldCase
+  HEAD = <<~RUBY
+    def try
+      p yield
+    rescue NameError, ArgumentError, TypeError, FrozenError => e
+      puts "\#{e.class}: \#{e.message}"
+    end
+  RUBY
+  NAMES = %i[f g h].freeze
+
+  def initialize(rng) = @rng = rng
+
+  def source
+    @mods = %w[M N].first(1 + rand(2))
+    @classes = []
+    parts = [HEAD]
+    parts += @mods.map { |m| "module #{m}\n#{body(m, mod: true)}\nend" }
+    (2 + rand(2)).times do |i|
+      name = "C#{i}"
+      parts << "class #{name}#{" < #{pick(@classes)}" if @classes.any? && rand(4) > 0}\n#{body(name)}\nend"
+      @classes << name
+    end
+    parts << "S = Struct.new(:f, :v)#{pick(["", " do\n  def g(x = 1) = [:s, v, x]\n  def f = [super]\nend"])}"
+    parts << pick(["", "class #{pick(@classes)}\n#{body("R")}\nend"])
+    parts << "os = [#{@classes.map { |c| "#{c}.new" }.join(", ")}, S.new(1, 2)]"
+    parts << pick(["", "def (os[0]).#{pick(NAMES)}(x = 0) = [:single, x]", "os[0].extend(#{pick(@mods)})", "os[1].singleton_class.include(#{pick(@mods)})"])
+    parts += Array.new(8) { "try { #{call} }" }
+    parts.join("\n")
+  end
+
+  private
+
+  def rand(n) = @rng.rand(n)
+  def pick(xs) = xs[rand(xs.size)]
+  def name = pick(NAMES)
+  def other = pick(NAMES)
+
+  def body(tag, mod: false)
+    Array.new(2 + rand(4)) { "  #{statement(tag.downcase, mod)}" }.join("\n")
+  end
+
+  def statement(tag, mod)
+    n = name
+    case rand(22)
+    when 0..5 then "def #{n}(x = 0) = [:#{tag}, x]"
+    when 6 then "def #{n}(x = 0) = [:#{tag}, *(defined?(super) ? super : :top)]"
+    when 7 then "def #{n}(x = 0) = [:#{tag}, x, #{other}(x + 1)].flatten.first(5) if false || #{pick(%w[true false])}"
+    when 8 then pick(["private", "public", "protected"])
+    when 9 then "#{pick(%w[private public protected])} def #{n}(x = 0) = [:#{tag}_v, x]"
+    when 10 then "alias #{other} #{n} if method_defined?(:#{n})"
+    when 11 then "define_method(:#{n}) { |x = 3| [:#{tag}_d, x] }"
+    when 12 then mod ? "def self.included(k) = (puts \"in \#{k}\")" : "include #{pick(@mods)}"
+    when 13 then mod ? "K = :#{tag}" : "prepend #{pick(@mods)}"
+    when 14 then "K = :#{tag} unless const_defined?(:K, false)"
+    when 15 then "def #{n}(*) = K"
+    when 16 then "@@c#{tag} = #{rand(5)}; def #{n}(x = 0) = @@c#{tag} += x"
+    when 17 then "def method_missing(m, *a) = m == :#{pick(%i[zork f])} ? [:mm, a] : super"
+    when 18 then "def respond_to_missing?(m, all = false) = m == :zork || super"
+    when 19 then mod ? "module_function def #{n}(x = 0) = [:#{tag}_mf, x]" : "class << self; def #{n}(x = 0) = [:#{tag}_s, self, x]; end"
+    when 20 then "undef_method(:#{n}) if method_defined?(:#{n}, false) && #{pick(%w[true false])}"
+    else "remove_method(:#{n}) if instance_methods(false).include?(:#{n})"
+    end
+  end
+
+  def call
+    o = "os[#{rand(@classes.size + 1)}]"
+    k = pick(@classes)
+    case rand(16)
+    when 0..4 then "#{o}.#{name}"
+    when 5 then "#{o}.#{name}(7)"
+    when 6 then "#{o}.send(:#{name}, 2)"
+    when 7 then "#{o}.public_send(:#{name})"
+    when 8 then "#{o}.zork(1)"
+    when 9 then "[#{o}.respond_to?(:#{name}), #{o}.respond_to?(:#{name}, true), #{o}.respond_to?(:zork)]"
+    when 10 then "#{k}.ancestors.first(4)"
+    when 11 then "#{pick([k, *@mods])}.#{name}"
+    when 12 then "#{k}::K"
+    when 13 then "#{k}.instance_method(:#{name}).owner"
+    when 14 then "#{o}.method(:#{name}).call(5)"
+    else "[#{o}.is_a?(#{pick(@mods)}), #{pick(@mods)} === #{o}, #{k} <= #{pick(@classes)}]"
+    end
+  end
+end
+
+opts = { seed: 1, count: 400, jobs: [Etc.nprocessors, 4].min, every: 8 }
+OptionParser.new { |o| opts.each_key { |k| o.on("--#{k} N", Integer) { opts[k] = _1 } } }.parse!
+
+read = ->(source) { ClassWorld.program(source) || raise(SpinelAst::Unsupported, "world") }
+SemanticsCompare.run("world-check", opts, least: 4, read:) { |rng| WorldCase.new(rng).source }
+
+files = Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort.each_slice(opts[:every]).map { |fs| fs[opts[:seed] % fs.size] }
+found = Array.new(opts[:jobs]) do |j|
+  r, w = IO.pipe
+  pid = fork do
+    r.close
+    out = files.each_with_index.filter_map do |f, i|
+      next if i % opts[:jobs] != j
+
+      input = ProgramInput.lines(f).first
+      prog = ClassWorld.program(RequiredFiles.read(f), input) or next [f, :unread]
+      got = run_lean(JSON.generate(prog, max_nesting: 0), "cruby", timeout: 30)
+      next [f, :late] if %w[Timeout LeanOutOfFuel LeanOutOfMemory].include?(got.exc)
+
+      want = run_cruby(f, input:, timeout: 30)
+      stopped = got.exc == "LeanOutOfModel"
+      next [f, stopped ? :out : :same] if stopped ? want.stdout.start_with?(got.stdout) : want.to_h == got.to_h
+
+      [f, :different, "CRuby: #{want.show}\n意味論: #{got.show}"]
+    end
+    w.write(Marshal.dump(out))
+    w.close
+    exit!(0)
+  end
+  w.close
+  [pid, r]
+end.flat_map { |pid, r| Marshal.load(r.read).tap { Process.wait(pid) } }
+found.each { |f, kind, why| puts f, why if kind == :different }
+counts = found.map { _1[1] }.tally
+counts.default = 0
+abort "world-check: テストプログラム #{counts[:different]} 本で違う出力になりました" if counts[:different].positive?
+abort "world-check: 比べられたテストプログラムが少なすぎます（#{counts}）" if counts[:same] * 3 < files.size
+puts "world-check: テストプログラム #{files.size} 本のうち、全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、時間切れ #{counts[:late]} 本"
