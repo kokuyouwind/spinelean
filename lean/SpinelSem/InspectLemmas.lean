@@ -30,7 +30,7 @@ theorem table_inspect_obj {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c : Str
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
   obtain ⟨hc, h1, h2, h3, h4, h5, h6⟩ := inspectKey_ne c
   rw [table_succ, table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf]
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf, worldHook?_none_obj]
 
 /-- **クラスに `inspect` がなければ、`%inspect` は既定の表示の印を返す**（値オブジェクト）。`c` は表示する名前のあるクラスで、
 `instance_variables_to_inspect` を持たず、書き換えが入れた標準ライブラリのクラスもないとき。 -/
@@ -44,7 +44,7 @@ theorem table_inspect_obj_default {ms : Methods} {k : Nat} {cx : Ctx} {st : St} 
   obtain ⟨⟨⟨hs, hb⟩, ha⟩, he⟩ := hn
   obtain ⟨hc, h1, h2, h3, h4, h5, h6⟩ := inspectKey_ne c
   rw [table_succ]
-  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf, ho,
+  simp [invokeO, hs, hb, ha, hc, he, objIntrospect, Value.className, hk, hu, h1, h2, h3, h4, h5, h6, hf, ho, worldHook?_none_obj,
     show shownName? c ≠ none from fun h => by simp [h] at hs', fromLibrary, hl]
 
 /-- オブジェクト・配列などでない値（`showO` が `inspectV?` に任せる値）。 -/

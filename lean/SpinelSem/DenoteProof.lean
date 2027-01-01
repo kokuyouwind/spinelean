@@ -1444,13 +1444,21 @@ theorem invokeO_congr {mode : IntMode} {ms : Methods} {run run' : MethodDef → 
           cases ht : builtinEnumTarget? f with
           | none =>
             simp only [ht] at h ⊢
-            cases hi : objIntrospect ms f vs st with
-            | none => simp only [hi] at h ⊢; exact classCallO_congr hr h
+            cases hw : worldHook? ms f vs st with
             | some r =>
-              rcases r with o | ⟨d, ws⟩
+              rcases r with o | ⟨d, ws, s⟩
               · rfl
-              · simp only [hi] at h ⊢
+              · simp only [hw] at h ⊢
                 exact invokeDefO_congr hr h
+            | none =>
+              simp only [hw] at h ⊢
+              cases hi : objIntrospect ms f vs st with
+              | none => simp only [hi] at h ⊢; exact classCallO_congr hr h
+              | some r =>
+                rcases r with o | ⟨d, ws⟩
+                · rfl
+                · simp only [hi] at h ⊢
+                  exact invokeDefO_congr hr h
           | some p =>
             obtain ⟨m, b⟩ := p
             simp only [ht] at h ⊢
@@ -1490,13 +1498,21 @@ theorem invokeO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef → 
           cases ht : builtinEnumTarget? f with
           | none =>
             simp only [ht] at h ⊢
-            cases hi : objIntrospect ms f vs st with
-            | none => simp only [hi] at h ⊢; exact classCallO_eventually hr h
+            cases hw : worldHook? ms f vs st with
             | some r =>
-              rcases r with o | ⟨d, ws⟩
+              rcases r with o | ⟨d, ws, s⟩
               · exact Eventually.of fun _ => rfl
-              · simp only [hi] at h ⊢
+              · simp only [hw] at h ⊢
                 exact invokeDefO_eventually hr h
+            | none =>
+              simp only [hw] at h ⊢
+              cases hi : objIntrospect ms f vs st with
+              | none => simp only [hi] at h ⊢; exact classCallO_eventually hr h
+              | some r =>
+                rcases r with o | ⟨d, ws⟩
+                · exact Eventually.of fun _ => rfl
+                · simp only [hi] at h ⊢
+                  exact invokeDefO_eventually hr h
           | some p =>
             obtain ⟨m, b⟩ := p
             simp only [ht] at h ⊢

@@ -1,4 +1,5 @@
 import SpinelSem.HashMoreLemmas
+import SpinelSem.ClassWorldLemmas
 
 /-!
 # ユーザーのクラスのオブジェクトの respond_to?・__send__・defined?(@x)・Hash のキー
@@ -47,7 +48,7 @@ theorem invokeO_send {mode : IntMode} {run : MethodDef → St → Outcome Value}
     (hc : methodKey c "__send__" ≠ procCallName) (he : builtinEnumTarget? (methodKey c "__send__") = none) :
     invokeO mode ms run (methodKey c "__send__") (.ref c a :: .sym h :: rest) st =
       invokeO mode ms run (methodKey c h) (.ref c a :: rest) st := by
-  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, send_target hk hp hi hf, hf]
+  simp only [invokeO, hs, hb, ha, hc, ↓reduceIte, he, worldHook?_none_of_def hf, send_target hk hp hi hf, hf]
 
 theorem ivar_defined_heap {x : String} {fs : List (String × Value)} (hk : hashObjKeyOk st.heap c = true)
     (hfs : fieldsGet st.heap a = some fs) :
