@@ -6171,6 +6171,11 @@ module SpinelAst
       # `[1].to_set(5)` は `5.new`、`[1].each_entry(5)`・`[1].each_with_index(5)`・`"a".each_line(1, 2)`・`[1].detect(1, 2)` は回すまで
       # 例外にならない Enumerator で、意味論の引数の数の ArgumentError とは違う
       { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with arguments", args: [] }
+    elsif !args.empty? && name == "to_set" && node.block.nil? && !node.safe_navigation? && !node.receiver.is_a?(Prism::SelfNode)
+      # 自作の to_set があるプログラムでも、組み込みの列挙できる値なら、引数は `[1].to_set(5)` と同じ扱いになる
+      with_held(recv) do |r|
+        { t: "if", cond: { t: "is_a", recv: r, class: "Enumerable" }, then: { t: "send", recv: { t: "nil" }, name: "%oom:to_set with arguments", args: [] }, else: { t: "send", recv: r, name:, args: } }
+      end
     elsif args.size > 1 && %w[last chr digits].include?(name) && counted_by_value?(name, literal_receiver(node.receiver))
       # 引数の数より先に受け手の値を見る（空の整数の Range の `last` は [] を返し、負の数の `digits` は DomainError になる）
       { t: "send", recv: { t: "nil" }, name: "%oom:#{name} with #{args.size} arguments", args: [] }
