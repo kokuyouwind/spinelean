@@ -12,9 +12,12 @@ module SourceRewrite
       names.any? { @changed[_1] }
     end
 
-    def own_instance_method?(d)
-      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
-      d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) && !names_a_class?(c.name)
+    def own_instance_method?(d) = d.receiver.nil? && !own_class_around(d).nil?
+
+    # n をじかに書いた、上のクラスを書かない自作のクラス
+    def own_class_around(n)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
+      c if c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) && !names_a_class?(c.name)
     end
 
     # `P = Proc` の P のように、組み込みのクラスを指しうる定数か
@@ -133,7 +136,7 @@ module SourceRewrite
     def forwarded?(n) = n.arguments&.arguments.to_a.any?(Prism::ForwardingArgumentsNode)
 
     def deliver(n)
-      return if defined_names.include?(n.name) && own_object?(resolve(n.receiver))
+      return if defined_names.include?(n.name) && own_object?(r = resolve(n.receiver)) && !defined_elsewhere?(n.name, r)
       return struct_pairs(n) if struct_pairs?(n)
       return shared(n) if shared?(n)
 
@@ -223,6 +226,17 @@ module SourceRewrite
       r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { _1.constant_path.slice == r.receiver.name.to_s && _1.superclass.nil? }
     end
 
+    # `K.new(…)` への呼び出し name が、いつも組み込みのものか: ファイルにある name の定義は、どれも K でない自作のクラスのもの
+    def defined_elsewhere?(name, r)
+      (@elsewhere ||= {})[[name, r.receiver.name]] ||= definers(name).all? { |d| (c = own_class_around(d)) && !(d.is_a?(Prism::DefNode) && d.receiver) && c.name != r.receiver.name } ? :yes : :no
+      @elsewhere[[name, r.receiver.name]] == :yes
+    end
+
+    def definers(name)
+      @nodes.grep(Prism::DefNode).select { _1.name == name } + @nodes.grep(Prism::AliasMethodNode).select { |a| !a.new_name.is_a?(Prism::SymbolNode) || a.new_name.unescaped == name.to_s } +
+        @nodes.of(Prism::SymbolNode, Prism::StringNode).select { |x| x.unescaped == name.to_s && named_in_definer?(x) }
+    end
+
     def steps_of_hash?(r) = blockless?(r, %i[select filter reject]) && resolve(r.receiver).is_a?(Prism::HashNode)
 
     def hash?(r) = r.is_a?(Prism::HashNode) || blockless?(r, %i[each each_pair]) && resolve(r.receiver).is_a?(Prism::HashNode)
@@ -288,7 +302,8 @@ module SourceRewrite
     def as_block(n, lambda)
       body = descendants(lambda)
       # 同じ名前のメソッドがファイルにあれば、組み込みのものとは限らない
-      return stop(n) if defined_names.include?(n.name) || body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
+      own = defined_names.include?(n.name) && !(own_wide?(r = resolve(n.receiver)) && defined_elsewhere?(n.name, r))
+      return stop(n) if own || body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
 
       edit n, -> { "#{call_text(n)} { #{parameter_text(lambda)}#{lambda.body && inner(lambda.body)} }" }
     end

@@ -182,6 +182,8 @@ module SourceRewrite
 
       @defs ||= @nodes.grep(Prism::DefNode).group_by(&:name)
       return true if renamed?(call.name)
+      # `Hash.new { … }` は、ほかのクラスの `def self.new` ではない
+      return true if call.receiver.is_a?(Prism::ConstantReadNode) && CORE_NAMES.include?(call.receiver.name) && !WALKS.include?(call.name)
 
       ds = @defs[call.name]
       return !WALKS.include?(call.name) if ds.nil?

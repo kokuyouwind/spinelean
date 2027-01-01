@@ -1617,5 +1617,99 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   rescue NoMethodError => e
     puts e.message
   end
+  #---
+  class Own__
+    define_method(:min_by) { |a = 0, b = 1| [:own, a] }
+    def select(a = 0) = [:own, a]
+  end
+  class Pairs
+    include Enumerable
+    def each
+      yield 1, 2
+      yield 3, 4
+    end
+  end
+  p Pairs.new.min_by(1, &->() { 5 }), Pairs.new.select(&->(a, b) { a > 1 }), Own__.new.min_by(2)
+  #---
+  class P
+    def f = 5
+    def g = 6
+  end
+  class A < P
+    undef f, g
+    def f = 8
+    remove_method :f
+  end
+  p A.new.f
+  begin
+    A.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  #---
+  class P
+    def f = 5
+  end
+  class A < P
+    def f = 0
+    remove_method :f
+    remove_method :f
+  end
+  p A.new.f
+  #---
+  class Own__
+    def select!(a = 0) = [:own, a]
+  end
+  stock = { a: 1, b: 2 }
+  p stock.select!.each { |*pair| pair.last > 1 }, stock
+  #---
+  class Own__
+    def reject(a = 0) = [:own, a]
+  end
+  p({ a: 1, b: 2 }.reject.map { |a, b = 9| b > 1 })
+  #---
+  class S
+    include Enumerable
+    def each
+      yield 4
+      yield 5
+    end
+    def method_missing(m, *a)
+      return super unless m == :zap
+      7
+    end
+  end
+  class B
+    def method_missing(m, *a) = m
+  end
+  p B.new.size, S.new.zap, S.new.each_slice(2).to_a, S.new.each_cons(1).to_a
+  #---
+  class AppError < StandardError
+    attr_reader :notes
+    def noted(text)
+      @notes = [*@notes, text]
+      self
+    end
+  end
+  class Hash
+    def mark(v) = (@mark = v)
+    def marked = @mark
+  end
+  e = AppError.new("a").noted(1).noted(2)
+  h = { a: 1 }
+  h.mark(3)
+  p e.notes, e.message, h.marked, h.merge({ b: 2 }).marked
+  #---
+  def ask
+    yield
+  rescue LocalJumpError => e
+    p e.message
+  end
+  h = Hash.new { |_, k| k == :z ? (break :gone) : k }
+  ask { h[:z] }
+  class Shouted < StandardError
+    def self.new(message) = super("#{message}!")
+  end
+  p Shouted.new("a").message
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
