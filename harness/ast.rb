@@ -24,6 +24,7 @@ require_relative "ast_block_twin"
 require_relative "ast_growth"
 require_relative "ast_implicit"
 require_relative "ast_regexp"
+require_relative "repeated_procs"
 require_relative "required_files"
 require_relative "source_rewrite"
 
@@ -1157,6 +1158,7 @@ module SpinelAst
     # Proc にとらえられる変数: スコープ（ノード）ごとの変数名と、Proc ごとのとらえる変数の並び
     @cells = {}.compare_by_identity
     @captures = {}.compare_by_identity
+    @repeated_procs = RepeatedProcs.find(root)
     @slice_to_a = {}.compare_by_identity
     # その場で回す呼び出しのレシーバになった Lazy の段（lazy_stage_call で読んでよいもの）
     @lazy_forced = {}.compare_by_identity
@@ -4250,7 +4252,7 @@ module SpinelAst
       tag = cell?(t.name.to_s, t.depth) ? "cassign" : "assign"
       { t: "seq", first: { t: tag, name: t.name.to_s, value: { t: "var", name: p } }, second: acc }
     end
-    { t: "send_block", recv:, name: "each", args: [], params: ps, locals: ps, body: b }
+    { t: "send_block", recv:, name: "each", args: [], params: ps, locals: ps + @repeated_procs.within[node], body: b }
   end
 
   # docs/decisions/2026-12-23-string-encoding.md: `Encoding::UTF_8` などの定数と、その Encoding の名前
@@ -5043,7 +5045,7 @@ module SpinelAst
         end
       end
     end
-    { params: ps, locals: node.locals.map(&:to_s) + pre.map(&:first), body: b }
+    { params: ps, locals: node.locals.map(&:to_s) + pre.map(&:first) + @repeated_procs.within[node], body: b }
   ensure
     @in_pred = saved_pred
   end
@@ -5098,7 +5100,7 @@ module SpinelAst
         with_flags(in_proc: true) { with_ret(ret_ok) { with_jump(:block) { body(node.body) } } }
       end
     end
-    { t: "proc", lambda: lam, params: many_param(node) || block_params(node), captures: (@captures[node] || []).uniq, body: b }
+    { t: "proc", lambda: lam, params: many_param(node) || block_params(node), captures: (@captures[node] || []).uniq + [@repeated_procs.names[node]].compact, body: b }
   ensure
     @in_pred = saved_pred
     @ctx = saved_ctx

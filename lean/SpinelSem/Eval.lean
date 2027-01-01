@@ -3604,12 +3604,12 @@ CRuby 4.0.4 の numeric.c・complex.c・rational.c・compar.c（Comparable#betwe
 （`digits`・`divmod`・`coerce`・`gcdlcm`）と `gcd`・`lcm` は、本体を意味論の式で書いた `intArrMethods`
 （docs/decisions/2026-12-13-int-arrays.md）。Rational・Complex を返すものはまだ足していない。 -/
 
-/-- `x <=> w` が nil になる組み込みの値の組か: 数・String・Symbol・Array と、種類の違う値（nil・true・false・Hash も）。 -/
+/-- `x <=> w` が nil になる組み込みの値の組か: 数・String・Symbol・Array・Hash・nil・true・false のうち、種類の違う2つ。 -/
 def cmpFails (x w : Value) : Bool :=
   let kind : Value → Nat := fun
     | .int _ | .float _ => 1 | .str _ => 2 | .sym _ => 3 | .ref "Array" _ => 4 | .ref "Hash" _ => 5 | .nil => 6 | .bool _ => 7
     | _ => 0
-  0 < kind x && kind x ≤ 4 && 0 < kind w && kind x != kind w
+  0 < kind x && 0 < kind w && kind x != kind w
 
 /-- Comparable の比べ方（compar.c の `cmpint`）: `x <=> w` の符号。比べられない（NaN）なら ArgumentError。
 相手が数でないものは意味論の対象外（CRuby は相手の `coerce` を呼ぶことがある）。 -/
@@ -3631,13 +3631,22 @@ def numCmpE (mode : IntMode) (x w : Value) : Except Error Int :=
     else match ratParts? x, ratParts? w with
     | some (a, b), some (c, d) => .ok (if a * d < c * b then -1 else if a * d = c * b then 0 else 1)
     | some _, none =>
-      match (match w with | .int _ | .float _ => spaceship mode w x | _ => .error (argMiss x.className "<" [w] "clamp of a Rational")) with
+      match (match w with
+        | .int _ | .float _ => spaceship mode w x
+        -- 虚部が 0 の Complex とは比べられる
+        | .obj "Complex" _ => .error (.outOfModel "clamp of a Rational and a Complex")
+        | _ => .error (argMiss x.className "<" [w] "clamp of a Rational")) with
       | .ok (.int c) => .ok (-c)
       | .ok _ => .error (.exc "ArgumentError" s!"comparison of {x.className} with {cmpRepr w} failed")
       | .error e => .error e
     | none, _ => match x, w with
       -- `clamp` の端どうしの比較
       | .str a, .str b | .sym a, .sym b => .ok (charsCmp a.toList b.toList)
+      -- 始まりが Hash: `Object#<=>` なので、Hash でない組み込みの値とは比べられない（`Hash#<` の引数の表は使わない）
+      | .ref "Hash" _, w =>
+        if (match w with | .range .. | .frange .. | .obj .. | .ref "Proc" _ => true | _ => false) && builtinClassNames.contains w.className then
+          .error (.exc "ArgumentError" s!"comparison of Hash with {cmpRepr w} failed")
+        else .error (.outOfModel "clamp of a Hash")
       | _, _ => .error (argMiss x.className "<" [w] s!"{x.className}#between? or clamp with a non-numeric argument")
 
 /-- 数 `x`（Integer か Float）の `x.between?(lo, hi)`（`cmp_between`）: `x < lo` なら hi とは比べずに false。 -/
@@ -7093,6 +7102,14 @@ def hashLookupR (h : Heap) (fs : List (Value × Value)) (k : Value) : Except Err
 /-- Proc を `dup` したことがあるか。写しは、もとの Proc と `==` になる。 -/
 def procCopied (h : Heap) : Bool := h.any (fun o => match o with | .const "%proc_dup" _ => true | _ => false)
 
+/-- 番地 `a`・`b` の Proc が、同じ `proc { }` を同じ環境で2回動かして作ったものか（CRuby の `rb_proc_eq`。`while` の中など）。
+読む側は、そうなりうる `proc { }` に、`%here` で始まる名前のとらえる変数を1つ足す（名前は `proc { }` を書いた場所ごとに違う）。セルは
+メソッドやブロックの呼び出しごとに1つなので、名前とセルの番地が同じなら、場所も環境も同じ（docs/decisions/2027-01-02-loop-proc-equality.md）。 -/
+def procTwin (h : Heap) (a b : Nat) : Bool :=
+  match h[a]?, h[b]? with
+  | some (.proc _ _ _ e), some (.proc _ _ _ g) => e.any (fun p => p.1.toList.take 5 == ['%', 'h', 'e', 'r', 'e'] && g.contains p)
+  | _, _ => false
+
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
@@ -7148,6 +7165,8 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
           match aseqParts h a, aseqParts h b with
           | some xs, some ys => (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2)
           | _, _ => objEq v w
+        -- 同じ `proc { }` から2回作った Proc は、CRuby では等しく、Spinel では等しくない
+        else if c = "Proc" ∧ d = "Proc" ∧ mode = .cruby ∧ procTwin h a b = true then .ok true
         else if c = "Proc" ∧ d = "Proc" ∧ a ≠ b ∧ procCopied h then .error (.outOfModel "== between Procs in a program that copied a Proc")
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
@@ -24537,15 +24556,16 @@ def procParamRow (lam : Bool) (x : String) : List Value :=
 `proc { }` で作った Proc の引数はどれも必須の引数（`harness/ast.rb` がほかの形を読まない）なので、`arity` は引数の数、
 `parameters` は lambda なら `[:req, :x]`、proc なら `[:opt, :x]` の並び。合成・`curry` の Proc は CRuby では C の関数の Proc で、
 `arity` は -1、`parameters` は `[[:rest]]`、`curry` の引数の数は 0（必須の引数がない）。 -/
-def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
+def procSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   if procCallAlias f then inv procCallName (.ref "Proc" a :: vs) st
   else
     match f, vs, st.heap[a]? with
     | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
-    -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。意味論では同じ番地のものだけ）
+    -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。`procTwin`）
     | "eql?", [w], _ =>
-      if w ≠ .ref "Proc" a ∧ w.className = "Proc" ∧ procCopied st.heap then (.error (.outOfModel "eql? between Procs in a program that copied a Proc"), st)
+      if mode = .cruby ∧ (match w with | .ref "Proc" b => procTwin st.heap a b | _ => false) = true then (.ok (.bool true), st)
+      else if w ≠ .ref "Proc" a ∧ w.className = "Proc" ∧ procCopied st.heap then (.error (.outOfModel "eql? between Procs in a program that copied a Proc"), st)
       else (.ok (.bool (w == .ref "Proc" a)), st)
     -- docs/decisions/2027-01-01-string-sharing.md: 凍結していない写し。もとの Proc と `==` になるので、比べる形は対象外（`procCopied`）
     | "dup", [], some o => allocO "Proc" o { st with heap := st.heap ++ [.const "%proc_dup" .nil] }
@@ -24618,7 +24638,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
        else if isArrSearch f then arrSearchO mode inv a f vs st
        else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else if ownKeyArg st.heap vs then hashOwnKeyO inv a f vs st else hashSendO a f vs st)
-    else if c = "Proc" then procSendO inv a f vs st
+    else if c = "Proc" then procSendO mode inv a f vs st
     -- 書き換えできる String
     else if c = "String" then strRefSendO mode inv a f vs st
     -- すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない

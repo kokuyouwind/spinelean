@@ -68,6 +68,7 @@ class PrChecks
     "library_sources/sync.rb" => %w[sync-check],
     "library_sources/time.rb" => %w[clock-value-check time-value-check],
     "nested_eq.rb" => %w[implicit-name-check object-identity-check object-key-check value-key-check],
+    "repeated_procs.rb" => %w[proc-equality-check],
     "required_files.rb" => %w[required-files-check],
     "source_rewrite_added_methods.rb" => %w[fiber-check io-buffer-check socket-check thread-check thread-file-stop-check],
     "source_rewrite_alias_copies.rb" => %w[definition-check rewrite-mix-check],

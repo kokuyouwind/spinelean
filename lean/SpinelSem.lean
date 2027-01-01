@@ -235,6 +235,7 @@ import SpinelSem.PairReadLemmas
 import SpinelSem.PartitionLemmas
 import SpinelSem.PatternMatchLemmas
 import SpinelSem.ProcReturnLemmas
+import SpinelSem.ProcTwinLemmas
 import SpinelSem.RangeHashWhileLemmas
 import SpinelSem.RangeLastLemmas
 import SpinelSem.RangeMoreLemmas
