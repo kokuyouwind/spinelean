@@ -14,7 +14,7 @@ docs/decisions/2027-01-01-object-show-order-keys.md
 
 ## 主張の変更
 
-なし。凍結した主張も、前からある補題の主張も変えていない。直したのは `DenoteProof.lean`・`OwnKeyLemmas.lean`・`RestLemmas.lean` の証明の中だけ。読み方が変わった対象の Ruby のファイルは
+なし。凍結した主張も、前からある補題の主張も変えていない。直したのは `DenoteProof.lean`・`OwnKeyLemmas.lean`・`RestLemmas.lean`・`Specs/TextLimit.lean` の証明の中だけ。読み方が変わった対象の Ruby のファイルは
 `FromRuby/` を作り直した（全体の出力の定理の主張は同じ）。
 
 ## 意味論の範囲
