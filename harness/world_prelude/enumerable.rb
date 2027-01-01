@@ -99,7 +99,7 @@ module Enumerable
     unless a.empty? || a[0].nil?
       n = __w_int(a[0])
       return [].min(n) if n <= 0
-      return __w_all.min(n, &b)
+      return __w_alike("min with a count").min(n, &b)
     end
     s = false
     m = nil
@@ -112,7 +112,7 @@ module Enumerable
     unless a.empty? || a[0].nil?
       n = __w_int(a[0])
       return [].max(n) if n <= 0
-      return __w_all.max(n, &b)
+      return __w_alike("max with a count").max(n, &b)
     end
     s = false
     m = nil
@@ -120,6 +120,17 @@ module Enumerable
     each { |*x| v = x.length < 2 ? x[0] : x; if !s then s = true; m = v elsif __w_sign(on ? yield(v, m) : v <=> m, v, m) > 0 then m = v end; nil }
     m
   end
+  # 個数のない min_by（-1）と max_by（1）
+  def __w_by(d)
+    s = false
+    m = nil
+    t = nil
+    each { |*x| v = x.length < 2 ? x[0] : x; k = x.empty? ? yield : yield(v); if !s then s = true; m = v; t = k elsif __w_sign(k <=> t, k, t) == d then m = v; t = k end; nil }
+    m
+  end
+  # CRuby は `each` の途中でも比べる。比べて失敗することがある値なら、どこで止まるかが変わるので対象外にする
+  def __w_same(r, m) = (__w_stop("#{m} of values that may not be comparable") unless r.length < 2 || (r[0].is_a?(Numeric) && r.last.is_a?(Numeric)) || (r[0].is_a?(String) && r.last.is_a?(String)))
+  def __w_alike(m) = (r = []; each { |*x| r << (x.length < 2 ? x[0] : x); __w_same(r, m); nil }; r)
   # 比べた結果の正負。nil のほかは、Float でも自作の数でも `>` と `<` で調べる
   def __w_sign(r, a, b)
     return r > 0 ? 1 : r < 0 ? -1 : 0 unless r.nil?
@@ -132,9 +143,9 @@ module Enumerable
     r.each.sum(z)
   end
   def sort_by = (return to_enum(:sort_by) unless block_given?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); nil }; i = -1; vs.sort_by { ks[i += 1] })
-  def min_by(*a) = (return to_enum(:min_by, *a) unless block_given?; return [].min_by(*a) { } if a.length > 1 || (!a[0].nil? && __w_int(a[0]) <= 0); vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); nil }; i = -1; vs.min_by(*a) { ks[i += 1] })
-  def max_by(*a) = (return to_enum(:max_by, *a) unless block_given?; return [].max_by(*a) { } if a.length > 1 || (!a[0].nil? && __w_int(a[0]) <= 0); vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); nil }; i = -1; vs.max_by(*a) { ks[i += 1] })
-  def minmax_by = (return to_enum(:minmax_by) unless block_given?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); nil }; i = -1; vs.minmax_by { ks[i += 1] })
+  def min_by(*a) = (return to_enum(:min_by, *a) unless block_given?; return [].min_by(*a) { } if a.length > 1 || (!a[0].nil? && __w_int(a[0]) <= 0); return __w_by(-1) { |*x| yield(*x) } if a[0].nil?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); __w_same(ks, "min_by with a count"); nil }; i = -1; vs.min_by(*a) { ks[i += 1] })
+  def max_by(*a) = (return to_enum(:max_by, *a) unless block_given?; return [].max_by(*a) { } if a.length > 1 || (!a[0].nil? && __w_int(a[0]) <= 0); return __w_by(1) { |*x| yield(*x) } if a[0].nil?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); __w_same(ks, "max_by with a count"); nil }; i = -1; vs.max_by(*a) { ks[i += 1] })
+  def minmax_by = (return to_enum(:minmax_by) unless block_given?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << (x.empty? ? yield : yield(vs.last)); __w_same(ks, "minmax_by"); nil }; i = -1; vs.minmax_by { ks[i += 1] })
   def group_by = (return to_enum(:group_by) unless block_given?; h = {}; each { |*x| v = (x.length < 2 ? x[0] : x); k = (x.empty? ? yield : yield(v)); h.key?(k) ? h[k] << v : h[k] = [v]; nil }; h)
   def partition = (return to_enum(:partition) unless block_given?; t = []; f = []; each { |*x| v = (x.length < 2 ? x[0] : x); ((x.empty? ? yield : yield(v)) ? t : f) << v; nil }; [t, f])
   def uniq = (return __w_all.uniq unless block_given?; vs = []; ks = []; each { |*x| vs << (x.length < 2 ? x[0] : x); ks << yield(*x); nil }; i = -1; vs.uniq { ks[i += 1] })
@@ -153,9 +164,7 @@ module Enumerable
   def sort(&b) = __w_all.sort(&b)
   def minmax(&b)
     __w_stop("minmax with a block") if b
-    r = __w_all
-    __w_stop("minmax of values that may not be comparable") unless r.all? { |v| v.is_a?(Numeric) } || r.all?(String)
-    r.minmax
+    __w_alike("minmax").minmax
   end
   def to_set = __w_all.to_set
   def tally(*a) = __w_all.tally(*a)

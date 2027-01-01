@@ -7,7 +7,7 @@
 # 1. テストプログラム集（tests/programs/）の N 本に1本を、この読み方で読んで CRuby と比べる（--every 1 で全部）。いまの読み方で動くものも、
 #    この読み方で動かす。途中で対象外になったものは、そこまでの出力を比べる
 # 2. クラスの仕組み（継承・include・prepend・extend・super・可視性・alias・undef・define_method・method_missing・定数・クラス変数・
-#    シングルトン・Struct）を、ランダムに組み合わせたプログラムを CRuby と比べる
+#    シングルトン・Struct・自作の each を持つ Enumerable）を、ランダムに組み合わせたプログラムを CRuby と比べる
 
 require_relative "semantics_compare"
 require_relative "runners"
@@ -40,7 +40,36 @@ class WorldCase
     parts << "os = [#{@classes.map { |c| "#{c}.new" }.join(", ")}, S.new(1, 2)]"
     parts << pick(["", "def (os[0]).#{pick(NAMES)}(x = 0) = [:single, x]", "os[0].extend(#{pick(@mods)})", "os[1].singleton_class.include(#{pick(@mods)})"])
     parts += Array.new(8) { "try { #{call} }" }
+    parts << "held = (os[0].method(:#{name}) rescue nil)\n#{pick(@classes)}.include(#{pick(@mods)})\ntry { held&.call(1) }" if rand(4) == 0
+    parts << enumerable if rand(2) == 0
     parts.join("\n")
+  end
+
+  # `each` の途中の出力で、どこまで進んだかも比べる
+  def enumerable
+    vs = Array.new(rand(5)) { pick(%w[1 2 3 2.0 nil :b "a" [1,2]]) }
+    each = vs.each_with_index.map { |v, i| "yield(#{v}); puts \"e#{i}\"" }.join("; ")
+    "class E\n  include Enumerable\n  def each\n    #{each}\n    self\n  end\nend\n" + Array.new(5) { "try { E.new.#{enum_call} }" }.join("\n")
+  end
+
+  def enum_call
+    v = pick(%w[1 2 nil "a" Integer String :b])
+    n = pick(%w[0 1 2 2.5 -1 nil "a"])
+    b = pick(["{ |x| x }", "{ |x| x == #{v} }", "{ |x| x.to_s }", "{ |x| p x; x.nil? }"])
+    case rand(12)
+    when 0 then "#{pick(%w[any? all? none? one?])}(#{v})"
+    when 1 then "#{pick(%w[any? all? none? one? find find_index count partition reject])} #{b}"
+    when 2 then "#{pick(%w[find_index count include? member?])}(#{v})"
+    when 3 then "#{pick(%w[first take drop])}(#{n})"
+    when 4 then "#{pick(%w[min max])}#{pick(["", "(#{n})"])}"
+    when 5 then "#{pick(%w[min max])} { |a, b| #{pick(["a.to_s <=> b.to_s", "(a.to_s.size - b.to_s.size).to_f", "nil", "0"])} }"
+    when 6 then "#{pick(%w[inject reduce])}(#{pick([":+", "1, :+", "10, \"-\"", ":to_s"])})"
+    when 7 then "inject { |a, b| [a, b].to_s }"
+    when 8 then "#{pick(%w[each_slice each_cons])}(#{n}) { |x| p x }.class"
+    when 9 then "#{pick(%w[min_by max_by sort_by])} { |x| x.to_s }"
+    when 10 then "#{pick(%w[min_by max_by])}(#{n}) { |x| x.to_s }"
+    else pick(["to_a", "first", "each_with_index.to_a", "each_entry { |x| p x }.class", "tally", "uniq", "zip([1, 2])", "sum", "sort", "take_while { |x| x }"])
+    end
   end
 
   private
@@ -56,7 +85,7 @@ class WorldCase
 
   def statement(tag, mod)
     n = name
-    case rand(22)
+    case rand(25)
     when 0..5 then "def #{n}(x = 0) = [:#{tag}, x]"
     when 6 then "def #{n}(x = 0) = [:#{tag}, *(defined?(super) ? super : :top)]"
     when 7 then "def #{n}(x = 0) = [:#{tag}, x, #{other}(x + 1)].flatten.first(5) if false || #{pick(%w[true false])}"
@@ -73,6 +102,9 @@ class WorldCase
     when 18 then "def respond_to_missing?(m, all = false) = m == :zork || super"
     when 19 then mod ? "module_function def #{n}(x = 0) = [:#{tag}_mf, x]" : "class << self; def #{n}(x = 0) = [:#{tag}_s, self, x]; end"
     when 20 then "undef_method(:#{n}) if method_defined?(:#{n}, false) && #{pick(%w[true false])}"
+    when 21 then "#{pick(%w[private public protected])} :#{n} if method_defined?(:#{n}) || private_method_defined?(:#{n})"
+    when 22 then mod ? "module_function :#{n} if instance_methods(false).include?(:#{n})" : "private_class_method :new if false"
+    when 23 then "puts [method_defined?(:#{n}, true), private_method_defined?(:#{n}), public_method_defined?(:#{n})].inspect"
     else "remove_method(:#{n}) if instance_methods(false).include?(:#{n})"
     end
   end

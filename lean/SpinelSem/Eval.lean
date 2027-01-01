@@ -18959,7 +18959,10 @@ def wExcCall (w : World) (v : Value) (c : String) (m : String) (args : List Valu
     | .str s => some (match wStrip? w s with | some s => wOk (.str s) st | none => wOom "an anonymous class in a message" st)
     | .nil => some clsName
     | x => some (wEval [x] (wSendE (wV 0) "to_s" []) st)
-  | _, "inspect", [] => some (wEval [v, classVal c] (wCallE "excshow" [wSendE (wV 0) "to_s" [], wSendE (wV 1) "name" []]) st)
+  -- プログラムが定義した `name` は使わない
+  | _, "inspect", [] => some (match wStrip? w c with
+    | some s => wEval [v, .str s] (wCallE "excshow" [wSendE (wV 0) "to_s" [], wV 1]) st
+    | none => wOom "the name of an anonymous class in a message" st)
   | .exc _ _ (.sym "%undef"), "name", [] => some (wOom "NameError#name of undef" st)
   | .exc _ _ (.ref "%wexc" _), "name", [] => if (w.mro c).contains "NameError" then some (wOom "NameError#name of an exception made by the program" st) else none
   | _, "exception", [] => some (wOk v st)
@@ -19102,6 +19105,11 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   if ["join", "inspect", "to_s", "%"].contains m && (match v with | .ref _ _ | .str _ => true | _ => false) && (args ++ elems).any (fun a => match a with | .exc c _ _ => excOwn c | _ => false)
       || (["join", "inspect", "to_s"].contains m && (match v with | .ref c _ => c != "String" && c != "Proc" && (c != "Array" || elems.any fun a => match a with | .ref c _ => c != "String" | _ => false) | _ => false)
         && w.classes.any (fun k => (w.mro k.id).contains "Exception" && excOwn k.id)) then wOom s!"{m} of exceptions that have their own to_s" st else
+  -- 配列などの `inspect` は、`initialize` が後から入れた文面と、文面のない例外のクラスの名前を見ない
+  let excHid (a : Value) : Bool := match a with
+    | .exc _ s (.ref "%wexc" i) => (match (fieldsGetF st.heap i).bind (List.lookup "@%msg") with | some x => x != .str s | none => s.isEmpty)
+    | _ => false
+  if ["inspect", "to_s", "join", "%", "fetch", "fetch_values"].contains m && !(match v with | .exc _ _ _ => true | _ => false) && (v :: args).any (wDeep st.heap excHid 20) then wOom s!"{m} of a value that holds an exception" st else
   if ["fetch", "fetch_values"].contains m && args.any (wDeep st.heap (fun a => match a with | .exc c _ _ => excOwn c | _ => false) 20) then wOom s!"{m} of exceptions that have their own to_s" st else
   if pv != .nil && ["sub", "gsub", "sub!", "gsub!"].contains m && w.classes.any (fun k => (w.mro k.id).contains "Exception" && excOwn k.id) then wOom s!"{m} with a block beside an exception that has its own to_s" st else
   if m = "inspect" && v.className.startsWith "Enumerator" && w.classes.any (fun k => (w.mro k.id).contains "Exception") then wOom "inspect of an Enumerator beside an exception class" st else
@@ -19133,7 +19141,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   if args.isEmpty && ["inspect", "to_s", "join"].contains m && (match v with | .ref _ _ => true | _ => false) &&
       w.classes.any (fun k => k.id.startsWith "%s:" && !((k.id.drop 3).toString.kIsNat) && k.meths.any fun d => w.own d && ["inspect", "to_s"].contains d.name) then
     wOom s!"{m} beside a class that has its own inspect" st else
-  if ["dup", "clone"].contains m && (match v with | .range _ _ _ => true | _ => false) then wOom s!"{m} of a Range" st else
+  if ["dup", "clone"].contains m && v.className = "Range" then wOom s!"{m} of a Range" st else
   if m = "dig" && w.classes.any (fun k => k.meths.any (·.name == "dig")) then wOom "dig beside a dig of the file" st else
   if m = "+@" && args.isEmpty && !frozen && (match v with | .ref "String" _ => true | _ => false) then wOom "+@ of a String that may be a literal" st else
   if m = "+@" && args.isEmpty && (match v with | .str _ => true | _ => false) || (m = "dup" && args.isEmpty && (match v with | .str _ => true | _ => false)) then wEval vs (.send (wV 0) "%str_new" []) st else
@@ -19249,6 +19257,7 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
             | some (.hash es _ k), [] => wOk v (st.setHeap a (.hash es .nil k))
             | some (.hash es _ k), [x] => wOk v (st.setHeap a (.hash es x k))
             | _, _ => wOom "initialize of a built-in class" st
+          | .ref "String" _, [.sym _], .nil => wRaise "TypeError" "no implicit conversion of Symbol into String" st
           | .ref "String" a, [x], .nil => match wName? st x with | some s => wOk v (st.setHeap a (.strBuf s)) | none => wOom "String.new" st
           | _, _, _ => wOom "initialize of a built-in class" st
         else
@@ -19403,7 +19412,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       | some xs, .ref "Array" b => .inl (allocO "Array" (.arr (xs ++ (arrGetF st.heap b).getD [])) st)
       | some xs, .nil => .inl (allocO "Array" (.arr xs) st)
       | some xs, .ref c _ => if c = "Hash" || c = "Set" || c.startsWith "%" || c.startsWith "Enum" then wOom "a splat of a value that is not an Array" st else .inl (allocO "Array" (.arr (xs ++ [x])) st)
-      | some xs, .range _ _ _ => let _ := xs; wOom "a splat of a Range" st
+      | some _, .range _ _ _ | some _, .frange _ _ _ => wOom "a splat of a Range" st
       | some xs, x => .inl (allocO "Array" (.arr (xs ++ [x])) st)
       | none, _ => wOom "splat" st
     | "unset", [x] => wOk (.bool (x = .sym "%unset")) st
@@ -19648,7 +19657,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     | "seal", [.int n] => wOk .nil (wSetWorld st { w with pre := n.toNat })
     | "definee", [v, cref] => wOk (if (classValOf? v).isSome then v else classVal ((wCrefs 50 cref).headD "Object")) st
     | "mename", [me] => match me with
-      | .obj "%me" [_, (_, n), _, _] => wOk n st
+      | .obj "%me" [_, (_, n), _, _, _] => wOk n st
       | _ => wOk .nil st
     | "gget", [.sym x] => wOk ((((w.ivars.find? (·.1 == .sym "%globals")).map (·.2)).getD []).lookup x |>.getD .nil) st
     | "gset", [.sym x, y] =>

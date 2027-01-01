@@ -430,8 +430,15 @@ module WorldReader
         [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
       else
         old, @eval_self = @eval_self, %i[instance_eval instance_exec].include?(name)
-        begin [:lit, proc_(node, false)] ensure @eval_self = old end
+        begin [:lit, replacing(node, name, proc_(node, false))] ensure @eval_self = old end
       end
+    end
+
+    # `sub`・`gsub` のブロックの値は、つなぐ前に `to_s` で String にする
+    def replacing(node, name, e)
+      return e if !%i[sub sub! gsub gsub!].include?(name) || @defs.include?(name)
+      walk(node) { |n| no("next with a value in the block of #{name}") if n.is_a?(Prism::NextNode) && n.arguments }
+      e.merge(body: w("tos", e[:body]))
     end
 
     def proc_(node, lam)
@@ -521,7 +528,7 @@ module WorldReader
         return proc_(n.block, name == :lambda)
       end
       # 配列リテラルの max・min は、CRuby が `<=>` を逆の向きで呼ぶ
-      no("#{name} of an array literal beside <=>") if %i[max min minmax].include?(name) && literal_array?(n.receiver) && @defs.include?(:<=>)
+      no("#{name} of an array literal beside <=>") if %i[max min minmax].include?(name) && literal_array?(n.receiver) && @defs.include?(:<=>) && n.location.start_line != @lead_line
       if n.receiver.is_a?(Prism::ConstantReadNode)
         e = module_call(n)
         return e if e
