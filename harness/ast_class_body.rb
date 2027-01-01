@@ -57,7 +57,10 @@ module SpinelAst
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) }
     @bare_call_names = calls.select { _1.receiver.nil? }.map { _1.name.to_s }.uniq
     consts, others = calls.partition { _1.receiver.is_a?(Prism::ConstantReadNode) }
-    @open_call_names = others.map { |n| n.name.to_s }.uniq
+    # `k.send(:make)`・`ks.map(&:make)` のように、文字で書いた名前でも呼ぶ。動かすまでわからない名前の send があれば、どの名前も呼ばれうる
+    named = find_nodes(root, Prism::SymbolNode, Prism::StringNode) { _1.is_a?(Prism::SymbolNode) || _1.is_a?(Prism::StringNode) }.map(&:unescaped)
+    @open_call_names = (others.map { |n| n.name.to_s } + named).uniq
+    @any_call_name = calls.any? { |n| %i[send __send__ public_send method].include?(n.name) && !((m = n.arguments&.arguments&.first).is_a?(Prism::SymbolNode) || m.is_a?(Prism::StringNode)) }
     @const_call_names = consts.map { |n| [n.receiver.name.to_s, n.name.to_s] }.uniq
   end
 
@@ -312,7 +315,7 @@ module SpinelAst
     return true if fn_chains(@class_parents[c] || "")[f]&.first != chain[0]
     return @class_parents.value?(c) if f == "inherited"
 
-    CLASS_HOOKS.include?(f) || @open_call_names.include?(f) || @const_call_names.include?([c, f])
+    CLASS_HOOKS.include?(f) || @any_call_name || @open_call_names.include?(f) || @const_call_names.include?([c, f])
   end
 
   # super で呼ぶ、上の k 番目の関数の名前

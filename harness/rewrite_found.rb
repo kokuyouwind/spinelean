@@ -1525,5 +1525,208 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     def run(a) = yield(a)
   end
   p "a".run(1) { |x| x }
+  #---
+  S = Struct.new(:a, :b)
+  def seek(e, &b) = e.find(&b)
+  p seek(S.new(1, 2).each_pair, &->(k, v) { v == 2 })
+  #---
+  S = Struct.new(:a, :b)
+  def turn(e, f) = e.map(&f)
+  p turn(S.new(1, 2).each_pair, ->(k, v) { [v, k] })
+  #---
+  class One < Array
+    def ==(o) = o == 1
+    def include?(x) = :own
+    def index(x) = super
+  end
+  def ask(xs, x) = xs.include?(x)
+  x = One[3]
+  p ask([x, 5], One.new), ask(x, 3), [x, 5].include?(One.new), [5, x].index(One.new), x.index(4)
+  #---
+  class Stamp < Time
+  end
+  module G
+    class R
+    end
+  end
+  k = Stamp.at(5) + 1
+  puts k.class
+  p [Time, G::R].map(&:name)
+  #---
+  module M
+    def inspect = "m"
+  end
+  class L
+    def inspect = "l"
+  end
+  class L
+    include M
+  end
+  class K
+    include M
+  end
+  class D < K
+  end
+  p L.new, K.new, D.new
+  class D
+    def inspect = "d"
+  end
+  p K.new, D.new
+  class K
+    def inspect = "k"
+  end
+  p K.new, D.new
+  #---
+  S = Struct.new(:a)
+  S.new(1).each_pair
+  def make
+    puts "make"
+    {a: 1}
+  end
+  f = proc { |k, v| v == 1 }
+  p make.map(&->(k, v) { [k, v] }).find(&f)
+  #---
+  class A < String
+    def ==(o) = false
+    def index(x)
+      super(/a/)
+      !$~.nil?
+    end
+  end
+  p A.new("abc").index(1)
+  #---
+  class Stamp < Time
+  end
+  module G
+    class R
+    end
+  end
+  begin
+    raise "Time_:sr_v"
+  rescue => e
+    puts e.message, Stamp.at(1).class, G::R
+  end
+  #---
+  class Basket
+    def initialize(v) = @v = v
+    def initialize_copy(o = nil) = @v
+  end
+  basket = Basket.new(3)
+  begin
+    p basket.dup.initialize_copy
+  rescue NoMethodError => e
+    puts e.message
+  end
+  #---
+  class Own__
+    define_method(:min_by) { |a = 0, b = 1| [:own, a] }
+    def select(a = 0) = [:own, a]
+  end
+  class Pairs
+    include Enumerable
+    def each
+      yield 1, 2
+      yield 3, 4
+    end
+  end
+  p Pairs.new.min_by(1, &->() { 5 }), Pairs.new.select(&->(a, b) { a > 1 }), Own__.new.min_by(2)
+  #---
+  class P
+    def f = 5
+    def g = 6
+  end
+  class A < P
+    undef f, g
+    def f = 8
+    remove_method :f
+  end
+  p A.new.f
+  begin
+    A.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  #---
+  class P
+    def f = 5
+  end
+  class A < P
+    def f = 0
+    remove_method :f
+    remove_method :f
+  end
+  p A.new.f
+  #---
+  class Own__
+    def select!(a = 0) = [:own, a]
+  end
+  stock = { a: 1, b: 2 }
+  p stock.select!.each { |*pair| pair.last > 1 }, stock
+  #---
+  class Own__
+    def reject(a = 0) = [:own, a]
+  end
+  p({ a: 1, b: 2 }.reject.map { |a, b = 9| b > 1 })
+  #---
+  class S
+    include Enumerable
+    def each
+      yield 4
+      yield 5
+    end
+    def method_missing(m, *a)
+      return super unless m == :zap
+      7
+    end
+  end
+  class B
+    def method_missing(m, *a) = m
+  end
+  p B.new.size, S.new.zap, S.new.each_slice(2).to_a, S.new.each_cons(1).to_a
+  #---
+  class AppError < StandardError
+    attr_reader :notes
+    def noted(text)
+      @notes = [*@notes, text]
+      self
+    end
+  end
+  class Hash
+    def mark(v) = (@mark = v)
+    def marked = @mark
+  end
+  e = AppError.new("a").noted(1).noted(2)
+  h = { a: 1 }
+  h.mark(3)
+  p e.notes, e.message, h.marked, h.merge({ b: 2 }).marked
+  #---
+  def ask
+    yield
+  rescue LocalJumpError => e
+    p e.message
+  end
+  h = Hash.new { |_, k| k == :z ? (break :gone) : k }
+  ask { h[:z] }
+  class Shouted < StandardError
+    def self.new(message) = super("#{message}!")
+  end
+  p Shouted.new("a").message
+  #---
+  module Mo; end
+  class Kept; def v = 3; end
+  Made = [Kept].first
+  p Made.new.v
+  Held = [Mo].first
+  begin
+    p Held.new
+  rescue NoMethodError => e
+    p e.message
+  end
+  #---
+  def m1(&b) = [yield(1, 2), yield(5)]
+  x = 1
+  p(m1 { |*x| x })
+  p x
+  p(m1 { |(a, (b, c)), d = 10, e = a, *r| [a, b, c, d, e, r] })
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }

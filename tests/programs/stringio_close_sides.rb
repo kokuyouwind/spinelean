@@ -84,7 +84,7 @@ p(v.pos)
 p(v.external_encoding.name)
 p([v.internal_encoding, v.fileno, v.pid])
 p(v.binmode.external_encoding.name)
-s = +"a"
+s = +"aé"
 s.append_as_bytes(0xC3, 0xA9, "b")
 puts s
 # `RETURN_ENUMERATOR` で作る Enumerator の `size` は nil

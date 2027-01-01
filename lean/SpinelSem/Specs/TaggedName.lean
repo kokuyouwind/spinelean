@@ -48,7 +48,7 @@ theorem tagged_nil (ms : Methods) (hf : ms.find? "tagged" = some TaggedName.«ta
         rw [TaggedName.Code.«tagged_eq»]
         simp [TaggedName.Code.«tagged», TaggedName.«tagged», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, hm, conv_lit_cruby,
           Value.truthy, Env.set, Env.lookup_cons]
-        simp [Env.lookup_cons, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, isDataH_strBuf, hd, strRefSendO,
+        simp [Env.lookup_cons, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, isDataH_strBuf, hd, show "String" ∉ neverFrozen by decide, strRefSendO,
           strGet, strOwnNames, strOwnO, strPiece, strDeref, strSetO, St.setHeap, Value.isStrRef])
     rw [h]
   | spinel =>

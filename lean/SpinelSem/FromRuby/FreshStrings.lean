@@ -34,8 +34,8 @@ def program : Program := [
   .classDef «Cookie»,
   .defn «each_opt»,
   .expr (.assign "c" (.new "Cookie" [])),
-  .expr (.send (.var "c") "add" [(.str "sid"), (.str "42")]),
-  .expr (.send (.var "c") "add" [(.str "theme"), (.str "dark")]),
+  .expr (.send (.var "c") "add" [(.send .nil "%conv" [(.str "%str_lit"), (.str "sid")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "42")])]),
+  .expr (.send (.var "c") "add" [(.send .nil "%conv" [(.str "%str_lit"), (.str "theme")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "dark")])]),
   .expr (.sendBlock (.send (.var "c") "lines" []) "each" [] ["l"] ["l"] (.puts [(.var "l")])),
   .expr (.assign "n" (.int 3)),
   .expr (.assign "s" (.send (.interp [(.str "n"), (.var "n")]) "%str_new" [])),
@@ -44,7 +44,7 @@ def program : Program := [
   .expr (.puts [(.var "s")]),
   .expr (.assign "h" (.hash [.nil])),
   .expr (.callBlock "each_opt" [] ["v"] ["v"] (.send (.var "h") "[]=" [(.sym "name"), (.var "v")])),
-  .expr (.send (.send (.var "h") "[]" [(.sym "name")]) "<<" [(.str "x")]),
+  .expr (.send (.send (.var "h") "[]" [(.sym "name")]) "<<" [(.send .nil "%conv" [(.str "%str_lit"), (.str "x")])]),
   .expr (.pOut [(.var "h")]),
   .expr (.assign "k" (.send (.binop .add (.str "k") (.str "1")) "%str_new" [])),
   .expr (.assign "counts" (.hash [.nil])),
@@ -69,7 +69,7 @@ def program : Program := [
   .expr (.pOut [(.send (.var "y") "downcase!" [])]),
   .expr (.puts [(.var "y")]),
   .expr (.assign "w" (.send (.binop .add (.str "ab") (.str "c")) "%str_new" [])),
-  .expr (.assign "r" (.sendBlock (.var "w") "each_char" [] ["ch"] ["ch"] (.seq (.ite (.isA (.var "ch") "String") (.assign "ch" (.send (.var "ch") "%str_new" [])) .nil) (.seq (.ite (.binop .lt (.send (.var "w") "size" []) (.int 5)) (.send (.var "w") "<<" [(.send (.var "ch") "upcase" [])]) .nil) (.puts [(.var "ch")]))))),
+  .expr (.assign "r" (.sendBlock (.var "w") "each_char" [] ["ch"] ["ch"] (.seq (.ite (.isA (.var "ch") "String") (.assign "ch" (.send (.var "ch") "%str_new" [])) .nil) (.seq (.ite (.binop .lt (.send (.var "w") "size" []) (.int 5)) (.send (.var "w") "<<" [(.send (.var "ch") "%fresh" [(.str "upcase")])]) .nil) (.puts [(.var "ch")]))))),
   .expr (.send (.var "r") "<<" [(.str "!")]),
   .expr (.puts [(.var "w")])]
 

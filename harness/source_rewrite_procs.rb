@@ -723,7 +723,8 @@ module SourceRewrite
         ks = variables[scope_of(r)][r.name].grep_v(Prism::LocalVariableReadNode).map { |w| w.is_a?(Prism::LocalVariableWriteNode) && !w.value.is_a?(Prism::LocalVariableReadNode) ? kind_of(w.value) : nil }.uniq
         ks.size == 1 && ks[0] != :pairs && ks[0] != :unknown ? ks[0] : nil
       when Prism::CallNode
-        return nil if @defs.key?(r.name)
+        # 自作の同じ名前のメソッドもあれば、組み込みのものが返す Enumerator かもしれない
+        return (:unknown if r.block.nil? && (PAIRS + HASH_TWO - %i[to_h]).include?(r.name)) if @defs.key?(r.name)
         return :pairs if r.block.nil? && PAIRS.include?(r.name)
         return HASH_TWO.include?(r.name) ? :unknown : :array if r.block.nil? && MAKERS.include?(r.name) && (r.arguments.nil? || %i[each_slice each_cons upto downto step].include?(r.name))
         return :array if ARRAYS.include?(r.name)
@@ -1006,7 +1007,7 @@ module SourceRewrite
       p = checked(l)
       need, most = p ? limits(p) : [0, 0]
       only_rest = p && p.compact_child_nodes == [p.rest] && p.rest.is_a?(Prism::RestParameterNode) && p.rest.name
-      t = only_rest ? p.rest.name.to_s : temp
+      t = only_rest ? rest_list(l, p.rest.name) : temp
       pre = []
       h = temp if mode == :pass
       # キーワードを書いた呼び出しは、`**{}` でも配列を分けて渡さない。必須の引数だけのブロックは、中身が空なら分ける
@@ -1035,6 +1036,9 @@ module SourceRewrite
       list = [t, *h, *(b ? b.to_s : temp if blocks == :pass)]
       @edits[l.node] = -> { literal_text(l.node, list, pre) }
     end
+
+    # `*x` だけのリテラルで、値の並びを入れる引数の名前
+    def rest_list(_l, name) = name.to_s
 
     # 配列 t の要素を引数に入れる文
     def distribute(l, p, t)

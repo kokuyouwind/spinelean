@@ -1,0 +1,716 @@
+adlam adlm
+ahom
+anatolianhieroglyphs hluw
+any
+arabic arab
+armenian armn
+avestan avst
+balinese bali
+bamum bamu
+bassavah bass
+batak batk
+bengali beng
+beriaerfe berf
+bhaiksuki bhks
+bopomofo bopo
+brahmi brah
+braille brai
+buginese bugi
+buhid buhd
+canadianaboriginal cans
+carian cari
+casedletter lc
+caucasianalbanian aghb
+chakma cakm
+cham
+cherokee cher
+chorasmian chrs
+closepunctuation pe
+combiningmark mark m
+common zyyy
+connectorpunctuation pc
+control cc
+coptic copt qaac
+cuneiform xsux
+currencysymbol sc
+cypriot cprt
+cyprominoan cpmn
+cyrillic cyrl
+dashpunctuation pd
+decimalnumber nd
+deseret dsrt
+devanagari deva
+divesakuru diak
+dogra dogr
+duployan dupl
+egyptianhieroglyphs egyp
+elbasan elba
+elymaic elym
+emoji
+emojicomponent ecomp
+emojimodifier emod
+emojimodifierbase ebase
+emojipresentation epres
+enclosingmark me
+ethiopic ethi
+extendedpictographic extpict
+finalpunctuation pf
+format cf
+garay gara
+georgian geor
+glagolitic glag
+gothic goth
+grantha gran
+greek grek
+gujarati gujr
+gunjalagondi gong
+gurmukhi guru
+gurungkhema gukh
+hangul hang
+hani han
+hanifirohingya rohg
+hanunoo hano
+hatran hatr
+hebrew hebr
+hiragana hira
+imperialaramaic armi
+inherited qaai zinh
+initialpunctuation pi
+inscriptionalpahlavi phli
+inscriptionalparthian prti
+javanese java
+kaithi kthi
+kannada knda
+katakana kana
+kawi
+kayahli kali
+kharoshthi khar
+khitansmallscript kits
+khmer khmr
+khojki khoj
+khudawadi sind
+kiratrai krai
+laoo lao
+latin latn
+lepcha lepc
+letter l
+letternumber nl
+limbu limb
+lineara lina
+linearb linb
+lineseparator zl
+lisu
+lowercaseletter ll
+lycian lyci
+lydian lydi
+mahajani mahj
+makasar maka
+malayalam mlym
+mandaic mand
+manichaean mani
+marchen marc
+masaramgondi gonm
+mathsymbol sm
+medefaidrin medf
+meeteimayek mtei
+mendekikakui mend
+meroiticcursive merc
+meroitichieroglyphs mero
+miao plrd
+modi
+modifierletter lm
+modifiersymbol sk
+mongolian mong
+mroo mro
+multani mult
+myanmar mymr
+nabataean nbat
+nagmundari nagm
+nandinagari nand
+newa
+newtailue talu
+nkoo nko
+nonspacingmark mn
+number n
+nushu nshu
+nyiakengpuachuehmong hmnp
+ogham ogam
+olchiki olck
+oldhungarian hung
+olditalic ital
+oldnortharabian narb
+oldpermic perm
+oldpersian xpeo
+oldsogdian sogo
+oldsoutharabian sarb
+oldturkic orkh
+olduyghur ougr
+olonal onao
+openpunctuation ps
+oriya orya
+osage osge
+osmanya osma
+other c
+otherletter lo
+othernumber no
+otherpunctuation po
+othersymbol so
+pahawhhmong hmng
+palmyrene palm
+paragraphseparator zp
+paucinhau pauc
+phagspa phag
+phoenician phnx
+privateuse co
+psalterpahlavi phlp
+punctuation p
+regionalindicator ri
+rejang rjng
+runic runr
+samaritan samr
+saurashtra saur
+separator z
+sharada shrd
+shavian shaw
+siddham sidd
+sidetic sidt
+signwriting sgnw
+sinhala sinh
+sogdian sogd
+sorasompeng sora
+soyombo soyo
+spaceseparator zs
+spacingmark mc
+sundanese sund
+sunuwar sunu
+surrogate cs
+sylotinagri sylo
+symbol s
+syriac syrc
+tagalog tglg
+tagbanwa tagb
+taile tale
+taitham lana
+taiviet tavt
+taiyo tayo
+takri takr
+tamil taml
+tangsa tnsa
+tangut tang
+telugu telu
+thaana thaa
+thai
+tibetan tibt
+tifinagh tfng
+tirhuta tirh
+titlecaseletter lt
+todhri todr
+tolongsiki tols
+toto
+tulutigalari tutg
+ugaritic ugar
+unassigned cn
+unknown zzzz
+uppercaseletter lu
+vaii vai
+vithkuqi vith
+wancho wcho
+warangciti wara
+yezidi yezi
+yiii yi
+zanabazarsquare zanb
+-
+age=1.1
+age=10.0
+age=11.0
+age=12.0
+age=12.1
+age=13.0
+age=14.0
+age=15.0
+age=15.1
+age=16.0
+age=17.0
+age=2.0
+age=2.1
+age=3.0
+age=3.1
+age=3.2
+age=4.0
+age=4.1
+age=5.0
+age=5.1
+age=5.2
+age=6.0
+age=6.1
+age=6.2
+age=6.3
+age=7.0
+age=8.0
+age=9.0
+ahex
+alphabetic
+asciihexdigit
+assigned
+bidic
+bidicontrol
+cased
+caseignorable
+changeswhencasefolded
+changeswhencasemapped
+changeswhenlowercased
+changeswhentitlecased
+changeswhenuppercased
+ci
+cwcf
+cwcm
+cwl
+cwt
+cwu
+dash
+defaultignorablecodepoint
+dep
+deprecated
+di
+dia
+diacritic
+ext
+extender
+graphemebase
+graphemeclusterbreak=control
+graphemeclusterbreak=cr
+graphemeclusterbreak=extend
+graphemeclusterbreak=l
+graphemeclusterbreak=lf
+graphemeclusterbreak=lv
+graphemeclusterbreak=lvt
+graphemeclusterbreak=prepend
+graphemeclusterbreak=regionalindicator
+graphemeclusterbreak=spacingmark
+graphemeclusterbreak=t
+graphemeclusterbreak=v
+graphemeclusterbreak=zwj
+graphemeextend
+graphemelink
+grbase
+grext
+grlink
+hex
+hexdigit
+hyphen
+idc
+idcompatmathcontinue
+idcompatmathstart
+idcontinue
+ideo
+ideographic
+ids
+idsb
+idsbinaryoperator
+idst
+idstart
+idstrinaryoperator
+idsu
+idsunaryoperator
+inadlam
+inaegeannumbers
+inahom
+inalchemicalsymbols
+inalphabeticpresentationforms
+inanatolianhieroglyphs
+inancientgreekmusicalnotation
+inancientgreeknumbers
+inancientsymbols
+inarabic
+inarabicextendeda
+inarabicextendedb
+inarabicextendedc
+inarabicmathematicalalphabeticsymbols
+inarabicpresentationformsa
+inarabicpresentationformsb
+inarabicsupplement
+inarmenian
+inarrows
+inavestan
+inbalinese
+inbamum
+inbamumsupplement
+inbasiclatin
+inbassavah
+inbatak
+inbengali
+inberiaerfe
+inbhaiksuki
+inblockelements
+inbopomofo
+inbopomofoextended
+inboxdrawing
+inbrahmi
+inbraillepatterns
+inbuginese
+inbuhid
+inbyzantinemusicalsymbols
+incarian
+incaucasianalbanian
+incb=consonant
+incb=extend
+incb=linker
+inchakma
+incham
+incherokee
+incherokeesupplement
+inchesssymbols
+inchorasmian
+incjkcompatibility
+incjkcompatibilityforms
+incjkcompatibilityideographs
+incjkcompatibilityideographssupplement
+incjkradicalssupplement
+incjkstrokes
+incjksymbolsandpunctuation
+incjkunifiedideographs
+incjkunifiedideographsextensiona
+incjkunifiedideographsextensionb
+incjkunifiedideographsextensionc
+incjkunifiedideographsextensiond
+incjkunifiedideographsextensione
+incjkunifiedideographsextensionf
+incjkunifiedideographsextensiong
+incjkunifiedideographsextensionh
+incjkunifiedideographsextensioni
+incjkunifiedideographsextensionj
+incombiningdiacriticalmarks
+incombiningdiacriticalmarksextended
+incombiningdiacriticalmarksforsymbols
+incombiningdiacriticalmarkssupplement
+incombininghalfmarks
+incommonindicnumberforms
+incontrolpictures
+incoptic
+incopticepactnumbers
+incountingrodnumerals
+incuneiform
+incuneiformnumbersandpunctuation
+incurrencysymbols
+incypriotsyllabary
+incyprominoan
+incyrillic
+incyrillicextendeda
+incyrillicextendedb
+incyrillicextendedc
+incyrillicextendedd
+incyrillicsupplement
+indeseret
+indevanagari
+indevanagariextended
+indevanagariextendeda
+indingbats
+indivesakuru
+indogra
+indominotiles
+induployan
+inearlydynasticcuneiform
+inegyptianhieroglyphformatcontrols
+inegyptianhieroglyphs
+inegyptianhieroglyphsextendeda
+inelbasan
+inelymaic
+inemoticons
+inenclosedalphanumerics
+inenclosedalphanumericsupplement
+inenclosedcjklettersandmonths
+inenclosedideographicsupplement
+inethiopic
+inethiopicextended
+inethiopicextendeda
+inethiopicextendedb
+inethiopicsupplement
+ingaray
+ingeneralpunctuation
+ingeometricshapes
+ingeometricshapesextended
+ingeorgian
+ingeorgianextended
+ingeorgiansupplement
+inglagolitic
+inglagoliticsupplement
+ingothic
+ingrantha
+ingreekandcoptic
+ingreekextended
+ingujarati
+ingunjalagondi
+ingurmukhi
+ingurungkhema
+inhalfwidthandfullwidthforms
+inhangulcompatibilityjamo
+inhanguljamo
+inhanguljamoextendeda
+inhanguljamoextendedb
+inhangulsyllables
+inhanifirohingya
+inhanunoo
+inhatran
+inhebrew
+inhighprivateusesurrogates
+inhighsurrogates
+inhiragana
+inideographicdescriptioncharacters
+inideographicsymbolsandpunctuation
+inimperialaramaic
+inindicsiyaqnumbers
+ininscriptionalpahlavi
+ininscriptionalparthian
+inipaextensions
+injavanese
+inkaithi
+inkaktoviknumerals
+inkanaextendeda
+inkanaextendedb
+inkanasupplement
+inkanbun
+inkangxiradicals
+inkannada
+inkatakana
+inkatakanaphoneticextensions
+inkawi
+inkayahli
+inkharoshthi
+inkhitansmallscript
+inkhmer
+inkhmersymbols
+inkhojki
+inkhudawadi
+inkiratrai
+inlao
+inlatin1supplement
+inlatinextendeda
+inlatinextendedadditional
+inlatinextendedb
+inlatinextendedc
+inlatinextendedd
+inlatinextendede
+inlatinextendedf
+inlatinextendedg
+inlepcha
+inletterlikesymbols
+inlimbu
+inlineara
+inlinearbideograms
+inlinearbsyllabary
+inlisu
+inlisusupplement
+inlowsurrogates
+inlycian
+inlydian
+inmahajani
+inmahjongtiles
+inmakasar
+inmalayalam
+inmandaic
+inmanichaean
+inmarchen
+inmasaramgondi
+inmathematicalalphanumericsymbols
+inmathematicaloperators
+inmayannumerals
+inmedefaidrin
+inmeeteimayek
+inmeeteimayekextensions
+inmendekikakui
+inmeroiticcursive
+inmeroitichieroglyphs
+inmiao
+inmiscellaneousmathematicalsymbolsa
+inmiscellaneousmathematicalsymbolsb
+inmiscellaneoussymbols
+inmiscellaneoussymbolsandarrows
+inmiscellaneoussymbolsandpictographs
+inmiscellaneoussymbolssupplement
+inmiscellaneoustechnical
+inmodi
+inmodifiertoneletters
+inmongolian
+inmongoliansupplement
+inmro
+inmultani
+inmusicalsymbols
+inmyanmar
+inmyanmarextendeda
+inmyanmarextendedb
+inmyanmarextendedc
+innabataean
+innagmundari
+innandinagari
+innewa
+innewtailue
+innko
+innoblock
+innumberforms
+innushu
+innyiakengpuachuehmong
+inogham
+inolchiki
+inoldhungarian
+inolditalic
+inoldnortharabian
+inoldpermic
+inoldpersian
+inoldsogdian
+inoldsoutharabian
+inoldturkic
+inolduyghur
+inolonal
+inopticalcharacterrecognition
+inoriya
+inornamentaldingbats
+inosage
+inosmanya
+inottomansiyaqnumbers
+inpahawhhmong
+inpalmyrene
+inpaucinhau
+inphagspa
+inphaistosdisc
+inphoenician
+inphoneticextensions
+inphoneticextensionssupplement
+inplayingcards
+inprivateusearea
+inpsalterpahlavi
+inrejang
+inruminumeralsymbols
+inrunic
+insamaritan
+insaurashtra
+insharada
+insharadasupplement
+inshavian
+inshorthandformatcontrols
+insiddham
+insidetic
+insinhala
+insinhalaarchaicnumbers
+insmallformvariants
+insmallkanaextension
+insogdian
+insorasompeng
+insoyombo
+inspacingmodifierletters
+inspecials
+insundanese
+insundanesesupplement
+insunuwar
+insuperscriptsandsubscripts
+insupplementalarrowsa
+insupplementalarrowsb
+insupplementalarrowsc
+insupplementalmathematicaloperators
+insupplementalpunctuation
+insupplementalsymbolsandpictographs
+insupplementaryprivateuseareaa
+insupplementaryprivateuseareab
+insuttonsignwriting
+insylotinagri
+insymbolsandpictographsextendeda
+insymbolsforlegacycomputing
+insymbolsforlegacycomputingsupplement
+insyriac
+insyriacsupplement
+intagalog
+intagbanwa
+intags
+intaile
+intaitham
+intaiviet
+intaixuanjingsymbols
+intaiyo
+intakri
+intamil
+intamilsupplement
+intangsa
+intangut
+intangutcomponents
+intangutcomponentssupplement
+intangutsupplement
+intelugu
+inthaana
+inthai
+intibetan
+intifinagh
+intirhuta
+intodhri
+intolongsiki
+intoto
+intransportandmapsymbols
+intulutigalari
+inugaritic
+inunifiedcanadianaboriginalsyllabics
+inunifiedcanadianaboriginalsyllabicsextended
+inunifiedcanadianaboriginalsyllabicsextendeda
+invai
+invariationselectors
+invariationselectorssupplement
+invedicextensions
+inverticalforms
+invithkuqi
+inwancho
+inwarangciti
+inyezidi
+inyijinghexagramsymbols
+inyiradicals
+inyisyllables
+inzanabazarsquare
+inznamennymusicalnotation
+joinc
+joincontrol
+loe
+logicalorderexception
+lowercase
+math
+mcm
+modifiercombiningmark
+nchar
+noncharactercodepoint
+oalpha
+odi
+ogrext
+oidc
+oids
+olower
+omath
+otheralphabetic
+otherdefaultignorablecodepoint
+othergraphemeextend
+otheridcontinue
+otheridstart
+otherlowercase
+othermath
+otheruppercase
+oupper
+patsyn
+patternsyntax
+patternwhitespace
+patws
+pcm
+prependedconcatenationmark
+qmark
+quotationmark
+radical
+sd
+sentenceterminal
+softdotted
+sterm
+term
+terminalpunctuation
+uideo
+unifiedideograph
+uppercase
+variationselector
+vs
+whitespace
+wspace
+xidc
+xidcontinue
+xids
+xidstart

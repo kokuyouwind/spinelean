@@ -15,7 +15,7 @@ def «older» : MethodDef where
 /-- `tests/programs/str_sym_compare.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «older»,
-  .expr (.puts [(.call "older" [(.str "banana"), (.str "apple")])]),
+  .expr (.puts [(.call "older" [(.send .nil "%conv" [(.str "%str_lit"), (.str "banana")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "apple")])])]),
   .expr (.puts [(.binop .lt (.str "abc") (.str "abd"))]),
   .expr (.puts [(.binop .le (.str "abc") (.str "abc"))]),
   .expr (.puts [(.binop .gt (.str "b") (.str "abc"))]),

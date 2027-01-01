@@ -38,17 +38,23 @@ theorem justErr?_none {which : Nat} {cs p : List Char} {w : Int} {mode : IntMode
     simp only [Bool.true_eq_false, ite_false]
     rw [ite_eq_left (by omega)]
 
+/-- 詰め物が ASCII だけなら `justCut` にならない。 -/
+theorem justCut_ascii {which : Nat} {cs : List Char} {p : String} {w : Int} (hp : isAscii p = true) :
+    justCut which cs w p.toList = false := by
+  have h : (p.toList.all fun c => decide (c.toNat < 128)) = true := by simpa [isAscii] using hp
+  simp [justCut, h]
+
 theorem evalSend_str_rjust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false)
-    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
+    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) (hc : justCut 1 s.toList w p.toList = false) :
     evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) := by
   have hw : inInt64 w = true := (inInt64_iff w).2 (by omega)
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hne, hw]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hc, hne, hw]
 
 theorem evalSend_str_ljust_utf8 (s p : String) (w : Int) (hne : p.isEmpty = false)
-    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
+    (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) (hc : justCut 0 s.toList w p.toList = false) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) := by
   have hw : inInt64 w = true := (inInt64_iff w).2 (by omega)
-  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hne, hw]
+  simp [evalSend, evalSendMore, strSendMore, strQueryNames, strUtf8Names, strJustE, strJustE.justE, justErr?_none h0 h1, hc, hne, hw]
 
 theorem evalSend_str_start_with (s t : String) (_h : isAscii s = true) (_ht : isAscii t = true) :
     evalSend m (.str s) "start_with?" [.str t] = .ok (.bool (t.toList.isPrefixOf s.toList)) :=
@@ -61,12 +67,12 @@ theorem evalSend_str_end_with (s t : String) (_h : isAscii s = true) (_ht : isAs
 theorem evalSend_str_rjust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
     (hne : p.isEmpty = false) (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
     evalSend m (.str s) "rjust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 1 s.toList w p.toList))) :=
-  evalSend_str_rjust_utf8 s p w hne h0 h1
+  evalSend_str_rjust_utf8 s p w hne h0 h1 (justCut_ascii _hp)
 
 theorem evalSend_str_ljust (s p : String) (w : Int) (_h : isAscii s = true) (_hp : isAscii p = true)
     (hne : p.isEmpty = false) (h0 : -9223372036854775808 ≤ w) (h1 : w ≤ 2 ^ 30) :
     evalSend m (.str s) "ljust" [.int w, .str p] = .ok (.str (String.ofList (charsJust 0 s.toList w p.toList))) :=
-  evalSend_str_ljust_utf8 s p w hne h0 h1
+  evalSend_str_ljust_utf8 s p w hne h0 h1 (justCut_ascii _hp)
 
 theorem evalSend_str_capitalize (s : String) (h : isAscii s = true) :
     evalSend m (.str s) "capitalize" [] = .ok (.str (String.ofList (charsCapitalize s.toList))) := by

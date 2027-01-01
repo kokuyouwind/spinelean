@@ -211,7 +211,7 @@ module SourceRewrite
     private
 
     def plan
-      removals = @nodes.filter_map { |n| removal(n) }
+      @removals = removals = @nodes.filter_map { |n| removal(n) }
       return if removals.empty? || code.match?(SHOWN) || error_parts_read?(added: false) || helpers_redefined?
       raise GiveUp if @nodes.grep(Prism::DefNode).any? { HOOK_DEFS.include?(_1.name) }
 
@@ -237,8 +237,9 @@ module SourceRewrite
     end
 
     def rewrite(r)
-      texts = r.names.map { |m| r.space.is_a?(Prism::ProgramNode) ? top(r, m) : member(r, m) }
-      @edits[r.stmt] = -> { texts.compact.join("; ").b + blank(r.stmt) }
+      texts = (@texts ||= {}.compare_by_identity)[r.stmt] = {}
+      r.names.each { |m| texts[m] = r.space.is_a?(Prism::ProgramNode) ? top(r, m) : member(r, m) }
+      @edits[r.stmt] = -> { texts.values.compact.join("; ").b + blank(r.stmt) }
     end
 
     # トップレベルの def を取り消した後の呼び出しは、self が main のところからだけ
@@ -318,8 +319,18 @@ module SourceRewrite
     def removed(r, m, own, above)
       raise GiveUp if own.empty? || !own.all?(Prism::DefNode) || CORE_NAMES.include?(r.space.name) || @nodes.any? { alias_of?(_1, m) }
 
-      same = own.all? { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).equal?(r.space) } && quiet_between?(r)
+      earlier = earlier_removals(r, m)
+      # 定義がもうなければ NameError
+      raise GiveUp if earlier.any? { |e| own.none? { |d| before?(e.stmt, d) } }
+
+      undone = earlier.select(&:undef)
+      same = [*own, *undone.map(&:stmt)].all? { |d| enclosing(d, Prism::ClassNode, Prism::ModuleNode).equal?(r.space) } && quiet_between?(r)
       raise GiveUp if !same && above && r.singleton
+      # 前の `undef` は、後の def と一緒に取り消される
+      if same
+        undone.each { |e| @texts[e.stmt].delete(m) }
+        @dead.reject! { |e, x| x == m && undone.any? { _1.equal?(e) } }
+      end
       own.each { |d| @edits[d] = -> { blank(d) } } if same
       return gone(r, m) unless above
       return nil if same
@@ -327,6 +338,9 @@ module SourceRewrite
 
       "def #{m}(*#{PREFIX}r, &#{PREFIX}b); super(*#{PREFIX}r, &#{PREFIX}b); end"
     end
+
+    # 同じクラスの m を取り消した、r より前の `undef` と `remove_method`
+    def earlier_removals(r, m) = @removals.select { |e| e.space.respond_to?(:name) && e.space.name == r.space.name && e.singleton == r.singleton && e.names.include?(m) && before?(e.stmt, r.stmt) }
 
     def quiet_between?(r) = body_of(r.space).take_while { _1.location.start_offset < r.stmt.location.start_offset }.all? { quiet?(_1) }
 

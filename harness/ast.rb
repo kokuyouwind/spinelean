@@ -998,7 +998,7 @@ module SpinelAst
     stmts = root.statements.body
     @pass_root = root
     @shadow_reads = nil
-    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = @held_ranges = @held_count = nil
+    @all_nodes = @pass_symbols = @user_defs = @one_value_each = @trailing_comma = @method_values = @rescues = @named = @plain_each = @adds_enumerators = @makes_sequences = @plain_tag_names = @held_ranges = @held_count = @class_freeze = nil
     @live_jumps = @rewritten && source.include?(SourceRewrite::ProcJumpPass::LIVE)
     # 出したクラスの名前の見えるところを、もう直してあるか
     @names_back = @rewritten && source.b.include?("def #{SourceRewrite::NamespacePass::NAMES_BACK} = nil;")
@@ -1248,8 +1248,31 @@ module SpinelAst
     program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
     program = ExceptionNames.mark(program, @growth_source.b) { |name| foreign?(name) }
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
-    FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
-                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root))
+    out = FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
+                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root),
+                      core: core_method_names(root),
+                      large: @growth_source.b.match?(/(?:\d{2,}_000|\d{5,})\s*(?:\)|\.(?:times|upto|step))/n),
+                      busy: @growth_source.b.match?(/\d_?\d{3}\.(?:times|upto|step)|\b(?:upto|downto|step)\([^)]*\d_?\d{3}|Array\.new\(\d{3}/n),
+                      ends: @growth_source.b.match?(/[.:](?:begin|end|first|last|min|max|minmax)\b/n))
+    FreshStrings.heap_strings?(out) ? out : without_conv(out, "%ascii_utf8")
+  end
+
+  # はじめに置いた印 name を除く（`gvar_init` が、最初の文の前につないでいる）
+  def without_conv(n, name)
+    case n
+    when Array then n.map { without_conv(_1, name) }
+    when Hash
+      return without_conv(n[:second], name) if n[:t] == "seq" && n[:first] == conv_call(name)
+
+      n.transform_values { without_conv(_1, name) }
+    else n
+    end
+  end
+
+  # 組み込みの値かクラスの値への呼び出しで、組み込みのメソッドの代わりに動きうる定義の名前
+  def core_method_names(root)
+    (@opened.keys + %w[Object Kernel BasicObject Comparable Enumerable]).uniq.flat_map { opened_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) } +
+      @singleton_names + @top_methods.to_a + (find_nodes(root, Prism::SingletonClassNode) { _1.is_a?(Prism::SingletonClassNode) }.empty? && !@growth_source.b.match?(/define_method|define_singleton|class_eval|\.extend|alias/) ? [] : @class_methods.to_a)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -1292,19 +1315,24 @@ module SpinelAst
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
   def frozen_literal_changed?(root)
-    return false if find_nodes(root, Prism::RescueNode, Prism::RescueModifierNode) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
-
     lits = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
     return false if lits.empty?
+    return true if rescued_change?(root)
 
     vars = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
     changed = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
     changed.any? { |r| lits.any? { |l| l.equal?(r) } || (r.is_a?(Prism::LocalVariableReadNode) && vars.include?(r.name)) }
   end
 
+  # String を書き換えうる呼び出しと rescue が、どちらもあるファイルか
+  def rescued_change?(root)
+    !find_nodes(root, Prism::RescueNode, Prism::RescueModifierNode) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty? &&
+      !find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && (n.name == :[]= || FreshStrings::MUTATORS.include?(n.name.to_s)) }.empty?
+  end
+
   def freeze_init(root)
     # `frozen_string_literal: true` と書いたファイルのリテラル。StringIO は凍結した String を渡すと読むだけになるので、足さない
-    @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
+    @frozen_literals = (root.slice.match?(/frozen\?|FrozenError|equal\?/) || rescued_change?(root)) && !@required.include?("stringio") && frozen_literals?(root)
     # 凍結した String は CRuby が共有しうるので、`equal?` を `%same_frozen` に読む
     @writes_freeze = root.slice.include?("freeze") || @frozen_literals
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
@@ -1338,9 +1366,35 @@ module SpinelAst
     @private_calls = private_call_names(root)
     @match_quiet = pattern_quiet?(root)
     # ARGV の要素は、freeze を書かなくても凍結している
-    if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio")
+    if (@freezes || (@freeze_literals && (@uses_argv || @uses_env))) && @required.include?("stringio") && frozen_contents?(root, calls)
       raise Unsupported, "freeze in a program with StringIO"
     end
+  end
+
+  # StringIO の中身の String が凍結しうるか（docs/decisions/2027-01-01-argument-rest-stops.md）。凍結した String の上の StringIO は、CRuby では
+  # 初めから書けず、開いた後に凍結すると IOError になる。意味論は区別しない。
+  # どの StringIO もその場で作った String の上にあり、その String を取り出さないファイルか、凍結するのが配列などのリテラルだけのファイルなら凍結しない
+  def frozen_contents?(root, calls)
+    literals = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::RegularExpressionNode, Prism::SymbolNode, Prism::IntegerNode, Prism::FloatNode]
+    symbols = !find_nodes(root, Prism::SymbolNode) { _1.is_a?(Prism::SymbolNode) && _1.unescaped == "freeze" }.empty?
+    only_containers = !symbols && !@uses_argv && !@uses_env && calls.all? { _1.name != :freeze || literals.include?(_1.receiver.class) }
+    return false if only_containers && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :-@ && _1.arguments.nil? }.empty?
+
+    made = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :StringIO }
+    library = find_nodes(root, Prism::ClassNode) { _1.is_a?(Prism::ClassNode) && _1.name == :FileData__sr }.flat_map { |k| find_nodes(k, Prism::CallNode) { _1.is_a?(Prism::CallNode) } }
+    asked = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && %i[is_a? kind_of? instance_of?].include?(n.name) }.flat_map { |n| n.arguments&.arguments.to_a }
+    asked += find_nodes(root, Prism::WhenNode) { _1.is_a?(Prism::WhenNode) }.flat_map(&:conditions)
+    known = made.map(&:receiver) + asked
+    names = find_nodes(root, Prism::ConstantReadNode) { _1.is_a?(Prism::ConstantReadNode) && _1.name == :StringIO }
+    taken = find_nodes(root) { |n| n.is_a?(Prism::CallNode) ? %i[string string= reopen].include?(n.name) && n.receiver && n.receiver.slice != "Files__sr" : n.is_a?(Prism::SymbolNode) && %w[string string= reopen].include?(n.unescaped) }
+    !names.all? { |n| known.any? { _1.equal?(n) } } || !taken.empty? || !made.all? { |n| library.any? { _1.equal?(n) } || own_text?(n) }
+  end
+
+  # StringIO.new に渡すのが、ほかに読む人のいない、作ったばかりの String か
+  def own_text?(call)
+    as = call.arguments&.arguments.to_a
+    text = ->(n) { n.is_a?(Prism::StringNode) || n.is_a?(Prism::InterpolatedStringNode) }
+    as.empty? || (as.size == 1 && (text.(as[0]) || (as[0].is_a?(Prism::CallNode) && as[0].name == :+@ && text.(as[0].receiver))))
   end
 
   # 値オブジェクトのままでは意味論が値を決められないので、ヒープに置くクラスの名前（docs/decisions/2026-12-24-heap-objects.md）。
@@ -1359,9 +1413,19 @@ module SpinelAst
     needs = inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if !identity && @growth_source.b.match?(/(?<![.\w])instance_variable_set|variable(?=[_"'].*set)|\binstance(?=_?["'#])/n) && @growth_source.b.match?(/\b(?:send|__send__|public_send)\b/n)
     # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
     needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
+    # 作った後に initialize をもう一度呼びうるファイルでは、同じオブジェクトを書き換える
+    needs |= inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if calls_initialize?(root)
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
     needs |= inits.keys.select { |c| inits[c] && !contains_super?(inits[c]) && !(ancestors_of(c) & writers).empty? }
     needs - writers
+  end
+
+  # def・undef・可視性の宣言のほかに、`initialize` の名前を書いた呼び出しがあるか
+  def calls_initialize?(root)
+    @growth_source.b.match?(/(?<!def )\binitialize\b/n) && find_nodes(root, Prism::CallNode) { |n|
+      n.is_a?(Prism::CallNode) && (n.name == :initialize || %i[send __send__ public_send].include?(n.name) &&
+        (a = n.arguments&.arguments&.first) && (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && a.unescaped == "initialize")
+    }.any?
   end
 
   # `{ C.new(…) => v }`・`h[C.new(…)] = v`・`s.add(C.new(…))` の C のうち、`hash` を定義していないもの
@@ -1542,8 +1606,33 @@ module SpinelAst
     end
     # MatchData は凍結の印を持てないので、何も凍結しないプログラムでだけ答える
     asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.b.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
+    asks = "%frozen?re" if asks == "%frozen?" && !@foreign && code_source.match?(%r{/|%r}) && !@growth_source.b.match?(/Regexp|freeze|dup|clone|marshal/i)
     conv = name == "frozen?" ? asks : (@freeze_quiet ? "%freeze_q" : "%freeze")
+    return conv_call("%freeze_class", recv, { t: @freeze_quiet ? "false" : "true" }) if name == "freeze" && class_freeze?
+
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: conv }, recv] }
+  end
+
+  # 凍結したクラスを後で変えうる書き方がファイルにないか（変えると FrozenError）。はじめの `freeze` より後にクラス・モジュール・メソッドの
+  # 定義がなく、クラスの変数・クラスの `@x`・実行時の定義もない
+  def class_freeze?
+    return @class_freeze unless @class_freeze.nil?
+
+    src = @growth_source.b
+    @class_freeze = !@foreign && class_frozen?(src) && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
+                    !src.match?(/\b(?:Object|Kernel|BasicObject)\b/n) && late_openings_new?(src)
+  end
+
+  # クラスかモジュールの `freeze` がありうるか（`K.freeze`・`self.freeze`・`k = K` の後の `k.freeze`）
+  def class_frozen?(src)
+    src.match?(/(?<![\w:])[A-Z]\w*(?:::\w+)*\.freeze|self\.freeze|class\.freeze/n) ||
+      src.scan(/(?<![\w.@$])([a-z_]\w*)\.freeze/n).flatten.uniq.any? { |v| src.match?(/(?<![\w.@$])#{v} = [A-Z]\w*(?:::\w+)*\s*(?:;|$)/n) }
+  end
+
+  # はじめの `freeze` より後で開くクラスとモジュールは、どれも初めて書くもの
+  def late_openings_new?(src)
+    at = src.index(".freeze") || 0
+    src[at..].scan(/\b(?:class|module)\s+([\w:]+)/n).flatten.all? { |c| src.scan(/(?<!\w)#{c}(?!\w)/n).size == src[at..].scan(/(?<!\w)#{c}(?!\w)/n).size && !(Object.const_defined?(c) rescue true) }
   end
 
   # FREEZE_GUARD のブロックつきの呼び出しの受け手を包む（入れ子の深い式でもスタックを使わないように、手で積んで調べる）
@@ -1839,6 +1928,9 @@ module SpinelAst
     names |= ["$!"] if @exc_full
     names |= @class_ivars
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
+    init << conv_call("%ascii_utf8") if ascii_utf8?
+    # CRuby では `[].join`・`nil.to_s` などの空の String は US-ASCII
+    init << conv_call("%ascii_any") if @growth_source.include?("append_as_bytes") && @growth_source.b.match?(/\bjoin\b|to_s|inspect|to_sym|\bname\b.*<<|String\(/n)
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
     init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env
@@ -2839,6 +2931,11 @@ module SpinelAst
       end
     end.uniq
   end
+
+  # 書かなくても private になるメソッド（`initialize` は reinit_send が読む）
+  ALWAYS_PRIVATE = %w[initialize_copy initialize_dup initialize_clone respond_to_missing?].freeze
+
+  def private_name?(name) = @private_names.include?(name) || (ALWAYS_PRIVATE.include?(name) && @class_methods.include?(name))
 
   # `private` の後の `attr_reader :x`・`attr_writer :x`・`attr_accessor :x` が定義する名前（`x`・`x=`。Ruby ではどれも private）
   def private_attr_names(n)
@@ -4269,10 +4366,20 @@ module SpinelAst
                    calls.any? do |c|
                      (c.name == :pack && !(args.(c)[0].is_a?(Prism::StringNode) && args.(c)[0].unescaped.match?(/\A[^mMu]+\z/))) ||
                        (c.name == :read && !args.(c).empty?) ||
-                       (c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :String && args.(c).none? { !_1.is_a?(Prism::KeywordHashNode) }) ||
+                       (!byte_new? && c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :String && args.(c).none? { !_1.is_a?(Prism::KeywordHashNode) }) ||
                        (bytes && (%i[format sprintf].include?(c.name) || (c.name == :% && !text_free_mod?(c, args.(c)[0]))))
                    end
   end
+
+  # 引数のない `String.new` を、バイト列の String に読むか
+  def byte_new? = @growth_source.b.match?(/encoding|append_as_bytes|setbyte/) && !@class_methods.include?("force_encoding")
+
+  # ASCII だけの文字列がいつも UTF-8 だと、Spinel モードの意味論に伝えるか（docs/decisions/2027-01-01-string-sharing.md の `%ascii_utf8`）。
+  # ASCII でない文字かバイトを足しうるファイルだけ
+  def ascii_utf8? = code_source.match?(/append_as_bytes|setbyte|<<|concat|insert|replace|prepend/) && code_source.match?(/append_as_bytes|setbyte|encod|\b(?:1[3-9]\d|12[89]|[2-9]\d\d|\d{4,}|0x\h{2,})\b/i) && !@foreign && !binary_text?
+
+  # 行末までのコメントを除いた文面
+  def code_source = @growth_source.b.gsub(/(?:^|\s)#(?![{$@]).*/n, "")
 
   # 引数の String を値に入れない `a % b`（数の剰余と、`%s` などのない書式）
   def text_free_mod?(call, arg)
@@ -4367,11 +4474,25 @@ module SpinelAst
       # 変数 % 整数のリテラルは、何度読んでも同じなので、そのまま書く
       return lhs[:t] == "var" && rhs[:t] == "int" ? split.(lhs, rhs) : with_held(lhs, rhs, &split)
     end
+    # クラスの値の `k < A` は `Class#<` を呼ぶ。二項演算はクラスを比べないので、左辺がクラスかを動かして分ける
+    if %w[< <= > >=].include?(op) && [lhs, rhs].any? { class_value_json?(_1) }
+      return with_held(lhs, rhs) { |l, r| { t: "if", cond: { t: "is_a", recv: l, class: "Class" }, then: { t: "send", recv: l, name: op, args: [r] }, else: node.(l, r) } }
+    end
     return node.(lhs, rhs) unless op == "+" && adds_enumerators?
 
     # `Enumerator#+` は受け手のメソッドを呼ぶ。ほかの受け手は、ふつうの `+`
     with_held(lhs, rhs) do |l, r|
       { t: "if", cond: { t: "is_a", recv: l, class: "Enumerator" }, then: { t: "send", recv: l, name: "+", args: [r] }, else: node.(l, r) }
+    end
+  end
+
+  # 値がクラスの定数になる形か（かっこの中の文の並びと代入は、最後の値を見る）
+  def class_value_json?(e)
+    case e[:t]
+    when "assign" then class_value_json?(e[:value])
+    when "seq" then class_value_json?(e[:second])
+    when "send" then e[:name] == "%conv" && e[:args].size == 2 && e[:args][0] == { t: "str", v: "%class_const" }
+    else false
     end
   end
 
@@ -5424,7 +5545,7 @@ module SpinelAst
         { t: "self" }
       else
         raise Unsupported, "*x in a call with a constant receiver (#{loc(node)})" if node.receiver.is_a?(Prism::ConstantReadNode) || node.receiver.is_a?(Prism::ConstantPathNode)
-        if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+        if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
           raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
         end
         expr(node.receiver)
@@ -5456,7 +5577,7 @@ module SpinelAst
     as = node.arguments&.arguments || []
     raise Unsupported, "attribute assignment with #{as.size} arguments (#{loc(node)})" unless as.size == 1
     name = node.name.to_s
-    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+    if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
       raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
     end
     recv = expr(node.receiver)
@@ -5608,7 +5729,7 @@ module SpinelAst
     return by_n_to_a_call(node) if by_n_to_a?(node)
     return { t: "send", recv: expr(node.receiver), name: "%lit_#{node.name}", args: [] } if lit_min_max?(node)
     return safe_nav_call(node) if node.safe_navigation? && !@safe_recv.key?(node.receiver)
-    if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && @private_names.include?(node.name.to_s)
+    if (node.block || %i[freeze frozen? hash].include?(node.name)) && node.receiver && !node.receiver.is_a?(Prism::SelfNode) && private_name?(node.name.to_s)
       raise Unsupported, "call of the private method #{node.name} with a receiver (#{loc(node)})"
     end
     if %i[send __send__].include?(node.name) && node.receiver && (sent = node.arguments&.arguments&.first).respond_to?(:unescaped) &&
@@ -5752,10 +5873,12 @@ module SpinelAst
       # クラスの中で、そのクラスのメンバーをレシーバなしで呼ぶのは self.m（initialize の中では意味論の対象外になる）
       if @ctx && @ctx[:members].include?(name)
         return { t: "send", recv: { t: "self" }, name: "%vcall", args: [{ t: "sym", v: name }] } if late_vcall?(node, name)
+        return reinit_send(true, { t: "self" }, args) || { t: "send", recv: { t: "self" }, name:, args: } if name == "initialize"
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
       # 開いた組み込みのクラスの中で、組み込みのメソッドをレシーバなしで呼ぶ（`to_s + "x"` は `self.to_s + "x"`）
       if @ctx && @ctx[:builtin] && SENDS.include?(name) && !@top_methods.include?(name) && !(node.variable_call? && !Object.const_get(@ctx[:builtin]).method_defined?(name))
+        return reinit_send(true, { t: "self" }, args) || { t: "send", recv: { t: "self" }, name:, args: } if name == "initialize"
         return { t: "send", recv: { t: "self" }, name: name, args: args }
       end
       # `print`・`format`・`sprintf`・`printf`（docs/decisions/2026-12-03-format-print.md）。クラスのメンバーかモジュールの
@@ -5936,7 +6059,11 @@ module SpinelAst
       # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない
       if node.receiver.name == :String && !@class_names.include?("String")
         raise Unsupported, "String.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
-        return { t: "send", recv: args[0] || { t: "str", v: "" }, name: "%str_new", args: [] }
+        made = { t: "send", recv: args[0] || { t: "str", v: "" }, name: "%str_new", args: [] }
+        # `String.new` は ASCII-8BIT。エンコーディングで結果が変わりうるファイルでは、バイト列で持つ
+        return made if !args.empty? || !byte_new?
+
+        return { t: "send", recv: made, name: "force_encoding", args: [{ t: "str", v: "ASCII-8BIT" }] }
       end
       # `Hash.new`・`Hash.new(d)`。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
@@ -5966,7 +6093,7 @@ module SpinelAst
     end
 
     # 引数のない `private` の後に定義したメソッドの名前は、self 以外のレシーバでは呼ばない（Ruby では NoMethodError）
-    if @private_names.include?(name) && !node.receiver.is_a?(Prism::SelfNode)
+    if private_name?(name) && !node.receiver.is_a?(Prism::SelfNode)
       raise Unsupported, "call of the private method #{name} with a receiver (#{loc(node)})"
     end
     recv = expr(node.receiver)
@@ -6036,6 +6163,8 @@ module SpinelAst
         { t: "if", cond: { t: "if", cond: { t: "is_a", recv: r, class: "Array" }, then: { t: "is_a", recv: a, class: "Enumerator" }, else: { t: "false" } },
           then: { t: "send", recv: r, name: "%aref_seq", args: [a] }, else: { t: "send", recv: r, name:, args: [a] } }
       end
+    elsif name == "initialize" && node.block.nil? && (sent = reinit_send(node.receiver.is_a?(Prism::SelfNode), recv, args))
+      sent
     elsif SENDS.include?(name) || @class_methods.include?(name) || BUILTIN_ENUM_SENDS.include?(name) ||
           ENUMERATOR_SENDS.include?(name) || @class_fn_names.include?(name) || (name == "rationalize" && args.size <= 1)
       { t: "send", recv: recv, name: name, args: args }
@@ -6044,6 +6173,13 @@ module SpinelAst
     else
       raise Unsupported, "method call #{name} with receiver (#{loc(node)})"
     end
+  end
+
+  # できているオブジェクトの `initialize(...)`・`self.initialize(...)` は `send(:initialize, ...)`、受け手を書いた `o.initialize(...)` は
+  # private なので `public_send` と同じ（意味論の reinitCall?）。自作の `send` があれば nil
+  def reinit_send(own, recv, args)
+    name = own ? "__send__" : "public_send"
+    { t: "send", recv:, name:, args: [{ t: "sym", v: "initialize" }, *args] } unless @class_methods.include?(name)
   end
 
   BUILTIN_LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::RangeNode, Prism::StringNode, Prism::InterpolatedStringNode].freeze

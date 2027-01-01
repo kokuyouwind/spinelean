@@ -183,7 +183,7 @@ module SourceRewrite
     end
   end
 
-  # 意味論が持たない組み込みの例外クラスを、例外クラスの定義にする。どれもメッセージだけを持ち、意味論が自分で起こすことはない
+  # 意味論が持たない組み込みの例外クラスを、例外クラスの定義にする。どれもメッセージだけを持つ。意味論が自分で起こすのは RegexpError だけ
   class CoreErrorPass < Pass
     include Prelude
 
@@ -195,10 +195,17 @@ module SourceRewrite
 
     def plan
       used = @nodes.grep(Prism::ConstantReadNode).map(&:name) & CLASSES.keys
+      used |= [:RegexpError] if regexp_error_rescued?
       return if used.empty? || @nodes.any? { |n| [Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode].any? { |k| n.is_a?(k) } && used.include?(n.name) }
 
       used |= used.filter_map { |c| CLASSES[c] if CLASSES.key?(CLASSES[c]) }
       prepend_definitions { CLASSES.keys.select { used.include?(_1) }.map { |c| "class #{c} < #{CLASSES[c]}; end; " }.join }
+    end
+
+    # 動かすときに作る正規表現が正しくなければ RegexpError になり、`rescue => e` でも受け止められる
+    def regexp_error_rescued?
+      [Prism::RescueNode, Prism::RescueModifierNode].any? { |k| @nodes.any?(k) } &&
+        (@nodes.any?(Prism::InterpolatedRegularExpressionNode) || @nodes.grep(Prism::ConstantReadNode).any? { |c| c.name == :Regexp })
     end
   end
 end

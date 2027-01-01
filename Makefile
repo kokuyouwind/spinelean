@@ -140,6 +140,7 @@ check-static: unicode-tables
 .PHONY: check-multi
 check-multi: anonymous-record-check
 check-multi: argument-form-check
+check-multi: argument-rest-check
 check-multi: bare-call-check
 check-multi: block-argument-check
 check-multi: block-delivery-check
@@ -153,6 +154,7 @@ check-multi: class-body-check
 check-multi: class-form-check
 check-multi: class-statement-check
 check-multi: class-stop-check
+check-multi: class-value-check
 check-multi: clock-value-check
 check-multi: constant-block-check
 check-multi: constant-lookup-check
@@ -922,6 +924,11 @@ class-stop-check: $(LEAN_DEP)
 core-stop-check: $(LEAN_DEP)
 	$(CRUBY) harness/core_stop_check.rb --count 400
 
+# 引数の残りの形（`*xs` と `**h`・例外の new・`...`）と自作の freeze を読むのをやめる条件の境目の両側（docs/decisions/2027-01-01-argument-rest-stops.md）の、ランダムな差分テスト
+.PHONY: argument-rest-check
+argument-rest-check: $(LEAN_DEP)
+	$(CRUBY) harness/argument_rest_check.rb --count 400
+
 # ファイル・スレッド・Fiber・ソケット・システムコールの例外と to_enum の書き換えをやめる条件の境目の両側（docs/decisions/2026-12-30-file-thread-block-stops.md）の、ランダムな差分テスト
 .PHONY: thread-file-stop-check
 thread-file-stop-check: $(LEAN_DEP)
@@ -1086,6 +1093,12 @@ bare-call-check: $(LEAN_DEP)
 .PHONY: error-fields-check
 error-fields-check: $(LEAN_DEP)
 	$(CRUBY) harness/error_fields_check.rb
+
+# クラスの値への send・include?・大小の比較、initialize の呼び直し、send で呼ぶ Object のメソッドの、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2026-12-31-class-value-send.md）
+.PHONY: class-value-check
+class-value-check: $(LEAN_DEP)
+	$(CRUBY) harness/class_value_check.rb
 
 # Symbol でない札の catch / throw、例外の name、Range の cover?・step・% の、CRuby と意味論のランダムな差分テスト
 # （docs/decisions/2026-12-30-exception-range-rest.md）

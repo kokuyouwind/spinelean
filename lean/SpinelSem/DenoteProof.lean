@@ -4724,7 +4724,7 @@ theorem strMutBlkO_congr {blk blk' : List Value → St → Outcome Value} {n n' 
   · simp only [h1, ite_true] at h ⊢
     by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
     · simp only [h2, ite_true]
-    · by_cases h3 : (strRefAddrs vs).isEmpty = true
+    · by_cases h3 : (strOpenPats st.heap vs).isEmpty = true
       · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
         exact strMutRunO_congr hb hn h
       · simp only [h2, h3, ite_false, Bool.false_eq_true]
@@ -4741,7 +4741,7 @@ theorem strMutBlkO_eventually {blk : List Value → St → Outcome Value} {BLK :
   · simp only [h1, ite_true] at h ⊢
     by_cases h2 : ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f = true
     · simp only [h2, ite_true]; exact Eventually.of fun _ => trivial
-    · by_cases h3 : (strRefAddrs vs).isEmpty = true
+    · by_cases h3 : (strOpenPats st.heap vs).isEmpty = true
       · simp only [h2, h3, ite_true, ite_false, Bool.false_eq_true] at h ⊢
         exact strMutRunO_eventually hb h
       · simp only [h2, h3, ite_false, Bool.false_eq_true]; exact Eventually.of fun _ => trivial

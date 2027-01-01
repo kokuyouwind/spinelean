@@ -28,7 +28,7 @@ def Fiber.«initialize» : MethodDef where
 def Fiber.«resume» : MethodDef where
   name := "resume"
   params := []
-  body := (.seq (.ite (.binop .eq (.ivar "@state") (.int 2)) (.raiseC "FiberError" (.str "attempt to resume a terminated fiber")) .nil) (.seq (.ite (.binop .eq (.ivar "@state") (.int 1)) (.raiseC "FiberError" (.ite (.send .nil "%conv" [(.str "%same_frozen"), (.send (.const "$__sr_fiber") "[]" [(.int 0)]), .self]) (.str "attempt to resume the current fiber") (.str "attempt to resume a resuming fiber"))) .nil) (.seq (.ivarSet "@state" (.int 1)) (.seq (.assign "before" (.send (.const "$__sr_fiber") "[]" [(.int 0)])) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), .self]) (.seq (.assign "done" (.bool false)) (.seq (.ensure (.seq (.assign "out" (.send (.ivar "@step") "call" [(.ite (.binop .gt (.send (.var "as") "size" []) (.int 1)) (.var "as") (.send (.var "as") "[]" [(.int 0)])), (.var "as")])) (.assign "done" (.bool true))) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), (.var "before")]) (.ite (.var "done") .nil (.ivarSet "@state" (.int 2))))) (.seq (.ivarSet "@state" (.ite (.send (.var "out") "[]" [(.int 0)]) (.int 0) (.int 2))) (.ite (.orOp (.isA (.var "out") "String") (.isA (.var "out") "MatchData")) (.seq (.assign "%fs1" (.send (.var "out") "[]" [(.int 1)])) (.ite (.isA (.var "%fs1") "String") (.send (.var "%fs1") "%str_new" []) (.var "%fs1"))) (.send .nil "%conv" [(.str "%made"), (.str "[]"), (.var "out"), (.send (.var "out") "[]" [(.int 1)])]))))))))))
+  body := (.seq (.ite (.binop .eq (.ivar "@state") (.int 2)) (.raiseC "FiberError" (.str "attempt to resume a terminated fiber")) .nil) (.seq (.ite (.binop .eq (.ivar "@state") (.int 1)) (.raiseC "FiberError" (.send .nil "%conv" [(.str "%msg"), (.ite (.send .nil "%conv" [(.str "%same_frozen"), (.send (.const "$__sr_fiber") "[]" [(.int 0)]), .self]) (.str "attempt to resume the current fiber") (.str "attempt to resume a resuming fiber"))])) .nil) (.seq (.ivarSet "@state" (.int 1)) (.seq (.assign "before" (.send (.const "$__sr_fiber") "[]" [(.int 0)])) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), .self]) (.seq (.assign "done" (.bool false)) (.seq (.ensure (.seq (.assign "out" (.send (.ivar "@step") "call" [(.ite (.binop .gt (.send (.var "as") "size" []) (.int 1)) (.var "as") (.send (.var "as") "[]" [(.int 0)])), (.var "as")])) (.assign "done" (.bool true))) (.seq (.send (.const "$__sr_fiber") "[]=" [(.int 0), (.var "before")]) (.ite (.var "done") .nil (.ivarSet "@state" (.int 2))))) (.seq (.ivarSet "@state" (.ite (.send (.var "out") "[]" [(.int 0)]) (.int 0) (.int 2))) (.ite (.orOp (.isA (.var "out") "String") (.isA (.var "out") "MatchData")) (.seq (.assign "%fs1" (.send (.var "out") "[]" [(.int 1)])) (.ite (.isA (.var "%fs1") "String") (.send (.var "%fs1") "%str_new" []) (.var "%fs1"))) (.send .nil "%conv" [(.str "%made"), (.str "[]"), (.var "out"), (.send (.var "out") "[]" [(.int 1)])]))))))))))
   rest := some "as"
 
 /-- `class Fiber` の `def alive?()` -/
@@ -82,7 +82,7 @@ def program : Program := [
   .defn «__sr_fiber_stop»,
   .defn «interleave»,
   .expr (.pOut [(.call "interleave" [(.int 1), (.int 2), (.int 3)])]),
-  .expr (.pOut [(.call "interleave" [(.str "a"), .nil, (.float 25 (-1))])])]
+  .expr (.pOut [(.call "interleave" [(.send .nil "%conv" [(.str "%lit"), (.str "a")]), .nil, (.float 25 (-1))])])]
 
 end SpinelSem.FromRuby.FiberInterleave
 
@@ -119,7 +119,7 @@ def Fiber.«resume» (call : Callee) : RubyM Value := do
       pure .nil
     )
   let _ ← if (← binop .eq (← ivar "@state") (← lit 1)).truthy then (do
-      raiseCM "FiberError" (← (if (← dispatch call .nil "%conv" [← strLit "%same_frozen", ← dispatch call (← constM "$__sr_fiber") "[]" [← lit 0], ← selfVal]).truthy then (do strLit "attempt to resume the current fiber") else (do strLit "attempt to resume a resuming fiber")))
+      raiseCM "FiberError" (← dispatch call .nil "%conv" [← strLit "%msg", ← (if (← dispatch call .nil "%conv" [← strLit "%same_frozen", ← dispatch call (← constM "$__sr_fiber") "[]" [← lit 0], ← selfVal]).truthy then (do strLit "attempt to resume the current fiber") else (do strLit "attempt to resume a resuming fiber"))])
     ) else (do
       pure .nil
     )

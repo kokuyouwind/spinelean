@@ -44,6 +44,8 @@ HEAD = <<~'RUBY'
     return s if f
     s.upcase
   end
+  def told(s) = raise(ArgumentError, s)
+  def kind(s) = case s when "abc", "lit" then "known" else s end
 RUBY
 # `+s` のあるファイルはリテラルの読み方が変わるので、使うときだけ入れる
 GROW = %(def grow(s, t = +s) = (t << "+"; t)\n)
@@ -58,12 +60,34 @@ VALUES = [
   ->(v) { "[#{v}, \"e\"].last" }, ->(v) { "{ k: #{v} }[:k]" }, ->(v) { "#{v}.upcase" }, ->(v) { "#{v}.dup" }, ->(v) { "#{v}.itself" }, ->(v) { "#{v}.to_s" },
   ->(v) { "#{v} + \"p\"" }, ->(v) { "(#{pick.(%w[true false])} ? #{v} : \"q\")" }, ->(v) { "(#{v}.empty? ? \"r\" : \"s\#{3}\")" }, ->(v) { "+#{v}" }, ->(v) { "#{v}.freeze" },
   # 受け手のクラスが文面からわからないもの（docs/decisions/2026-12-25-string-receivers.md）
-  ->(v) { "text(#{pick.([v, '12', '1.5', ':sym', '[1]', 'nil', '{ k: 1 }', 'Rational(1, 2)'])})" }, ->(v) { "part(#{v}, #{rng.rand(3)}).to_s" },
+  # Rational の `to_s` は入れない（Spinel は、その String の書き換えを捨てることがある）
+  ->(v) { "text(#{pick.([v, '12', '1.5', ':sym', '[1]', 'nil', '{ k: 1 }'])})" }, ->(v) { "part(#{v}, #{rng.rand(3)}).to_s" },
   ->(v) { "halves(#{v})[0]" }, ->(v) { "id(#{pick.([v, '3', ':t', '[2]'])}).inspect" }, ->(v) { "text(#{v}) * 2" }, ->(v) { "grow(#{v})" },
   ->(v) { "[id(#{v}).to_s, 1][0]" }, ->(v) { "id(#{v}).b" }, ->(v) { "id(#{v}).delete(\"a\")" }, ->(v) { "\"ab\".match(/(?<k>b)/).named_captures[\"k\"] + #{v}" },
-  ->(_) { "\"ab\".match(/(?<k>b)/)[1]" }, ->(_) { "\"ab\".match(/(?<k>b)/).named_captures[\"k\"]" }, ->(v) { "-#{v}" }, ->(_) { "-\"mn\"" }
+  ->(_) { "\"ab\".match(/(?<k>b)/)[1]" }, ->(_) { "\"ab\".match(/(?<k>b)/).named_captures[\"k\"]" }, ->(v) { "-#{v}" }, ->(_) { "-\"mn\"" },
+  # 中身を読む場所・新しい String を返すメソッド・例外の文（docs/decisions/2027-01-01-string-sharing.md）
+  ->(v) { "[#{v}, \"m\"].join(#{pick.(['"-"', v])})" }, ->(v) { "#{v}.#{pick.(%w[partition rpartition])}(\"b\")[#{rng.rand(3)}]" },
+  ->(v) { "#{v}.slice!(0, 1).to_s" }, ->(v) { "\"<%s>\" % #{pick.(["#{v}", "[#{v}]", ':t', '1.5'])}" }, ->(v) { "format(\"%s|%s\", #{v}, 1)" },
+  ->(v) { "#{v}.gsub(#{pick.(['"b"', '/[a-c]/', v])}) { |m| m + \"x\" }" }, ->(v) { "#{v}.scan(/./).first.to_s" }, ->(v) { "#{v}.chars.last.to_s" },
+  ->(v) { "+(nil || #{v})" }, ->(v) { "[#{v}, \"abc\", \"lit\"].uniq.first" }, ->(v) { "[#{v}, \"abc\"].union.last" }, ->(v) { "kind(#{v})" },
+  ->(v) { "(#{v}..\"zz\").begin" }, ->(v) { "begin\n  told(#{v})\nrescue => e\n  e.message\nend" }, ->(v) { "String(#{v})" }, ->(v) { "#{v}[0].to_s" },
+  ->(v) { "[#{v}].map { |x| x }.first" }, ->(v) { "[#{v}].map { |x| x + \"y\" }.first" }, ->(_) { "String.new" }, ->(v) { "id((0; #{v} + \"\"))" }
 ].freeze
-WRITES = [->(v) { "#{v} << \"!\"" }, ->(v) { "#{v}.upcase!" }, ->(v) { "#{v}.replace(\"new\")" }, ->(v) { "#{v}.concat(\"c\", \"d\")" }].freeze
+WRITES = [->(v) { "#{v} << \"!\"" }, ->(v) { "#{v}.upcase!" }, ->(v) { "#{v}.replace(\"new\")" }, ->(v) { "#{v}.concat(\"c\", \"d\")" },
+          # 番号が正しくないときは、凍結していない String にだけ（Spinel は、凍結したリテラルとわかる String では、番号より先に凍結を調べる）
+          ->(v) { "#{v}.insert(#{rng.rand(-2..2)}, \"z\") unless #{v}.frozen?" }, ->(v) { "#{v}[#{pick.(['0', '-1', '0, 1', '"b"', '/b/', '9'])}] = \"Q\" unless #{v}.frozen?" },
+          ->(v) { "#{v}.setbyte(0, 65) unless #{v}.frozen?" }, ->(v) { "#{v} << #{pick.([66, 233, 55_296, 1_114_112, -1])} unless #{v}.frozen?" }, ->(v) { "#{v}.prepend(\"pre\")" },
+          ->(v) { "#{v}.slice!(0)" }, ->(v) { "#{v}.gsub!(\"b\") { \"BB\" }" }, ->(v) { "#{v}.clear" }, ->(v) { "#{v}.concat(#{v}, #{v})" },
+          ->(v) { "#{v}[0] << \"e\"" }, ->(v) { "#{v}.split(\"b\") { |x| x << \"!\" }" }, ->(v) { "#{v}.append_as_bytes(\"é\")" }].freeze
+# String でないものの凍結と写し
+OTHERS = [
+  ->(v) { "k = proc { #{v} }\nq = k.dup\nk.freeze if #{pick.(%w[true false])}\np k.frozen?, q.frozen?, q.equal?(k), q.call" },
+  ->(v) { "k = [#{v}].freeze\nbegin\n  k << #{v}\nrescue => e\n  p e.class\nend\np k.first.equal?(#{v})" },
+  ->(v) { "e = begin\n  told(#{v})\nrescue => x\n  x\nend\np e.message\n#{v} << \"?\" unless #{v}.frozen?\np e.message" },
+  ->(v) { "m = Mutex.new\np m.frozen?\nm.freeze\np m.frozen?, #{v}.size" },
+  ->(_) { "p (/a\#{1}/.frozen?)" }, ->(v) { "p #{v}.encoding, #{v}.valid_encoding?" }, ->(v) { "p [#{v}, \"abc\"].uniq!, [#{v}].sum(\"\")" },
+  ->(v) { "h = { #{v} => 1 }\np h.keys.first.frozen?, h.keys.first.equal?(#{v}), h" }
+].freeze
 
 one = lambda do
   # 同一性も凍結も聞かないものも作る
@@ -72,11 +96,12 @@ one = lambda do
   lines = names.each_with_index.map { |n, i| "#{n} = #{(i.zero? ? VALUES.first(14).sample(random: rng) : pick.(VALUES)).call(names[rng.rand([i, 1].max)])}" }
   lines += Array.new(rng.rand(1..3)) do
     x = pick.(names)
-    case rng.rand(quiet ? 3..3 : 0..3)
+    case rng.rand(quiet ? 3..3 : 0..4)
     when 0 then "p #{x}.frozen?"
     when 1 then "p #{x}.equal?(#{pick.(names)})"
     when 2 then "p((#{pick.(VALUES).call(x)}).frozen?)"
-    else "begin\n  #{pick.(WRITES).call(x)}\nrescue FrozenError, NoMethodError => e\n  puts e.message\nend"
+    when 4 then pick.(OTHERS).call(x)
+    else "begin\n  #{pick.(WRITES).call(x)}\nrescue StandardError => e\n  puts e.message\nend"
     end
   end
   "#{lines.join("\n")}\np #{names.join(', ')}\n"
@@ -122,11 +147,13 @@ end.each(&:join)
 together = lambda do |magic, plus, cases, part = ""|
   path = File.join(build, "#{seed}_all_#{magic}_#{plus}#{part}.rb")
   got = run_lean(read.(join.(magic, cases), path), "spinel", timeout: 120)
-  if got.exc == "LeanOutOfModel"
+  want = run_spinel(path, build, timeout: 120) unless got.exc == "LeanOutOfModel"
+  # Spinel がコンパイルを断る形が混ざったときも、半分に分ける
+  if want.nil? || want.exc.to_s.start_with?("SpinelCompileError")
     next cases.size == 1 ? 0 : cases.each_slice((cases.size + 1) / 2).each_with_index.sum { |half, i| together.(magic, plus, half, "#{part}_#{i}") }
   end
 
-  compare.("Spinel と意味論(spinel)", path, run_spinel(path, build, timeout: 120), got)
+  compare.("Spinel と意味論(spinel)", path, want, got)
   cases.size
 end
 with_spinel = kept.sum { |(magic, plus), cases| together.(magic, plus, cases) }

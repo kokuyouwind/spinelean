@@ -209,7 +209,8 @@ module SourceRewrite
           names = above.flat_map { member_names(_1, o.singleton) }
           up = spaces[k][0].is_a?(Prism::ClassNode) && [k, *ups(k)].filter_map { spaces[_1]&.map { |c| c.respond_to?(:superclass) ? c.superclass : nil }&.compact&.first }.map(&:name).find { spaces[_1].nil? }
           names += up ? (raise(GiveUp) unless CORE_NAMES.include?(up) && Object.const_defined?(up) && Object.const_get(up).is_a?(Class); o.singleton ? Object.const_get(up).methods : Object.const_get(up).public_instance_methods) : []
-          ups(k).each { |m| names += Object.const_get(m).public_instance_methods if spaces[m].nil? && CORE_NAMES.include?(m) && Object.const_get(m).instance_of?(Module) }
+          # 開き直した組み込みのクラスとモジュールには、書いた def のほかに元のメソッドもある
+          ups(k).each { |m| names += (o.singleton && spaces[m] ? Object.const_get(m).methods : Object.const_get(m).public_instance_methods) if CORE_NAMES.include?(m) && (spaces[m] || Object.const_get(m).instance_of?(Module)) && Object.const_get(m).is_a?(Module) }
           names.uniq - %i[method_missing respond_to_missing?]
         end
         (@loose ||= {})[o] = tops.reduce(:|) - tops.reduce(:&)
@@ -320,6 +321,8 @@ module SourceRewrite
         out = @names - real(o)
         raise GiveUp if out.any? { |m| @loose[o].include?(m) || (@bare || []).include?(m) && explicit?(m) }
 
+        # Enumerable の each_slice・each_cons は、受け手が size を持つときだけ呼ぶ。足す def は「持つ」ことになってしまう
+        raise GiveUp if !o.singleton && out.include?(:size) && code.match?(/\bEnumerable\b/n) && code.match?(/\beach_(?:slice|cons)\b/n)
         raise GiveUp if (@names & real(o)).any? { |m| defined_late?(o, m) }
 
         out.select { |m| m.match?(/\A[a-z_A-Z]\w*[?!=]?\z/) || OPERATORS.key?(m) || m == :[] }

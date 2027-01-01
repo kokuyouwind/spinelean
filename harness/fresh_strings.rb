@@ -27,14 +27,14 @@ module FreshStrings
   # （包むと、ループで `s << "#{x}"` と足すたびにヒープが伸びる。Array#<< でしまった計算した文字列は書き換えのない `.str` のまま）
   STORING = %w[push unshift append].freeze
   # 引数が同じオブジェクトか、凍結しているかを調べる内部の呼び出し
-  ASKS = %w[%frozen? %frozen?md %same %same_frozen %tag].freeze
+  ASKS = %w[%frozen? %frozen?md %frozen?re %same %same_frozen %tag].freeze
   # そのうち、2つが同じオブジェクトかを調べるもの
   SAME_ASKS = %w[%same %same_frozen %tag].freeze
   # 値の String の同一性と凍結が、受け手のクラスとメソッドの名前で決まる組み込みのメソッド（意味論の strMade・madeO の表。
   # docs/decisions/2026-12-27-object-identity.md）
-  MADE = %w[to_s id2name name inspect string [] slice pre_match post_match captures to_a values_at names keys key join chr].freeze
+  MADE = %w[to_s id2name name inspect string [] slice pre_match post_match captures to_a values_at names keys key join chr slice! partition rpartition].freeze
   # そのうち、String を要素に持つ新しい配列を返すもの
-  MADE_LISTS = %w[captures to_a values_at names keys].freeze
+  MADE_LISTS = %w[captures to_a values_at names keys partition rpartition].freeze
   # ブロックの1つ目の引数に、Hash のキーを渡すメソッド
   KEY_YIELDS = %w[each each_pair each_key map collect flat_map filter_map select filter reject any? all? none? count find detect sum
                   delete_if keep_if select! filter! reject! transform_keys to_h partition group_by min_by max_by sort_by each_entry].freeze
@@ -51,7 +51,8 @@ module FreshStrings
   MIXED_NAMES = %w[upcase downcase capitalize swapcase succ next].freeze
   COUNTERS = %w[times upto downto].freeze
   # 要素がいつも新しい String の配列を返すメソッド。要素を書き換えられるように、位置によらず `x.%fresh("split", ...)` に読む
-  FRESH_ELEMS = %w[split chars lines partition rpartition scan grapheme_clusters].freeze
+  # `partition`・`rpartition` の真ん中は引数そのもののことがあるので、`%made` に読む
+  FRESH_ELEMS = %w[split chars lines scan grapheme_clusters].freeze
 
   # ブロックの値を、そのまま配列の要素にするメソッド（Array.new(n) { … } も map に読む）
   COLLECTING = %w[map collect filter_map].freeze
@@ -65,7 +66,10 @@ module FreshStrings
   # literals: 同一性か凍結が見えうるリテラルの読み方（ast.rb の literals_as）
   # plus: リテラルでない x への `+x` があるか。CRuby の `+x` は、x が Symbol#to_s の値なら、凍結していなくても写しを返す
   # names: 名前（`C.name`・`:a.name`）か encoding の変換があるか。Spinel でも、ASCII だけの String が US-ASCII のことがある
-  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false, plus: false)
+  # core: 組み込みの値かクラスの値への呼び出しで動きうる定義の名前。large: 何万回も回る繰り返しがありうる。
+  # busy: 千回ほど回る繰り返しがありうる（同一性と凍結を調べないなら、全部は包まない）
+  # ends: Range の端の String を取り出しうる（端は値になると同一性がなくなる）
+  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false, plus: false, core: user_methods, large: false, busy: false, ends: true)
     @names = names
     @made_conv = plus ? "%made_plus" : "%made"
     @literals = literals
@@ -87,7 +91,11 @@ module FreshStrings
     own = program.reject { |top| top[:name] && top[:name] != "__sr_one" && foreign.call(top[:name]) }
     @same = sets || asks?(own, SAME_ASKS)
     @asks = @same || asks?(own)
-    @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?), asking: @asks) { |r, scope| array_recv?(r, scope) }
+    # 大きい繰り返しのあるプログラムでは、ヒープが長くなりすぎる
+    @ends = ends
+    @wide = !large && (@asks ? mutates?(own) : !busy && text_writes?(own))
+    @core = core
+    @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?), asking: @asks, wide: @wide) { |r, scope| array_recv?(r, scope) }
     @user = user_methods
     @mutated = mutated_vars(program)
     # `xs << 0` は、配列に足すものがほとんど。そのときまで `map` の値をヒープに置くと、長い配列を作るプログラムが遅くなる
@@ -114,6 +122,30 @@ module FreshStrings
     scoped_nodes(root).any? do |n, scope|
       MUTATORS.include?(n[:name]) && n[:t] == "send" && !(n[:name] == "<<" && array_recv?(n[:recv], scope)) && !skip&.call(n)
     end
+  end
+
+  # ヒープの String を作る式があるか
+  def heap_strings?(program)
+    scoped_nodes(program).any? { |n, _| n[:t] == "send" && (%w[%str_new %fresh dup clone +@].include?(n[:name]) || (n[:name] == "%conv" && n[:args][0][:v].to_s.match?(/\A%(?:made|str_lit|fstr|lit|str)/))) } &&
+      scoped_nodes(program).any? { |n, _| n[:t] == "send" && MUTATORS.include?(n[:name]) && !number?(n[:recv]) }
+  end
+
+  # 数とわかる式（`(x >> 3) << 2` の受け手）
+  def number?(n) = n.is_a?(Hash) && (n[:t] == "int" || (%w[send binop op_call].include?(n[:t]) && %w[>> & | ^ ~ - / **].include?(n[:name] || n[:op])))
+
+  # 配列にもあるメソッド
+  SHARED = %w[<< concat prepend replace clear insert slice! reverse!].freeze
+
+  # String の書き換えとみなせる呼び出しがあるか。配列にもあるメソッドは、文字列を渡すものだけを数える
+  def text_writes?(root)
+    mutates?(root) { |n| (n[:name] == "<<" && array_gvar?(n[:recv])) || SHARED.include?(n[:name]) && n[:args].none? { |a| %w[str interp].include?(a[:t]) } }
+  end
+
+  # 配列だけを代入するグローバル変数か（意味論では、定数 `$x` の配列の 0 番目）
+  def array_gvar?(r)
+    return false unless r.is_a?(Hash) && r[:name] == "[]" && (x = r.dig(:recv, :name).to_s).start_with?("$")
+
+    scoped_nodes(@program[0]).none? { |n, _| n[:name] == "[]=" && n.dig(:recv, :name) == x && !array_value?(n[:args][-1]) }
   end
 
   # 式の同一性か凍結を調べる。書き換えが足したクラスとメソッドの中は数えない
@@ -180,7 +212,7 @@ module FreshStrings
       (%w[+ *].include?(n[:op]) && (stringish?(n[:lhs]) || stringish?(n[:rhs]))) || formatted?(n)
     when "send" then n[:name] == "%format" || joined?(n)
     # `format` を書き換えた関数（harness/source_rewrite_format.rb）の結果も、つないで作った新しい String
-    when "call" then %w[__sr_format __sr_format_all].include?(n[:name])
+    when "call" then %w[__sr_format __sr_format_all __sr_re_escape].include?(n[:name])
     else false
     end
   end
@@ -235,7 +267,7 @@ module FreshStrings
     in { t: "and" } unless @added then return n.merge(rhs: wrap(n[:rhs]))
     in { t: "seq" } if !@added && @flow.seen?(n) then return n.merge(second: wrap(n[:second]))
     in { t: "case" } if !@added && @flow.seen?(n) then return n.merge(bodies: n[:bodies].map { wrap(_1) })
-    in { t: "rescue" } if !@added && @flow.seen?(n) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
+    in { t: "rescue" } if !@added && (@asks ? @flow.seen?(n) : @flow.reached?(n)) then return n.merge(body: wrap(n[:body]), handlers: n[:handlers].map { wrap(_1) })
     in { t: "str" } if @literals && (@literals != :asked || @same) && !@added && @flow.seen?(n)
       return @same ? conv("%fstr", n) : SpinelAst.frozen_str(n[:v]) if @literals == :frozen
 
@@ -276,7 +308,7 @@ module FreshStrings
 
   # 組み込みのメソッドの値の String を、同一性と凍結の決まった String にする
   def made(n)
-    return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && MADE.include?(n[:name]) && !@user.include?(n[:name]) &&
+    return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && MADE.include?(n[:name]) && !(@wide ? @core : @user).include?(n[:name]) &&
                     n[:args].none? { _1.key?(:args) && _1[:t] == "splat" }
 
     held(n[:recv]) { |r| conv(@made_conv, { t: "str", v: n[:name] }, r, n.merge(recv: r)) }
@@ -294,7 +326,8 @@ module FreshStrings
     if @asks && %w[binop op_call].include?(n[:t]) && %w[+ * %].include?(n[:op]) && !%w[int float].include?(n[:lhs][:t]) && !(n[:op] == "+" && %w[int float].include?(n[:rhs][:t])) && !@user.include?(n[:op]) && !@user.include?("coerce")
       return held(n) { |v| { t: "if", cond: string?(v), then: { t: "send", recv: v, name: "%str_new", args: [] }, else: v } }
     end
-    return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && !@user.include?(n[:name]) && n[:args].none? { _1.key?(:args) && _1[:t] == "splat" }
+    return n unless n[:t] == "send" && n[:recv].is_a?(Hash) && n[:args].none? { _1.key?(:args) && _1[:t] == "splat" }
+    return @wide ? made(n) : n if @user.include?(n[:name])
 
     classes = LOOSE[n[:name]] or return made(n)
     return n if %w[to_s inspect].include?(n[:name]) && !n[:args].empty?
@@ -416,6 +449,7 @@ module FreshStrings
     outer = @temps
     @temps = [] if orig[:locals]
     n = orig.transform_values { walk(_1, inner) }
+    n = message_args(n) if @wide && !@added && n[:t] == "send"
     # 足した変数は、囲むブロックの変数にする
     n = n.merge(locals: n[:locals] + @temps) if orig[:locals]
     @temps = outer if orig[:locals]
@@ -430,12 +464,27 @@ module FreshStrings
     when "return" then n.merge(value: wrap(n[:value]))
     when "masgn" then n.merge(values: n[:values].map { seen(_1) })
     when "cassign", "const_set", "next" then n.merge(value: seen(n[:value]))
-    when "yield", "call", "new", "call_proc", "call_block" then n.merge(args: n[:args].map { wrap(_1) })
+    when "yield", "call", "new", "call_proc", "call_block" then n.merge(args: n[:args].map { _1[:t] == "seq" && !@added ? _1.merge(second: wrap(_1[:second])) : wrap(_1) })
     when "array" then n.merge(elems: n[:elems].map { wrap(_1) })
+    # 値を読むだけの場所の String は、いまの中身にする
+    when "case" then @wide && !@added ? n.merge(subject: text(n[:subject])) : n
+    # 書き換えできる String の `s % nil` は、意味論が中身を読まない
+    when "binop" then @wide && !@added && n[:op] == "%" && %w[nil true false].include?(n[:rhs][:t]) ? n.merge(lhs: text(n[:lhs])) : n
+    when "range" then @wide && !@added && !@ends && n[:lo].is_a?(Hash) ? n.merge(lo: text(n[:lo]), hi: text(n[:hi])) : n
     # Hash のリテラルの要素は [既定値, キー, 値, キー, 値, ...]。値だけを包む
     when "hash" then n.merge(elems: n[:elems].each_with_index.map { |e, i| i >= 2 && i.even? ? wrap(e) : e })
     when "send"
+      # `+("a" * 3)`
+      return { t: "send", recv: n[:recv], name: "%str_new", args: [] } if @wide && n[:name] == "+@" && n[:args].empty? && !@added && !@user.include?("+@") && producer?(orig[:recv])
       return copy(n) if n[:name] == "+@" && n[:args].empty? && !@added && orig[:recv] && @flow.literal?(orig[:recv], scope)
+
+      # 書式の引数は、中身を読むだけ
+      n = n.merge(args: n[:args].map { text(_1) }) if n[:name] == "%format" && @wide && !@added && n[:args].none? { _1[:t] == "splat" }
+      # `+(a || "b#{c}")`
+      n = n.merge(recv: wrap(n[:recv])) if n[:name] == "+@" && n[:args].empty? && !@added && n[:recv].is_a?(Hash) && %w[or if].include?(n[:recv][:t])
+
+      # `s[0] << "x"`
+      n = n.merge(recv: wrap(n[:recv])) if @wide && !@added && MUTATORS.include?(n[:name]) && sliced?(n[:recv])
 
       return captures(n) if CAPTURES.include?(n[:name]) && n[:recv] && !@added && @flow.elements? && !@user.include?(n[:name])
 
@@ -445,6 +494,8 @@ module FreshStrings
       end
 
       n = n.merge(recv: made(n[:recv])) if @asks && !@added && orig[:recv].is_a?(Hash) && orig[:recv][:t] == "send" && MADE_LISTS.include?(orig[:recv][:name]) && @flow.seen?(orig[:recv])
+      return made(n) if (!@narrow || @flow.elements?) && !@added && %w[partition rpartition].include?(n[:name]) && n[:recv]
+
       (!@narrow || @flow.elements?) && fresh_call?(n, FRESH_ELEMS) ? fresh_call(n) : send_node(n, array_recv?(orig[:recv], scope))
     when "send_block"
       if @asks && !@added && orig[:recv].is_a?(Hash) && orig[:recv][:t] == "send" && MADE_LISTS.include?(orig[:recv][:name]) && @flow.elements?
@@ -452,9 +503,25 @@ module FreshStrings
       end
       send_node(key_param(fresh_params(fresh_body(n)), scope), false)
     when "send_proc" then send_node(n, false)
+    when "raise_c" then @wide && (!@added || n[:msg][:t] == "var") ? n.merge(msg: message(n[:msg])) : n
+    when "raise_v" then @wide && !@added ? n.merge(value: message(n[:value])) : n
     else n
     end
   end
+
+  # 例外の文。例外は文の中身を写して持つ
+  def message(n) = %w[str int sym nil interp].include?(n[:t]) ? n : { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%msg" }, n] }
+
+  # 例外を作る内部の呼び出しの、文の位置
+  def message_args(n)
+    a = n[:args]
+    i = if n[:name] == "%exc_new" then 1
+        elsif n[:name] == "%exc" && %w[new raise_cause].include?(a[0][:v]) then 2
+        end
+    i && a[i] ? n.merge(args: [*a[0...i], message(a[i]), *a[i + 1..]]) : n
+  end
+
+  def text(n) = %w[str int float sym nil array hash].include?(n[:t]) ? n : { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: "%deref" }, n] }
 
   def chain(a, rest) = a[:t] == "seq" ? { t: "seq", first: a[:first], second: chain(a[:second], rest) } : { t: "seq", first: a, second: rest }
 
@@ -471,8 +538,13 @@ module FreshStrings
     end
   end
 
+  # ブロックの値を、比べるか読むだけのメソッド
+  READING = %w[sort_by min_by max_by minmax_by sort_by! group_by partition sum uniq sort min max each times upto downto step select reject any? all? none? count find].freeze
+
   # 値を配列にしまうブロックの値（`xs.map { |x| x + "!" }`・`xs.map(&:upcase)`）
   def fresh_body(n)
+    return n.merge(body: tail(n[:body]) { wrap(_1) }) if @wide && !@added && !READING.include?(n[:name]) && !@user.include?(n[:name])
+
     @collects && COLLECTING.include?(n[:name]) && !@user.include?(n[:name]) ? n.merge(body: tail(n[:body]) { element(_1) }) : n
   end
 
@@ -515,10 +587,12 @@ module FreshStrings
       # `x.frozen?`・`x.equal?(y)`
       if n[:name] == "%conv" && ASKS.include?(args[0][:v]) then [args[0]] + args[1..].map { @literals == :asked && _1[:t] == "str" && !@added ? literal(_1) : wrap(_1) }
       # `"a#{x}".freeze` など、凍結するものは、ヒープの String でないと凍結の印を持てない
-      elsif n[:name] == "%conv" && %w[%freeze %freeze_q].include?(args[0][:v]) && !@added then [args[0]] + args[1..].map { seen(_1) }
+      elsif n[:name] == "%conv" && %w[%freeze %freeze_q %freeze_class].include?(args[0][:v]) && !@added then [args[0]] + args[1..].map { seen(_1) }
       elsif n[:name] == "[]=" then args[0..-2] + [wrap(args[-1])]
       elsif STORING.include?(n[:name]) || @user.include?(n[:name]) then args.map { wrap(_1) }
       # 配列とみなせるレシーバへの `a << x.to_s` の x.to_s（Array#<< ではしまう）
+      # 変数の String に足すリテラルは、中身を読むだけ。配列なら、しまったリテラルの同一性は決まらないまま
+      elsif n[:name] == "<<" && @wide && !@added then args.map { _1[:t] == "str" && !array && (%w[var ivar cvar].include?(n[:recv][:t]) || n[:recv][:name] == "<<") ? _1 : wrap(_1) }
       elsif n[:name] == "<<" && array then args.map { fresh_call?(_1, FRESH_CALLS) ? wrap(_1) : _1 }
       else args
       end

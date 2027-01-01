@@ -98,10 +98,13 @@ module SourceRewrite
     # BasicObject の値にもある名前
     ANYWHERE = %i[== != ! equal? message full_message].freeze
     SENDS = %i[send __send__ public_send].freeze
-    FAMILY = %i[NameError NoMethodError KeyError FrozenError].freeze
+    # 受け手などを渡して作れる例外と、`new` に渡せる位置引数の数・キーワード
+    MADE = { NameError: [2, %w[receiver]], NoMethodError: [4, %w[receiver]], KeyError: [1, %w[receiver key]], FrozenError: [1, %w[receiver]] }.freeze
+    # 作った例外と、渡した名前・引数・受け手などを覚える表
+    BUILT = "$#{PREFIX}built"
 
     # そのまま読むと、receiver などを読むところで止まるファイルか（harness/ast.rb の read_each_way）
-    def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\.(?:receiver|args|key)\b/n) && new(source, Prism.parse(source).value, nil).reads?
+    def self.better?(source) = source.b.match?(/\brescue\b/n) && source.b.match?(/\.(?:receiver|args|key|private_call\?)/n) && new(source, Prism.parse(source).value, nil).reads?
 
     def reads?
       reads = fields
@@ -113,7 +116,14 @@ module SourceRewrite
 
     private
 
-    def fields = @nodes.grep(Prism::CallNode).select { |n| field?(n) }
+    def fields
+      @built = @nodes.grep(Prism::CallNode).select { |n| made?(n) }
+      @built = [] unless @built.any? { |n| (n.arguments&.arguments || []).then { |as| as.size > 1 || as.any?(Prism::KeywordHashNode) } }
+      # 前の段が足した関数の中は、プログラムの読み方ではない
+      found = @nodes.grep(Prism::CallNode).select { |n| field?(n) && !(@built.any? && enclosing(n, Prism::DefNode)&.name&.start_with?(PREFIX)) }
+      # 位置の引数で渡した名前の `name` だけなら、harness/exception_names.rb が読む
+      found.all? { _1.name == :name } && @built.none? { keywords?(_1) } ? [] : found
+    end
 
     def plan
       reads = fields
@@ -121,6 +131,7 @@ module SourceRewrite
 
       check
       @fields = reads.map(&:name).uniq
+      build
       note(reads)
       prepend_definitions { definitions }
     rescue GiveUp
@@ -139,8 +150,46 @@ module SourceRewrite
 
     end
 
+    # `NoMethodError.new(m, name, args, private, receiver: r)` を、`new(m)` と、ほかの引数を覚える呼び出しに分ける
+    def build
+      return if @built.empty?
+      # 名前で呼ぶ読み方は、覚えた値を見られない
+      raise GiveUp if blank_kinds.any? || code.match?(/\b(?:detailed_message|full_message|Fiber|Thread|Marshal)\b/n) || @nodes.grep(Prism::SymbolNode).any? { |x| [*FIELDS, :private_call?, :name].include?(x.unescaped.to_sym) && names_a_call?(x) }
+
+      @built.each do |n|
+        as = (n.arguments&.arguments || []).dup
+        raise GiveUp if n.block || heredocs_in?(n) || n.safe_navigation? || as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::ForwardingArgumentsNode) }
+
+        given = as.last.is_a?(Prism::KeywordHashNode) ? as.pop.elements : []
+        most, keys = MADE.fetch(n.receiver.name)
+        names = given.map { |e| e.is_a?(Prism::AssocNode) && e.key.is_a?(Prism::SymbolNode) && !e.value.is_a?(Prism::ImplicitNode) ? e.key.unescaped : raise(GiveUp) }
+        raise GiveUp if as.size > most || names.uniq != names || (names - keys).any?
+
+        @edits[n] = lambda do
+          named = names.zip(given).to_h { |k, e| [k, "[#{text(e.value)}]"] }
+          # 書いた順に値を作る
+          parts = { "name" => as[1] && text(as[1]), "args" => as[2] && text(as[2]), "private" => as[3] && "(#{text(as[3])}) ? true : false", **named }.compact
+          "#{PREFIX}error_made(#{n.receiver.name}.new(#{text(as[0]) if as[0]}), {#{parts.map { |k, v| "#{k}: #{v}" }.join(", ")}})"
+        end
+      end
+    end
+
+    # 名前 x を呼び出しに使いうるか。例外に渡す名前と引数、Hash のキーは、値として持つだけ
+    def names_a_call?(x)
+      up = @parent[x]
+      return false if up.is_a?(Prism::AssocNode) || up.is_a?(Prism::AliasMethodNode)
+      return true unless up.is_a?(Prism::ArgumentsNode)
+
+      c = @parent[up]
+      !(c.is_a?(Prism::CallNode) && (made?(c) || (c.receiver.nil? && %i[attr attr_reader attr_writer attr_accessor alias_method p puts print].include?(c.name))))
+    end
+
+    def made?(n) = n.is_a?(Prism::CallNode) && n.name == :new && n.receiver.is_a?(Prism::ConstantReadNode) && MADE.key?(n.receiver.name)
+
     def note(reads)
       reads.each do |n|
+        next built_name(n) if n.name == :name
+
         r = n.receiver
         # 例外を受け取った rescue の中なら、そこで控えたものを使う。外なら、同じ class と message の例外を探す
         at = own_rescue(n)
@@ -148,7 +197,10 @@ module SourceRewrite
         v = temp unless at || read_only?(r)
         @edits[n] = lambda do
           e = v || text(r)
-          "(#{"#{v} = (#{text(r)}); " if v}#{PREFIX}error_#{n.name}(#{e}, #{at ? @notes[at] : "#{PREFIX}error_find(#{e})"}))"
+          read = "#{PREFIX}error_#{n.name.to_s.delete_suffix("?")}(#{e}, #{at ? @notes[at] : "#{PREFIX}error_find(#{e})"})"
+          # その名前のメソッドを持つ、例外でない値かもしれない
+          read = "(#{e}.is_a?(Exception) ? #{read} : #{e}.#{n.name})" if elsewhere?(n.name) && !rescue_variable?(r) && !last_error?(r)
+          "(#{"#{v} = (#{text(r)}); " if v}#{read})"
         end
       end
       # 内側から順に。外側の呼び出しは、内側の書き換えた文面を一時変数に入れる
@@ -158,6 +210,14 @@ module SourceRewrite
       @listed = {}.compare_by_identity
       @nodes.each { |n| rescued(n) }
     end
+
+    # 作った例外の `e.name`。ほかの例外のために `e.name` をこの場所に残す（harness/exception_names.rb は、足した関数の中を見ない）
+    def built_name(n)
+      e, h = temp, temp
+      @edits[n] = -> { "(#{e} = (#{text(n.receiver)}); #{h} = #{PREFIX}error_named(#{e}); #{h}.nil? ? #{e}.name : #{h}[:name])" }
+    end
+
+    def keywords?(n) = n.arguments&.arguments.to_a.any?(Prism::KeywordHashNode)
 
     def basic_value?(n) = (n.is_a?(Prism::ConstantReadNode) || n.is_a?(Prism::ConstantPathNode)) && n.name == :BasicObject && !(@parent[n].is_a?(Prism::ClassNode) && n.equal?(@parent[n].superclass))
 
@@ -170,9 +230,10 @@ module SourceRewrite
     end
 
     def field?(n)
-      return false unless n.is_a?(Prism::CallNode) && FIELDS.include?(n.name) && n.receiver && n.arguments.nil? && n.block.nil? && !n.safe_navigation?
+      return false unless n.is_a?(Prism::CallNode) && (FIELDS.include?(n.name) || @built.any? && %i[private_call? name].include?(n.name)) && n.receiver && n.arguments.nil? && n.block.nil? && !n.safe_navigation?
+      return !n.receiver.is_a?(Prism::SelfNode) && !n.receiver.is_a?(Prism::ConstantReadNode) && !(n.receiver.is_a?(Prism::CallNode) && n.receiver.name == :class) if n.name == :name
 
-      rescue_variable?(n.receiver) || last_error?(n.receiver) || !elsewhere?(n.name)
+      rescue_variable?(n.receiver) || last_error?(n.receiver) || !elsewhere?(n.name) || (@built.any? && !n.receiver.is_a?(Prism::SelfNode))
     end
 
     # 読む例外を受け取った、いちばん内側の rescue
@@ -203,9 +264,9 @@ module SourceRewrite
 
     def last_error?(n) = n.is_a?(Prism::GlobalVariableReadNode) && n.name == :$!
 
-    # `NameError.new(msg, name, receiver: r)` のように、受け手などを渡して作る例外
+    # `NameError.exception(msg, name, receiver: r)` のように、受け手などを渡して作る例外
     def built?(n)
-      n.is_a?(Prism::CallNode) && %i[new exception].include?(n.name) && n.receiver.is_a?(Prism::ConstantReadNode) && FAMILY.include?(n.receiver.name) && (n.arguments&.arguments || []).then { |as| as.size > 1 || as.any?(Prism::KeywordHashNode) }
+      n.is_a?(Prism::CallNode) && n.name == :exception && n.receiver.is_a?(Prism::ConstantReadNode) && MADE.key?(n.receiver.name) && (n.arguments&.arguments || []).then { |as| as.size > 1 || as.any?(Prism::KeywordHashNode) }
     end
 
     # rescue の先頭
@@ -280,7 +341,13 @@ module SourceRewrite
     def raising(n)
       a = n.arguments&.arguments&.first
       at = again(n)
-      if at
+      if made?(a) && @built.any? { |b| b.equal?(a) } && n.arguments.arguments.size == 2 && !n.block
+        # `raise e, "文"` は、文だけを替えた写しを起こす
+        m = n.arguments.arguments[1]
+        raise GiveUp if m.is_a?(Prism::KeywordHashNode) || m.is_a?(Prism::SplatNode)
+
+        @edits[n] = -> { "(#{CALL} = []; #{n.name}(#{PREFIX}error_over(#{text(a)}, #{a.receiver.name}.new(#{text(m)}))))" }
+      elsif at
         # 受け取った例外を起こし直すと、受け手も元のまま
         @edits[n] = -> { "(#{CALL} = #{@notes[at] || "nil"}; #{"#{AGAIN} = true; " if @searched && @listed[at]}#{inner(n)})" }
       elsif a
@@ -344,18 +411,35 @@ module SourceRewrite
         "elsif a[1].nil?; ok = false; " \
         "else; n = a[1].reverse; r = a[0]; k = #{kind_text("r")}; ok = [\"undefined method '\#{n}' for \#{k}\", \"private method '\#{n}' called for \#{k}\", \"protected method '\#{n}' called for \#{k}\", \"undefined local variable or method '\#{n}' for \#{k}\"].index(m); end; " \
         "#{unknown} unless ok; end; a; end; "
+      if @built.any?
+        # 意味論は、equal? を書くプログラムでだけ例外に番号をつける（harness/exception_identity.rb）
+        out = "#{BUILT} = []; nil.equal?(#{BUILT}); def #{PREFIX}error_made(e, h); #{BUILT} << [e, h]; e; end; def #{PREFIX}error_given(e); x = #{BUILT}.find { |y| y[0].equal?(e) }; x.nil? ? nil : x[1]; end; #{out}"
+        out << "def #{PREFIX}error_over(e, c); #{BUILT} << [c, #{PREFIX}error_given(e)]; c; end; "
+        out << "def #{PREFIX}error_named(e); e.is_a?(NameError) ? #{PREFIX}error_given(e) : nil; end; " if @fields.include?(:name)
+      end
       # 同じ class と message の例外が2つあれば、どちらかを決めない
       out << "def #{PREFIX}error_find(e); rs = #{ERRORS}.select { |x| x[0] == e.class && x[1] == e.message }; rs.size == 1 ? rs[0][2] : nil; end; " if @searched
-      { receiver: ["NameError", "KeyError", "FrozenError"], args: ["NoMethodError"], key: ["KeyError"] }.each do |name, owners|
+      { receiver: ["NameError", "KeyError", "FrozenError"], args: ["NoMethodError"], key: ["KeyError"], private_call?: ["NoMethodError"] }.each do |name, owners|
         next unless @fields.include?(name)
 
         value = case name
                 when :receiver then "raise(ArgumentError, \"no receiver is available\") if a.empty?; #{PREFIX}out_of_model(\"ENV as the receiver of an exception\") if :#{PREFIX}env == a[0]; a[0]"
                 when :key then "raise(ArgumentError, \"no key is available\") if a.empty?; a[2][0]"
+                when :private_call? then "#{PREFIX}out_of_model(\"private_call? of an exception\")"
                 else "#{PREFIX}out_of_model(\"args of an exception\") if a.size < 3; a[2]"
                 end
         lacks = "#{"#{PREFIX}out_of_model(\"key of an exception\") if e.class.to_s == \"NoMatchingPatternKeyError\"; " if name == :key && code.include?("NoMatchingPattern")}#{"raise(ArgumentError, \"wrong number of arguments (given 0, expected 1)\") if e.is_a?(Hash); " if name == :key}raise(NoMethodError, \"undefined method '#{name}' for \#{#{kind_text("e")}}\")"
-        out << "def #{PREFIX}error_#{name}(e, c); unless #{owners.map { |k| "e.is_a?(#{k})" }.join(" || ")}; #{lacks}; end; a = #{PREFIX}error_call(e, c); #{value}; end; "
+        # 作ったときに渡した値
+        if @built.any?
+          given = case name
+                  when :receiver, :key then "h.key?(:#{name}) ? h[:#{name}][0] : raise(ArgumentError, \"no #{name} is available\")"
+                  when :private_call? then "h.key?(:private) ? h[:private] : false"
+                  else "h[:args]"
+                  end
+          value = "h = #{PREFIX}error_given(e); return(#{given}) unless h.nil?; a = #{PREFIX}error_call(e, c); #{value}"
+        else value = "a = #{PREFIX}error_call(e, c); #{value}"
+        end
+        out << "def #{PREFIX}error_#{name.to_s.delete_suffix("?")}(e, c); unless #{owners.map { |k| "e.is_a?(#{k})" }.join(" || ")}; #{lacks}; end; #{value}; end; "
       end
       out
     end

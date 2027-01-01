@@ -12,9 +12,12 @@ module SourceRewrite
       names.any? { @changed[_1] }
     end
 
-    def own_instance_method?(d)
-      c = enclosing(d, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
-      d.receiver.nil? && c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) && !names_a_class?(c.name)
+    def own_instance_method?(d) = d.receiver.nil? && !own_class_around(d).nil?
+
+    # n をじかに書いた、上のクラスを書かない自作のクラス
+    def own_class_around(n)
+      c = enclosing(n, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::BlockNode, Prism::DefNode)
+      c if c.is_a?(Prism::ClassNode) && c.superclass.nil? && !CORE_NAMES.include?(c.name) && !names_a_class?(c.name)
     end
 
     # `P = Proc` の P のように、組み込みのクラスを指しうる定数か
@@ -133,7 +136,7 @@ module SourceRewrite
     def forwarded?(n) = n.arguments&.arguments.to_a.any?(Prism::ForwardingArgumentsNode)
 
     def deliver(n)
-      return if defined_names.include?(n.name) && own_object?(resolve(n.receiver))
+      return if defined_names.include?(n.name) && own_object?(r = resolve(n.receiver)) && !defined_elsewhere?(n.name, r)
       return struct_pairs(n) if struct_pairs?(n)
       return shared(n) if shared?(n)
 
@@ -223,6 +226,17 @@ module SourceRewrite
       r.is_a?(Prism::CallNode) && r.name == :new && r.receiver.is_a?(Prism::ConstantReadNode) && @nodes.grep(Prism::ClassNode).any? { _1.constant_path.slice == r.receiver.name.to_s && _1.superclass.nil? }
     end
 
+    # `K.new(…)` への呼び出し name が、いつも組み込みのものか: ファイルにある name の定義は、どれも K でない自作のクラスのもの
+    def defined_elsewhere?(name, r)
+      (@elsewhere ||= {})[[name, r.receiver.name]] ||= definers(name).all? { |d| (c = own_class_around(d)) && !(d.is_a?(Prism::DefNode) && d.receiver) && c.name != r.receiver.name } ? :yes : :no
+      @elsewhere[[name, r.receiver.name]] == :yes
+    end
+
+    def definers(name)
+      @nodes.grep(Prism::DefNode).select { _1.name == name } + @nodes.grep(Prism::AliasMethodNode).select { |a| !a.new_name.is_a?(Prism::SymbolNode) || a.new_name.unescaped == name.to_s } +
+        @nodes.of(Prism::SymbolNode, Prism::StringNode).select { |x| x.unescaped == name.to_s && named_in_definer?(x) }
+    end
+
     def steps_of_hash?(r) = blockless?(r, %i[select filter reject]) && resolve(r.receiver).is_a?(Prism::HashNode)
 
     def hash?(r) = r.is_a?(Prism::HashNode) || blockless?(r, %i[each each_pair]) && resolve(r.receiver).is_a?(Prism::HashNode)
@@ -246,10 +260,26 @@ module SourceRewrite
         as_block(n, lambda)
       elsif %i[map collect].include?(n.name) && form[0] > 2 && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         stop_if(n, "%s.is_a?(Hash)")
+      elsif %i[map collect].include?(n.name) && form == PAIR && struct_steps? && !fixed_values?(r)
+        stop_if(n, "%s.is_a?(Enumerator)")
       elsif FORCED.include?(n.name) && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         unsure(n, r, form)
       end
     end
+
+    # 必須の引数が2つだけの形
+    PAIR = [2, 0, false, false].freeze
+
+    # Struct のブロックなしの each_pair（組を配列にまとめて1つ渡す Enumerator）が、ファイルのどこかにありうるか。CRuby の map と find は、
+    # その組を、必須の引数が2つの lambda には2つに分けて渡す
+    def struct_steps?
+      @struct_steps ||= @src.include?("Struct") && (@nodes.grep(Prism::CallNode).any? { |x| blockless?(x, %i[each_pair]) && !resolve(x.receiver).is_a?(Prism::HashNode) } ||
+                                                    @nodes.of(Prism::SymbolNode, Prism::StringNode).any? { _1.unescaped == "each_pair" }) ? :yes : :no
+      @struct_steps == :yes
+    end
+
+    # 文面からわかる、配列・Range・Hash か
+    def fixed_values?(r) = r.is_a?(Prism::ArrayNode) || r.is_a?(Prism::RangeNode) || r.is_a?(Prism::HashNode)
 
     # 配列の zip は組を1つ、必須の引数が2つ以上の lambda には2つに分けて渡す。ほかの受け手の zip は、いつも proc のように呼ぶ
     def whole_zip?(r, form) = r.is_a?(Prism::RangeNode) || blockless?(r, SHARED + TWO_VALUES) || r.is_a?(Prism::ArrayNode) && form[0] == 2 && form[3]
@@ -258,7 +288,8 @@ module SourceRewrite
     def unsure(n, r, form)
       tests = []
       tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
-      tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != [2, 0, false, false]
+      tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && form != PAIR
+      tests << "%s.is_a?(Enumerator)" if %i[find detect].include?(n.name) && form == PAIR && struct_steps?
       tests << "!%s.is_a?(Array)" if n.name == :zip
       tests << "%s.is_a?(Array)" if n.name == :zip && form[0] > 1 && form[3]
       stop_if(n, tests.uniq.join(" || ")) if tests.any? && !called_class?(r)
@@ -271,9 +302,10 @@ module SourceRewrite
     def as_block(n, lambda)
       body = descendants(lambda)
       # 同じ名前のメソッドがファイルにあれば、組み込みのものとは限らない
-      return stop(n) if defined_names.include?(n.name) || body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
+      own = defined_names.include?(n.name) && !(own_wide?(r = resolve(n.receiver)) && defined_elsewhere?(n.name, r))
+      return stop(n) if own || body.any?(Prism::BreakNode) || body.any?(Prism::ReturnNode) && enclosing(n, Prism::DefNode).nil? || body.any?(Prism::RetryNode) || heredocs_in?(n)
 
-      @edits[n] = -> { "#{call_text(n)} { #{parameter_text(lambda)}#{lambda.body && inner(lambda.body)} }" }
+      edit n, -> { "#{call_text(n)} { #{parameter_text(lambda)}#{lambda.body && inner(lambda.body)} }" }
     end
 
     # ブロックを除いた呼び出し
@@ -319,7 +351,8 @@ module SourceRewrite
 
         tests = []
         tests.push("%s.is_a?(Enumerator)", *wide_tests(n)) if wide_somewhere? == :yes
-        tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != [2, 0, false, false] }
+        tests.push("%s.is_a?(Hash)", "%s.is_a?(Enumerator)") if %i[find detect].include?(n.name) && forms.any? { _1 != PAIR }
+        tests << "%s.is_a?(Enumerator)" if %i[find detect].include?(n.name) && forms.include?(PAIR) && struct_steps?
         tests << "!%s.is_a?(Array)" if n.name == :zip
         tests << "%s.is_a?(Array)" if n.name == :zip && forms.any? { |f| f[0] > 1 && f[3] }
         return if tests.empty? || r.is_a?(Prism::ArrayNode) && n.name != :zip
@@ -327,10 +360,12 @@ module SourceRewrite
         stop_if(n, "(#{tests.uniq.join(" || ")})", loose)
       elsif n.name == :to_h && forms.any? { _1 != [2, 0, false, false] }
         stop_if(n, "(%s.is_a?(Array)#{" || %s.is_a?(Struct)" if @src.include?("Struct")})", loose)
-      elsif %i[map collect].include?(n.name) && (many = forms.select { _1[0] >= 2 && _1 != [2, 0, false, false] }).any? && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
+      elsif %i[map collect].include?(n.name) && (many = forms.select { _1[0] >= 2 && _1 != PAIR }).any? && !r.is_a?(Prism::ArrayNode) && !r.is_a?(Prism::RangeNode)
         # Hash と、Hash の each の Enumerator は、必須の引数が2つ以上の lambda に、組を2つに分けて渡す
-        wide_form = many.any? { _1[3] } ? "" : " && #{k}.arity != 2"
+        wide_form = many.any? { _1[3] } || forms.include?(PAIR) && struct_steps? ? "" : " && #{k}.arity != 2"
         stop_if(n, "%s.is_a?(Hash) || %s.is_a?(Enumerator)", "#{loose}#{wide_form} && (#{k}.arity > 1 || #{k}.arity < -2)")
+      elsif %i[map collect].include?(n.name) && forms.include?(PAIR) && struct_steps? && !fixed_values?(r)
+        stop_if(n, "%s.is_a?(Enumerator)", "#{loose} && #{k}.arity == 2")
       end
     end
 
@@ -437,10 +472,10 @@ module SourceRewrite
       name = shape_parameters(b).optionals[0].name
       size = source.arguments.arguments[0].slice
       locals = [name, *(b.parameters.locals.map(&:name) if b.parameters.is_a?(Prism::BlockParametersNode))].join(", ")
-      @edits[n] = lambda do
+      edit n, (lambda do
         clear = " #{ring}.clear if #{ring}.size == #{size};" if source.name == :each_slice
         "(#{ring} = []; #{out} = #{call_text(n)} { |#{got}; #{locals}| #{name} = #{ring}.replace(#{got}); #{b.body && inner(b.body)} };#{clear} #{out})"
-      end
+      end)
     end
 
     # --- Struct ---
@@ -504,17 +539,35 @@ module SourceRewrite
       @edits[r] = -> { "#{inner(r)}.to_h" } unless @nodes.grep(Prism::DefNode).any? { %i[to_h each_pair].include?(_1.name) }
     end
 
+    # --- 書き換えを重ねる ---
+
+    # n の文面を body にする。n の値を、外側の呼び出しがもう一時変数に入れていれば、その代入の右辺を body にする
+    def edit(n, body) = (written_later.key?(n) ? written_later : @edits)[n] = body
+
+    # 式 e のあった所を変数 k にする。e の値は、呼び出しの前に `written(e)` で k に入れる
+    def capture(e, k)
+      raise GiveUp if written_later.key?(e)
+
+      written_later[e] = @edits[e]
+      @edits[e] = -> { k }
+    end
+
+    def written(e) = (body = written_later[e]) ? instance_exec(&body) : inner(e)
+
+    # 一時変数に入れた式と、その式の書き換え（なければ nil）
+    def written_later = @written_later ||= {}.compare_by_identity
+
     # --- 止める ---
 
     WHY = "a block or a lambda that a built-in method calls in its own way"
 
-    def stop(n) = @edits[n] = -> { "#{PREFIX}out_of_model(\"#{WHY}\")" }
+    def stop(n) = edit n, -> { "#{PREFIX}out_of_model(\"#{WHY}\")" }
 
     # 渡す Proc が test を満たすなら止める
     def stop_when(n, test)
       return stop_if(n, test) if @handed&.key?(n)
 
-      @edits[n] = -> { "(#{kind_tests(test)} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
+      edit n, -> { "(#{kind_tests(test)} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})" }
     end
 
     # 変数でない式の Proc を渡す呼び出しの、引数と Proc を、書いた順に一時変数に入れる文。入れられない引数があれば nil
@@ -525,8 +578,8 @@ module SourceRewrite
       return if as.any? { |a| a.is_a?(Prism::SplatNode) || a.is_a?(Prism::KeywordHashNode) } || heredocs_in?(n)
 
       sets = [*as.map { [_1, temp] }, [n.block.expression, @handed[n]]]
-      sets.each { |e, k| @edits[e] = -> { k } }
-      -> { sets.map { |e, k| "#{k} = (#{inner(e)}); " }.join }
+      sets.each { |e, k| capture(e, k) }
+      -> { sets.map { |e, k| "#{k} = (#{written(e)}); " }.join }
     end
 
     # 受け手 at が test を満たすなら止める。受け手は1度だけ計算する
@@ -538,14 +591,14 @@ module SourceRewrite
         who = r.name.to_s
       else
         who = temp
-        @edits[at] = -> { who } unless @edits.key?(at)
-        set = -> { "#{who} = #{inner(at)}; " }
+        capture(at, who)
+        set = -> { "#{who} = #{written(at)}; " }
       end
       checks = [test.gsub("%s", who), given].compact.map { "(#{kind_tests(_1)})" }.join(" && ")
-      @edits[n] = lambda do
+      edit n, (lambda do
         first = "#{set&.call}#{rest.call}"
         "(#{first}#{checks} ? #{PREFIX}out_of_model(\"#{WHY}\") : #{inner(n)})"
-      end
+      end)
     end
   end
 end

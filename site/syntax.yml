@@ -139,11 +139,11 @@ chapters:
       en: >-
         A regular expression literal is the source string with the internal method `%regexp` applied to its options. The encoding
         options `n`, `e` and `s` are not read, and `o` is read only without `#{x}`. A literal with `#{x}` and `Regexp.new(s, options)` apply `%regexp` to the string made at run time;
-        a pattern that is not valid or not supported is outside the semantics.
+        a pattern that is not valid raises `RegexpError` there, and one that uses syntax the semantics does not support yet is outside the semantics. When a pattern has both, whichever the parser finds first decides.
       ja: >-
         正規表現のリテラルは、中身の文字列に内部のメソッド `%regexp`（オプションを引数に）を呼んだものです。エンコーディングの
         オプション `n`・`e`・`s` は読みません。`o` は `#{x}` がないときだけ読みます。`#{x}` のあるリテラルと `Regexp.new(s, オプション)` は、実行時にできた文字列に `%regexp` を呼びます。
-        正しくない正規表現や、まだ対応していない書き方は、意味論の対象外で止まります。
+        実行時にできた正規表現が正しくなければ RegexpError になり、まだ対応していない書き方があれば意味論の対象外で止まります。両方あるときは、先に見つかったほうになります。
     reads:
     - |-
       /ab+/i
