@@ -4,18 +4,19 @@
 
 ## 補題と定理
 
-`ProcTwinLemmas.lean` に3つ。上の2つは、Proc を開き直して Comparable を入れていないことを前提にする。
+`Eval.lean` に2つ、`ProcTwinLemmas.lean` に4つ。`eqH_` の2つは、Proc を開き直して Comparable を入れていないことを前提にする。
 
 | 定理 | 内容 |
 | --- | --- |
-| `eqH_proc_twin_cruby` | CRuby のモードでは、`procTwin` の Proc どうしの `==` は true |
-| `eqH_proc_ne_spinel` | Spinel のモードでは、番地の違う Proc の `==` は false（Proc の写しを作っていないとき） |
+| `procCaps_nil`・`procCaps_cons` | 印でない変数は、どのモードでもとらえる |
+| `procCaps_spinel` | Spinel のモードでは、印の変数をとらえない |
+| `eqH_proc_twin` | `procTwin` の Proc どうしの `==` は true |
+| `eqH_proc_ne` | `procTwin` でない、番地の違う Proc の `==` は false（Proc の写しを作っていないとき） |
 | `procTwin_of_cells_ne` | 印のセルが違えば（別の呼び出しで作ったものなら）`procTwin` ではない |
 
 ## 主張の変更
 
-弱めたものはない。補助の補題 `procSendO_congr`・`procSendO_eventually` は、`procSendO` が整数のモードを受け取るようになったので、
-どのモードでも成り立つ形になった。
+弱めたものはない。補助の補題 `denote_procLit` の右辺は、とらえる変数が `procCaps c.mode cs` になった（評価器の定義に合わせた）。
 
 ## 意味論の範囲
 

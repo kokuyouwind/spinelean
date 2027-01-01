@@ -776,9 +776,9 @@ theorem invokeBlockO_eventually {mode : IntMode} {ms : Methods} {run : MethodDef
 
   /-! ### Proc の呼び出し -/
 
-theorem procSendO_congr {mode : IntMode} {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value}
-    {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procSendO mode inv a f vs st)) :
-    procSendO mode inv' a f vs st = procSendO mode inv a f vs st := by
+theorem procSendO_congr {inv inv' : String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value}
+    {st : St} (hi : ∀ g ws s, Conv (inv g ws s) → inv' g ws s = inv g ws s) (h : Conv (procSendO inv a f vs st)) :
+    procSendO inv' a f vs st = procSendO inv a f vs st := by
   unfold procSendO at h ⊢
   by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; rw [if_pos hc, if_pos hc]; exact hi _ _ _ h
@@ -791,11 +791,11 @@ theorem procSendO_congr {mode : IntMode} {inv inv' : String → List Value → S
          | none => intro _; rfl
          | some ws => intro h; exact hi _ _ _ h)
 
-theorem procSendO_eventually {mode : IntMode} {inv : String → List Value → St → Outcome Value}
+theorem procSendO_eventually {inv : String → List Value → St → Outcome Value}
     {I : Nat → String → List Value → St → Outcome Value} {a : Nat} {f : String} {vs : List Value} {st : St}
     (hi : ∀ g ws s, Conv (inv g ws s) → Eventually (fun F => I F g ws s = inv g ws s))
-    (h : Conv (procSendO mode inv a f vs st)) :
-    Eventually (fun F => procSendO mode (I F) a f vs st = procSendO mode inv a f vs st) := by
+    (h : Conv (procSendO inv a f vs st)) :
+    Eventually (fun F => procSendO (I F) a f vs st = procSendO inv a f vs st) := by
   unfold procSendO at h ⊢
   by_cases hc : procCallAlias f = true
   · rw [if_pos hc] at h; exact (hi _ _ _ h).mono fun F hF => by rw [if_pos hc, if_pos hc, hF]
@@ -5547,7 +5547,7 @@ theorem denote_cvar (x : String) : denote call (.cvar x) c st = cvarO st x := rf
 theorem denote_cassign (x : String) (e : Expr) :
     denote call (.cassign x e) c st = bindO (denote call e c st) (fun v st' => cassignO st' x v) := rfl
 theorem denote_procLit (lam : Bool) (ps cs : List String) (body : Expr) :
-    denote call (.procLit lam ps cs body) c st = procLitO lam ps cs body st := rfl
+    denote call (.procLit lam ps cs body) c st = procLitO lam ps (procCaps c.mode cs) body st := rfl
 theorem denote_callProc (f : String) (args : List Expr) (pe : Expr) :
     denote call (.callProc f args pe) c st =
       bindO (denoteArgs call args c st) (fun vs st1 =>

@@ -7102,12 +7102,18 @@ def hashLookupR (h : Heap) (fs : List (Value × Value)) (k : Value) : Except Err
 /-- Proc を `dup` したことがあるか。写しは、もとの Proc と `==` になる。 -/
 def procCopied (h : Heap) : Bool := h.any (fun o => match o with | .const "%proc_dup" _ => true | _ => false)
 
+/-- 読む側が足した印の変数（`%here<番号>`）の名前か。 -/
+def isHere (x : String) : Bool :=
+  match x.toList with
+  | '%' :: 'h' :: 'e' :: 'r' :: 'e' :: _ => true
+  | _ => false
+
 /-- 番地 `a`・`b` の Proc が、同じ `proc { }` を同じ環境で2回動かして作ったものか（CRuby の `rb_proc_eq`。`while` の中など）。
 読む側は、そうなりうる `proc { }` に、`%here` で始まる名前のとらえる変数を1つ足す（名前は `proc { }` を書いた場所ごとに違う）。セルは
 メソッドやブロックの呼び出しごとに1つなので、名前とセルの番地が同じなら、場所も環境も同じ（docs/decisions/2027-01-02-loop-proc-equality.md）。 -/
 def procTwin (h : Heap) (a b : Nat) : Bool :=
   match h[a]?, h[b]? with
-  | some (.proc _ _ _ e), some (.proc _ _ _ g) => e.any (fun p => p.1.toList.take 5 == ['%', 'h', 'e', 'r', 'e'] && g.contains p)
+  | some (.proc _ _ _ e), some (.proc _ _ _ g) => e.any (fun p => isHere p.1 && g.contains p)
   | _, _ => false
 
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
@@ -7165,8 +7171,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
           match aseqParts h a, aseqParts h b with
           | some xs, some ys => (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2)
           | _, _ => objEq v w
-        -- 同じ `proc { }` から2回作った Proc は、CRuby では等しく、Spinel では等しくない
-        else if c = "Proc" ∧ d = "Proc" ∧ mode = .cruby ∧ procTwin h a b = true then .ok true
+        else if c = "Proc" ∧ d = "Proc" ∧ procTwin h a b = true then .ok true
         else if c = "Proc" ∧ d = "Proc" ∧ a ≠ b ∧ procCopied h then .error (.outOfModel "== between Procs in a program that copied a Proc")
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
@@ -10131,6 +10136,17 @@ def procEnv (env : Env) (cs : List String) : Env :=
   (match List.lookup ctorKey env with | some v => [(ctorKey, v)] | none => []) ++
   (match List.lookup homeKey env with | some v => [(homeKey, v)] | none => []) ++
   cs.map (fun x => (x, env.lookup x))
+
+/-- Proc がとらえる変数。印の変数（`isHere`）は CRuby のモードだけでとらえる（Spinel は、別に作った Proc をいつも等しくないとする）。 -/
+def procCaps (mode : IntMode) (cs : List String) : List String := cs.filter (fun x => !isHere x || decide (mode = .cruby))
+
+@[simp] theorem procCaps_nil (mode : IntMode) : procCaps mode [] = [] := rfl
+
+/-- 印でない変数は、どのモードでもとらえる。 -/
+@[simp] theorem procCaps_cons (mode : IntMode) (x : String) (cs : List String) (h : isHere x = false) :
+    procCaps mode (x :: cs) = x :: procCaps mode cs := by simp [procCaps, h]
+
+attribute [simp] isHere
 
 /-- Proc を作る（`proc { }`・`lambda { }`）。とらえる変数 `cs` をセルにしてから、環境ごとヒープに置く。
 値オブジェクトの initialize の中（作りかけのオブジェクトが値で、Proc から書き換えられない）では意味論の対象外。 -/
@@ -24556,7 +24572,7 @@ def procParamRow (lam : Bool) (x : String) : List Value :=
 `proc { }` で作った Proc の引数はどれも必須の引数（`harness/ast.rb` がほかの形を読まない）なので、`arity` は引数の数、
 `parameters` は lambda なら `[:req, :x]`、proc なら `[:opt, :x]` の並び。合成・`curry` の Proc は CRuby では C の関数の Proc で、
 `arity` は -1、`parameters` は `[[:rest]]`、`curry` の引数の数は 0（必須の引数がない）。 -/
-def procSendO (mode : IntMode) (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
+def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (f : String) (vs : List Value) (st : St) :
     Outcome Value :=
   if procCallAlias f then inv procCallName (.ref "Proc" a :: vs) st
   else
@@ -24564,7 +24580,7 @@ def procSendO (mode : IntMode) (inv : String → List Value → St → Outcome V
     | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
     -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。`procTwin`）
     | "eql?", [w], _ =>
-      if mode = .cruby ∧ (match w with | .ref "Proc" b => procTwin st.heap a b | _ => false) = true then (.ok (.bool true), st)
+      if (match w with | .ref "Proc" b => procTwin st.heap a b | _ => false) = true then (.ok (.bool true), st)
       else if w ≠ .ref "Proc" a ∧ w.className = "Proc" ∧ procCopied st.heap then (.error (.outOfModel "eql? between Procs in a program that copied a Proc"), st)
       else (.ok (.bool (w == .ref "Proc" a)), st)
     -- docs/decisions/2027-01-01-string-sharing.md: 凍結していない写し。もとの Proc と `==` になるので、比べる形は対象外（`procCopied`）
@@ -24638,7 +24654,7 @@ def dispatchO (mode : IntMode) (inv : String → List Value → St → Outcome V
        else if isArrSearch f then arrSearchO mode inv a f vs st
        else arraySendO mode a f vs st)
     else if c = "Hash" then (if enumFallback "Hash" f false then inv (methodKey "Hash" f) (v :: vs) st else if ownKeyArg st.heap vs then hashOwnKeyO inv a f vs st else hashSendO a f vs st)
-    else if c = "Proc" then procSendO mode inv a f vs st
+    else if c = "Proc" then procSendO inv a f vs st
     -- 書き換えできる String
     else if c = "String" then strRefSendO mode inv a f vs st
     -- すでにヒープにあるオブジェクトの `%alloc`（継承したクラスの initialize が2度移そうとしたとき）は何もしない
@@ -26936,7 +26952,7 @@ def eval (mode : IntMode) (ms : Methods) : Nat → Expr → St → (blk : Option
     match eval mode ms fuel e st blk with
     | (.ok v, st') => cassignO st' x v
     | r => r
-  | _ + 1, .procLit lam ps cs body, st, _ => procLitO lam ps cs body st
+  | _ + 1, .procLit lam ps cs body, st, _ => procLitO lam ps (procCaps mode cs) body st
   | fuel + 1, .callProc f args pe, st, blk =>
     match evalArgs mode ms fuel args st blk with
     | (.ok vs, st1) =>

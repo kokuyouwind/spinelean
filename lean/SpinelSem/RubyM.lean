@@ -246,7 +246,7 @@ def cvar (x : String) : RubyM Value := fun _ st => cvarO st x
 def cassign (x : String) (v : Value) : RubyM Value := fun _ st => cassignO st x v
 
 /-- `proc { |ps| body }`（`lam` なら lambda）。本体は意味論の AST のままヒープに置き、呼ぶとき（`call`）に翻訳する。 -/
-def procM (lam : Bool) (ps cs : List String) (body : Expr) : RubyM Value := fun _ st => procLitO lam ps cs body st
+def procM (lam : Bool) (ps cs : List String) (body : Expr) : RubyM Value := fun c st => procLitO lam ps (procCaps c.mode cs) body st
 
 /-- トップレベルのメソッドに Proc を `&` で渡す呼び出し `f(vs, &pv)`。 -/
 def callProcM (call : Callee) (f : String) (vs : List Value) (pv : Value) (lit : Bool := false) : RubyM Value :=
