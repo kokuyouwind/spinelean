@@ -138,7 +138,14 @@ module FreshStrings
 
   # String の書き換えとみなせる呼び出しがあるか。配列にもあるメソッドは、文字列を渡すものだけを数える
   def text_writes?(root)
-    mutates?(root) { |n| SHARED.include?(n[:name]) && n[:args].none? { |a| %w[str interp].include?(a[:t]) } }
+    mutates?(root) { |n| (n[:name] == "<<" && array_gvar?(n[:recv])) || SHARED.include?(n[:name]) && n[:args].none? { |a| %w[str interp].include?(a[:t]) } }
+  end
+
+  # 配列だけを代入するグローバル変数か（意味論では、定数 `$x` の配列の 0 番目）
+  def array_gvar?(r)
+    return false unless r.is_a?(Hash) && r[:name] == "[]" && (x = r.dig(:recv, :name).to_s).start_with?("$")
+
+    scoped_nodes(@program[0]).none? { |n, _| n[:name] == "[]=" && n.dig(:recv, :name) == x && !array_value?(n[:args][-1]) }
   end
 
   # 式の同一性か凍結を調べる。書き換えが足したクラスとメソッドの中は数えない
