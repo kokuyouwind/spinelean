@@ -18234,6 +18234,13 @@ def wProcWith (p kw blk me : Value) (st : St) : Option (Value × Bool × St) :=
     | _ => none
   | _ => none
 
+/-- 値1つを渡すブロックが、その値の `to_ary` を呼ぶか（仮引数が2つ以上のブロックは呼ぶ。プログラムが定義していれば対象外にする）。 -/
+def wAsksToAry (w : World) (pv x : Value) (st : St) : Bool :=
+  (match pv with
+    | .ref "Proc" a => (match st.heap[a]? with | some (.proc lam ps _ _) => !lam && (ps.length > 1 || (procRest? ps).isSome) | _ => false)
+    | _ => false) &&
+  (match x with | .ref _ _ => ["to_ary", "method_missing"].any fun n => (match wFind w n (w.mroOf x) with | .meth _ _ => true | _ => false) | _ => false)
+
 /-- `*xs` とキーワードを、キーワードを受け取らない lambda に渡していて、引数の数が合わないかもしれないか。このときの CRuby の例外の文は、
 数えた引数の数が1つ少ない。 -/
 def wSplatKw (p kw : Value) (args : List Value) (st : St) : Bool :=
@@ -19203,6 +19210,7 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
       | .exc c msg r => ((wExcCall w v c m (if m = "initialize" then args' else args) st).or (if ["name", "receiver", "key", "errno", "result", "reason", "exit_value", "status", "success?", "args"].contains m && args.isEmpty then
             some (wEval [.exc (w.root c) msg r] (.send (wV 0) m []) st) else general)).getD (wOom s!"{c}#{m}" st)
       | _ =>
+        if v.className = "Proc" && args.length = 1 && ["call", "()", "yield", "===", "[]"].contains m && wAsksToAry w v (args.headD .nil) st then wOom "a block that may call to_ary" st else
         if wKeptArray v kw args st then wOom "an array given to a block with an empty **" st else
         if v.className = "Proc" && !(wKwArgs kw st).isEmpty && ["call", "()", "yield", "===", "[]"].contains m then
           match wProcWith v kw pv .nil st with
@@ -19258,7 +19266,7 @@ def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Valu
   let found := wFind w m (w.mroOf v)
   let bad (s : String) : WStep := match wFind w "method_missing" (w.mroOf v) with
     | .meth _ _ => wMissing w v m (.sym s) args kw pv st
-    | _ => wRaiseOn w v "NoMethodError" s!"{s} method '{m}' called for {wRecv w v}" st
+    | _ => if wAseq v st then wOom s!"{m} of an ArithmeticSequence" st else wRaiseOn w v "NoMethodError" s!"{s} method '{m}' called for {wRecv w v}" st
   -- 組み込みのクラスの関数（`File.basename` など）は、Object に足した同じ名前のメソッドより先に見つかる
   let hides (o : String) : Bool := match classValOf? v with
     | none => v == .ref "Object" 1 && ["private", "public", "include", "define_method", "using", "to_s", "inspect"].contains m && o != "%s:1"
@@ -19302,14 +19310,9 @@ def wPadBlock (ps : WParams) (lam kwd : Bool) (xs : List Value) (st : St) : Exce
   let xs := if xs.length < need then xs ++ List.replicate (need - xs.length) .nil else if ps.rest then xs else xs.take (need + ps.opt)
   wArrange ps xs st
 
-/-- 値を1つ渡す `yield`。仮引数が2つ以上のブロックは `to_ary` を呼ぶので、プログラムが定義していれば対象外にする。 -/
+/-- 値を1つ渡す `yield`。 -/
 def wYield1 (w : World) (pv x : Value) (st : St) : WStep :=
-  let many : Bool := match pv with
-    | .ref "Proc" a => (match st.heap[a]? with | some (.proc lam ps _ _) => !lam && (ps.length > 1 || (procRest? ps).isSome) | _ => false)
-    | _ => false
-  if many && (match x with | .ref _ _ => ["to_ary", "method_missing"].any fun n => (match wFind w n (w.mroOf x) with | .meth _ _ => true | _ => false) | _ => false) then
-    wOom "a block that may call to_ary" st
-  else wEval [pv, x] (.call procCallName [wV 0, wV 1]) st
+  if wAsksToAry w pv x st then wOom "a block that may call to_ary" st else wEval [pv, x] (.call procCallName [wV 0, wV 1]) st
 
 /-- `%world(op, ...)`。 -/
 def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
