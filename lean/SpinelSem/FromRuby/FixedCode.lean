@@ -6,6 +6,12 @@ namespace SpinelSem.FromRuby.FixedCode
 
 open SpinelSem
 
+/-- `class RegexpError < StandardError` -/
+def «RegexpError» : ClassDef where
+  name := "RegexpError"
+  members := []
+  parent := some "StandardError"
+
 /-- `def __sr_responds_name(m)` -/
 def «__sr_responds_name» : MethodDef where
   name := "__sr_responds_name"
@@ -94,6 +100,7 @@ def «Meter%2» : ClassDef where
 
 /-- `tests/programs/fixed_code.rb` のプログラム全体。 -/
 def program : Program := [
+  .classDef «RegexpError»,
   .defn «__sr_responds_name»,
   .defn «__sr_responds»,
   .defn «__sr_responds_all»,
