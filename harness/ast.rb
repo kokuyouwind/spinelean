@@ -1249,7 +1249,16 @@ module SpinelAst
     program = ExceptionNames.mark(program, @growth_source.b) { |name| foreign?(name) }
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
     FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
-                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root))
+                      names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root),
+                      core: core_method_names(root),
+                      large: @growth_source.b.match?(/(?:\d{2,}_000|\d{5,})\s*(?:\)|\.(?:times|upto|step))/n),
+                      busy: @growth_source.b.match?(/\d_?\d{3}\.(?:times|upto|step)|\b(?:upto|downto|step)\([^)]*\d_?\d{3}|Array\.new\(\d{3}/n))
+  end
+
+  # 組み込みの値かクラスの値への呼び出しで、組み込みのメソッドの代わりに動きうる定義の名前
+  def core_method_names(root)
+    (@opened.keys + %w[Object Kernel BasicObject Comparable Enumerable]).uniq.flat_map { opened_names(_1) } + @module_defs.keys.flat_map { module_method_names(_1) } +
+      @singleton_names + @top_methods.to_a + (find_nodes(root, Prism::SingletonClassNode) { _1.is_a?(Prism::SingletonClassNode) }.empty? && !@growth_source.b.match?(/define_method|define_singleton|class_eval|\.extend|alias/) ? [] : @class_methods.to_a)
   end
 
   # --- freeze と frozen?（docs/decisions/2026-12-22-freeze.md） ---
@@ -1292,19 +1301,24 @@ module SpinelAst
 
   # `"lit".freeze` を書き換えようとして、その例外を受け止めうるファイルか（`FrozenError` とは書いていない）
   def frozen_literal_changed?(root)
-    return false if find_nodes(root, Prism::RescueNode, Prism::RescueModifierNode) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty?
-
     lits = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :freeze && _1.receiver.is_a?(Prism::StringNode) }
     return false if lits.empty?
+    return true if rescued_change?(root)
 
     vars = find_nodes(root, Prism::LocalVariableWriteNode) { |n| n.is_a?(Prism::LocalVariableWriteNode) && lits.any? { |l| l.equal?(n.value) } }.map(&:name)
     changed = find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && FreshStrings::MUTATORS.include?(n.name.to_s) }.map(&:receiver)
     changed.any? { |r| lits.any? { |l| l.equal?(r) } || (r.is_a?(Prism::LocalVariableReadNode) && vars.include?(r.name)) }
   end
 
+  # String を書き換えうる呼び出しと rescue が、どちらもあるファイルか
+  def rescued_change?(root)
+    !find_nodes(root, Prism::RescueNode, Prism::RescueModifierNode) { _1.is_a?(Prism::RescueNode) || _1.is_a?(Prism::RescueModifierNode) }.empty? &&
+      !find_nodes(root, Prism::CallNode) { |n| n.is_a?(Prism::CallNode) && (n.name == :[]= || FreshStrings::MUTATORS.include?(n.name.to_s)) }.empty?
+  end
+
   def freeze_init(root)
     # `frozen_string_literal: true` と書いたファイルのリテラル。StringIO は凍結した String を渡すと読むだけになるので、足さない
-    @frozen_literals = root.slice.match?(/frozen\?|FrozenError|equal\?/) && !@required.include?("stringio") && frozen_literals?(root)
+    @frozen_literals = (root.slice.match?(/frozen\?|FrozenError|equal\?/) || rescued_change?(root)) && !@required.include?("stringio") && frozen_literals?(root)
     # 凍結した String は CRuby が共有しうるので、`equal?` を `%same_frozen` に読む
     @writes_freeze = root.slice.include?("freeze") || @frozen_literals
     calls = find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && %i[freeze frozen?].include?(_1.name) }
@@ -1578,8 +1592,27 @@ module SpinelAst
     end
     # MatchData は凍結の印を持てないので、何も凍結しないプログラムでだけ答える
     asks = @foreign || node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) || !@growth_source.b.match?(/match|=~|\$~/) || @growth_source.include?("freeze") ? "%frozen?" : "%frozen?md"
+    asks = "%frozen?re" if asks == "%frozen?" && !@foreign && !@growth_source.b.match?(/Regexp|freeze|dup|clone|marshal/i)
     conv = name == "frozen?" ? asks : (@freeze_quiet ? "%freeze_q" : "%freeze")
+    return conv_call("%freeze_class", recv, { t: @freeze_quiet ? "false" : "true" }) if name == "freeze" && class_freeze?
+
     { t: "send", recv: { t: "nil" }, name: "%conv", args: [{ t: "str", v: conv }, recv] }
+  end
+
+  # 凍結したクラスを後で変えうる書き方がファイルにないか（変えると FrozenError）。はじめの `freeze` より後にクラス・モジュール・メソッドの
+  # 定義がなく、クラスの変数・クラスの `@x`・実行時の定義もない
+  def class_freeze?
+    return @class_freeze unless @class_freeze.nil?
+
+    src = @growth_source.b
+    @class_freeze = !@foreign && !src.match?(/@|define_|remove_|undef|alias|const_set|_eval|_exec|extend|include|prepend|attr|module_function|private|public|protected|send|refine|autoload|<<\s*self|dup|clone/n) &&
+                    !src.match?(/\b(?:Object|Kernel|BasicObject)\b/n) && late_openings_new?(src)
+  end
+
+  # はじめの `freeze` より後で開くクラスとモジュールは、どれも初めて書くもの
+  def late_openings_new?(src)
+    at = src.index(".freeze") || 0
+    src[at..].scan(/\b(?:class|module)\s+([\w:]+)/n).flatten.all? { |c| src.scan(/(?<!\w)#{c}(?!\w)/n).size == src[at..].scan(/(?<!\w)#{c}(?!\w)/n).size && !(Object.const_defined?(c) rescue true) }
   end
 
   # FREEZE_GUARD のブロックつきの呼び出しの受け手を包む（入れ子の深い式でもスタックを使わないように、手で積んで調べる）
@@ -1875,6 +1908,7 @@ module SpinelAst
     names |= ["$!"] if @exc_full
     names |= @class_ivars
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
+    init << conv_call("%ascii_utf8") if ascii_utf8?
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
     init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env
@@ -4310,10 +4344,17 @@ module SpinelAst
                    calls.any? do |c|
                      (c.name == :pack && !(args.(c)[0].is_a?(Prism::StringNode) && args.(c)[0].unescaped.match?(/\A[^mMu]+\z/))) ||
                        (c.name == :read && !args.(c).empty?) ||
-                       (c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :String && args.(c).none? { !_1.is_a?(Prism::KeywordHashNode) }) ||
+                       (!byte_new? && c.name == :new && c.receiver.is_a?(Prism::ConstantReadNode) && c.receiver.name == :String && args.(c).none? { !_1.is_a?(Prism::KeywordHashNode) }) ||
                        (bytes && (%i[format sprintf].include?(c.name) || (c.name == :% && !text_free_mod?(c, args.(c)[0]))))
                    end
   end
+
+  # 引数のない `String.new` を、バイト列の String に読むか
+  def byte_new? = @growth_source.b.match?(/encoding|append_as_bytes|setbyte/) && !@class_methods.include?("force_encoding")
+
+  # ASCII だけの文字列がいつも UTF-8 だと、Spinel モードの意味論に伝えるか（docs/decisions/2027-01-01-string-sharing.md の `%ascii_utf8`）。
+  # ASCII でない文字かバイトを足しうるファイルだけ
+  def ascii_utf8? = @growth_source.b.match?(/append_as_bytes|setbyte|<<|concat|insert|replace|prepend/) && @growth_source.b.match?(/append_as_bytes|setbyte|encod|\b(?:1[3-9]\d|12[89]|[2-9]\d\d|\d{4,}|0x\h{2,})\b/i) && !@foreign && !binary_text?
 
   # 引数の String を値に入れない `a % b`（数の剰余と、`%s` などのない書式）
   def text_free_mod?(call, arg)
@@ -5993,7 +6034,11 @@ module SpinelAst
       # （docs/decisions/2026-12-07-mutable-string.md。`String.new` は空の文字列の）。キーワード引数（capacity: など）は読まない
       if node.receiver.name == :String && !@class_names.include?("String")
         raise Unsupported, "String.new with #{args.size} arguments (#{loc(node)})" if args.size > 1
-        return { t: "send", recv: args[0] || { t: "str", v: "" }, name: "%str_new", args: [] }
+        made = { t: "send", recv: args[0] || { t: "str", v: "" }, name: "%str_new", args: [] }
+        # `String.new` は ASCII-8BIT。エンコーディングで結果が変わりうるファイルでは、バイト列で持つ
+        return made if !args.empty? || !byte_new?
+
+        return { t: "send", recv: made, name: "force_encoding", args: [{ t: "str", v: "ASCII-8BIT" }] }
       end
       # `Hash.new`・`Hash.new(d)`。既定値 d の後にキーと値はない。ブロックつきは上で読まない
       if node.receiver.name == :Hash
