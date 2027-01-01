@@ -2542,7 +2542,7 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
           | [_, .int q] => if q < 0 then q + s.length else q
           | _ => s.length
         if pos < 0 then .ok .nil
-        else match p.execBack s.toList pos.toNat with
+        else match p.execBack s.toList pos.toNat (some (mode == .cruby)) with
           | some (some caps) => .ok (.int (capWhole caps).1)
           | some none => .ok .nil
           | none => .error (reOom f vs.length)
@@ -2584,7 +2584,7 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
           | [_, .int q] => if q < 0 then q + s.length else q
           | _ => s.length
         if pos < 0 then .ok .nil
-        else match p.execBack s.toList pos.toNat with
+        else match p.execBack s.toList pos.toNat (some (mode == .cruby)) with
           | some (some caps) => .ok (mdVal re s caps)
           | some none => .ok .nil
           | none => .error (reOom f vs.length)
@@ -4797,7 +4797,7 @@ def caseOptE (f : String) (cs : List Char) (ws : List Value) (ascii : Bool := fa
   | _ => err "too many options"
 
 /-- `byteindex(re, p)`・`byterindex(re, p)`（`rev`）: 位置 `p` はバイト。文字の途中なら IndexError。 -/
-def strReByteE (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error Value :=
+def strReByteE (mode : IntMode) (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error Value :=
   let cs := s.toList
   let size (xs : List Char) : Nat := (xs.map Char.utf8Size).sum
   let n := s.utf8ByteSize
@@ -4813,7 +4813,7 @@ def strReByteE (rev : Bool) (s : String) (re : Value) (p : Int) : Except Error V
         | none => .error (reOom "byteindex" 2)
         | some pr =>
           if !pr.okOn cs then .error (reOom "byteindex" 2)
-          else match (if rev then pr.execBack cs k else pr.exec cs k) with
+          else match (if rev then pr.execBack cs k (some (mode == .cruby)) else pr.exec cs k (some (mode == .cruby))) with
             | some (some caps) => .ok (.int (size (cs.take (capWhole caps).1)))
             | some none => .ok .nil
             | none => .error (reOom "byteindex" 2)
@@ -4873,10 +4873,10 @@ def strSendMore (s : String) (f : String) (vs : List Value) (mode : IntMode := .
   | "byterindex", [.str t] => strFindE true cs t s.utf8ByteSize
   | "byterindex", [.str t, .int p] => strFindE true cs t p
   -- 正規表現の `byteindex`・`byterindex`・`start_with?`（docs/decisions/2026-12-28-string-symbol-rest.md）
-  | "byteindex", [.obj "Regexp" fs] => strReByteE false s (.obj "Regexp" fs) 0
-  | "byteindex", [.obj "Regexp" fs, .int p] => strReByteE false s (.obj "Regexp" fs) p
-  | "byterindex", [.obj "Regexp" fs] => strReByteE true s (.obj "Regexp" fs) s.utf8ByteSize
-  | "byterindex", [.obj "Regexp" fs, .int p] => strReByteE true s (.obj "Regexp" fs) p
+  | "byteindex", [.obj "Regexp" fs] => strReByteE mode false s (.obj "Regexp" fs) 0
+  | "byteindex", [.obj "Regexp" fs, .int p] => strReByteE mode false s (.obj "Regexp" fs) p
+  | "byterindex", [.obj "Regexp" fs] => strReByteE mode true s (.obj "Regexp" fs) s.utf8ByteSize
+  | "byterindex", [.obj "Regexp" fs, .int p] => strReByteE mode true s (.obj "Regexp" fs) p
   | "ljust", ws => strJustE 0 cs ws mode
   | "rjust", ws => strJustE 1 cs ws mode
   | "center", ws => strJustE 2 cs ws mode
@@ -14985,7 +14985,9 @@ def cpxDivGenE (fn : String) : Expr :=
   let v := Expr.var
   -- Float の `quo`・`fdiv` は `/`（Rational が相手でも Float）、Integer の `fdiv` の相手が Rational なら Rational にして
   let q (a b : Expr) : Expr :=
-    .ite (.isA a "Float") (.opCall .div a b)
+    .ite (.isA a "Float") (.opCall .div a b) <|
+    -- Rational を Float で割るのは、どちらの名前でも `fdiv`（`rb_numeric_quo`）。0.0 と -0.0 は同じに割る
+    .ite (.andOp (.isA a "Rational") (.isA b "Float")) (.send a "fdiv" [b])
       (.ite (.andOp (.isA a "Integer") (.isA b "Rational")) (.send (ratNewE a (.int 1)) fn [b]) (.send a fn [b]))
   let r2 : Expr := fAddE (.int 1) (.opCall .mul (v "%r") (v "%r"))
   let big : Expr :=
@@ -21426,14 +21428,15 @@ def nestEqlO (inv : String → List Value → St → Outcome Value) : Nat → Li
     | _, _ => plain
 
 /-- `h.rehash`（`rb_hash_rehash`）: 表を空にして、組を前から順に、いまの `hash` と `eql?` で入れ直す。等しくなったキーは、前のキーと後の値に
-なる。キーの Array などを覚えた形（`akeySnapObj`）は捨てるので、ほかの Hash も同じキーを持つときは対象外。 -/
+なる。キーの Array などを覚えた形（`akeySnapObj`）は捨てるので、ほかの Hash も同じキーを持つときは、中身が変わっていないとわかるときだけ
+（`hashSendMore`）。 -/
 def rehashO (inv : String → List Value → St → Outcome Value) (a : Nat) (es : List (Value × Value)) (d : Value) (st : St) : Outcome Value :=
   let refs := es.filterMap fun p => match p.1 with | .ref _ b => some b | _ => none
   let held (v : Value) : Bool := match v with | .ref _ b => refs.contains b | _ => false
   let other := (List.range st.heap.length).any fun i => i != a && ((hashGetF st.heap i).any fun t => t.1.any fun p => held p.1)
   if refs.isEmpty then (.ok (.ref "Hash" a), st)
   else if other || es.any (fun p => match p.1 with | .ref "Set" _ | .ref "String" _ => true | _ => false) then
-    (.error (.outOfModel "Hash#rehash with a key that is a Set, a byte String or also a key of another Hash"), st)
+    hashSendO a "rehash" [] st
   else
     let drop : HeapObj → HeapObj := fun o => match o with
       | .arr (.ref "%akey" b :: _) => if refs.contains b then .arr [] else o

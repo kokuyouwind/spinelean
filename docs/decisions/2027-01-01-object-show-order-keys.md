@@ -32,14 +32,26 @@
 - `1.step(10, by: 3)` の表示が `(1.step(to: 10, by: 3))` になっていた（正しくは書いたとおりの `(1.step(10, by: 3))`）
 - 式展開1つの後で行を折り返し、後ろが空の String のリテラル（`\` で終わる行と `"` だけの行）は、CRuby では式展開した String そのものを返す。
   意味論は新しい String にしていた
+- `alias pack z` で作った `pack` を、`Array#pack` として読んでいた（ランダムな組み合わせの検査で見つけた）
 - 整数を返す `hash` を持つキーと整数などのキーが同じ Hash にあると、意味論は `eql?` に整数を渡していた。`def eql?(o) = n == o.n` は、そこで
   NoMethodError になっていた（CRuby は呼ばない）
+
+- `"ab".rindex(/.*b/m)` は CRuby では nil、意味論は 1 だった。Onigmo は、先頭が `m` のつく `.*` の正規表現を、探し始めの位置（前へ探すときは、
+  始めの文字が1バイトならその次の位置も）でしか試さない（regcomp.c の `optimize_node_left` と regexec.c の `begin_position`）。前から探す
+  `"ab".index(/(?=b).*b/m)` も nil になる。どの正規表現がそうなるかを `ReNode.lead` で調べ、`rindex`・`byterindex`・`byteindex` はモードごとの
+  答えを返す。モードを受け取らない呼び出し（`rpartition`・`index`・`scan` など）は、CRuby と Spinel の答えが違うときだけ対象外で止める
+- `Complex(Rational(1, 2), 1.5) / -0.0` の実部は、CRuby では Infinity。Rational の部分を Float で割るときは `fdiv` を呼ぶ
 
 ## 考えた別の案
 
 - **自作の `hash`・`eql?` を、いつでも CRuby の表の作り方どおりに呼ぶ**: Spinel の表は作り方が違い、呼ぶ回数も違う。表の中身をモードごとに持つ
   ことになり、Hash の補題を全部直すことになるので見送った
 - **Enumerator の表示を、書き換えが足したクラスの `inspect` で作る**: 意味論は受け手の `inspect` の後に `:each` を付けるので、`:step(2)` にできない
+
+## わかっている前提
+
+- 中身を変えた Array などのキーを `rehash` の前に探すと、意味論はいつも「ない」と答える。CRuby の小さい Hash は `hash` の下の8ビットだけを比べて
+  から `eql?` を呼ぶので、約 256 回に1回は見つかる（`hash` は起動のたびに変わる）。前からの扱いで、テストと検査ではこの形を使わない
 
 ## 残り（どれも対象外で止まる）
 

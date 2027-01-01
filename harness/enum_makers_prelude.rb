@@ -18,6 +18,15 @@ module Kernel
   def __sr_to_enum_core(r, m, n = nil) = Kernel.instance_method(:to_enum).bind_call(r, m) { n || r.size }
   # `size` を計算するブロックは文面に残らないので、`size` は意味論と同じように対象外で止める
   def __sr_to_enum_sized(r, m, *as) = r.to_enum(m, *as) { __sr_out_of_model("size") }
+  # 表示だけを、書き換える前の受け手・名前・引数のものにした Enumerator
+  def __sr_enum_shown(e, call)
+    r, m, *as = call
+    shown = -> { "#<Enumerator: #{r.inspect}:#{m}#{"(#{as.map(&:inspect).join(", ")})" unless as.empty?}>" }
+    e.define_singleton_method(:inspect) { shown.call }
+    e
+  end
+  def __sr_root_inspect(x) = Kernel.instance_method(:inspect).bind_call(x)
+  def __sr_root_to_s(x) = Kernel.instance_method(:to_s).bind_call(x)
 end
 
 # 書き換えが文面で起こす NameError・NoMethodError（harness/rewrite_output.rb の named_raises）。意味論は `name` を文面から読むので、

@@ -10,10 +10,11 @@ docs/decisions/2027-01-01-object-show-order-keys.md
 | `Specs/JoinedLine.join_wrong_separator` | 空でない配列の `join` に整数の区切りを渡すと、CRuby モードでも Spinel モードでも同じ TypeError |
 | `Specs/JoinedLine.join_empty_any_separator` | 空の配列では、CRuby モードは区切りを見ずに空の String を返す |
 | `nestEqlO_tame`・`rehashO_tame`・`ownKeySideO_tame`・`rootInspectO_tame`・`implicitPairsO_fol`（DenoteProof.lean） | 新しい計算が、評価器と翻訳の一致（`denote_correct`）に必要な性質を持つ |
+| `pin_spinel`・`pin_at_start`・`pin_back_gone`・`startsOnly_examples`（RegexLeadLemmas.lean） | 先頭が `m` のつく `.*` の正規表現は、CRuby モードでは探し始めの位置だけで当たる。Spinel モードではふつうに探した答えのまま |
 
 ## 主張の変更
 
-なし。凍結した主張も、前からある補題の主張も変えていない。直したのは `DenoteProof.lean` と `OwnKeyLemmas.lean` の証明の中だけ。読み方が変わった対象の Ruby のファイルは
+なし。凍結した主張も、前からある補題の主張も変えていない。直したのは `DenoteProof.lean`・`OwnKeyLemmas.lean`・`RestLemmas.lean` の証明の中だけ。読み方が変わった対象の Ruby のファイルは
 `FromRuby/` を作り直した（全体の出力の定理の主張は同じ）。
 
 ## 意味論の範囲
@@ -26,6 +27,7 @@ docs/decisions/2027-01-01-object-show-order-keys.md
 - `def inspect = super`・`def to_s = super`、合わなかったパターンの例外の文に入るオブジェクトの `inspect`
 - `ary * "-"`、String でない区切りの `join` の TypeError、`to_ary` を持つ要素の `to_h`
 - Spinel モードの `throw` の例外の文（nil・true・false・Integer のタグは書かない）と `Integer#inspect(基数)`
+- 先頭が `m` のつく `.*` の正規表現を探す位置（`ReProg.pin`）、Rational の部分を持つ Complex を Float で割る計算
 
 ## 信頼する基盤
 
@@ -33,3 +35,4 @@ docs/decisions/2027-01-01-object-show-order-keys.md
 - `harness/ast.rb`: `%shown`・`%root_inspect`・`%root_to_s` を出す名前、`[[C.new, v]].to_h` のキーのクラスをヒープに置くこと、後ろが空の折り返しのある String のリテラル
 - `harness/ast_address.rb`: `x.inspect[0, 4]` も、番地によらない使い方に数える
 - 検査: `object-key-check`（`harness/object_key_check.rb`）
+- 検査: `regexp-lead-check`（`harness/regexp_lead_check.rb`）

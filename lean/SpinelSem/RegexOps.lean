@@ -1948,9 +1948,135 @@ def ReProg.keepFix (p : ReProg) (caps : ReCaps) : ReCaps :=
     | some (_, e), some (b, _) => (caps.take (p.ng + 1)).set 0 (some (min b e, e))
     | _, _ => caps.take (p.ng + 1)
 
+/-! ### `.*` で始まり `m` のつく正規表現
+
+Onigmo は、どこから始めても先頭の `.*` が始まりを含むものとして、探し始めの位置だけを試す（regcomp.c の `optimize_node_left` と、
+regexec.c の `begin_position`）。`"ab".rindex(/.*b/m)` は nil になる。Spinel はふつうに探す。
+docs/decisions/2027-01-01-object-show-order-keys.md -/
+
+/-- 木の先頭について Onigmo が調べること。 -/
+structure ReLead where
+  /-- 当たる長さがいつも 0 か -/
+  zero : Bool := false
+  /-- 先頭が `m` のつく `.*` か -/
+  star : Bool := false
+  /-- 先頭に肯定の後読みがあるか（あれば `.*` の特別扱いをしない） -/
+  behind : Bool := false
+  /-- 先頭に `\A` があるか（こちらが優先） -/
+  bos : Bool := false
+  /-- 最後に `\z`・`\Z` があるか（こちらが優先） -/
+  eos : Bool := false
+  /-- 上のどれかを決めていないか -/
+  unsure : Bool := false
+
+/-- 並べた2つの木。 -/
+def ReLead.append (a b : ReLead) : ReLead where
+  zero := a.zero && b.zero
+  star := a.star || (a.zero && b.star)
+  behind := a.behind || (a.zero && b.behind)
+  bos := a.bos || (a.zero && b.bos)
+  eos := b.eos || (b.zero && a.eos)
+  unsure := a.unsure || (a.zero && b.unsure)
+
+/-- 枝の2つ。 -/
+def ReLead.or (a b : ReLead) : ReLead where
+  zero := a.zero && b.zero
+  star := a.star && b.star
+  behind := a.behind && b.behind
+  bos := a.bos && b.bos
+  eos := a.eos && b.eos
+  unsure := a.unsure || b.unsure
+
+/-- 組 g が後方参照か条件で使われるか。 -/
+def ReNode.refersTo (n : ReNode) (g : Nat) : Bool := n.has fun n => match n with
+  | .bref h | .cond h _ _ => g == h
+  | .brefs hs => hs.contains g
+  | _ => false
+
+/-- かっこだけの組を外す。 -/
+def ReNode.bare : ReNode → ReNode
+  | .group none a => a.bare
+  | .cat [a] => a.bare
+  | n => n
+
+/-- 繰り返しの中がまた繰り返しのとき、Onigmo がまとめた `.*`（`ReduceTypeTable`）になるか。`none` は決めない。 -/
+def reNestedStar (lo : Nat) (hi : Option Nat) (greedy : Bool) (lo' : Nat) (hi' : Option Nat) (greedy' : Bool) : Option Bool :=
+  match greedy, greedy', hi, hi' with
+  | true, true, none, none => if lo ≤ 1 && lo' ≤ 1 then some (lo == 0 || lo' == 0) else none
+  | true, true, none, some 1 => if lo ≤ 1 && lo' == 0 then some true else none
+  | true, true, some 1, none => if lo == 0 && lo' ≤ 1 then some true else none
+  | _, _, _, _ => none
+
+mutual
+/-- `m` は `.` が改行に当たるか、`used g` は組 g が後方参照に使われるか。 -/
+def ReNode.lead (used : Nat → Bool) (m : Bool) : ReNode → ReLead
+  | .ch _ | .any | .cls _ _ | .clsF .. | .run _ | .grapheme => {}
+  | .bol | .eol | .wordB _ | .gpos _ | .keep _ | .ahead _ _ | .behind true _ _ => { zero := true }
+  | .behind false _ _ | .behindC _ _ => { zero := true, behind := true }
+  | .bos => { zero := true, bos := true }
+  | .eos | .eosNl => { zero := true, eos := true }
+  | .group none a | .atomic a => a.lead used m
+  | .group (some g) a => let r := a.lead used m; if used g then { r with star := false } else r
+  | .opt _ m' a => a.lead used (m'.getD m)
+  | .cat as => reLeadCat used m as
+  | .alt as => reLeadAlt used m as
+  | .rep a lo hi greedy =>
+    let r := a.lead used m
+    let zero := r.zero || hi == some 0
+    match a.bare with
+    | .any => { zero, star := lo == 0 && hi == none && greedy && m }
+    | .rep b lo' hi' greedy' => match b.bare, reNestedStar lo hi greedy lo' hi' greedy' with
+      | .any, some star => { zero, star := star && m }
+      | .any, none => if 0 < lo && hi != none then { r with zero } else { zero, unsure := true }
+      | _, _ => if 0 < lo then { r with zero } else { zero }
+    | _ => if 0 < lo then { r with zero } else { zero }
+  | _ => { zero := true, unsure := true }
+termination_by structural n => n
+
+def reLeadCat (used : Nat → Bool) (m : Bool) : List ReNode → ReLead
+  | [] => { zero := true }
+  | a :: as => (a.lead used m).append (reLeadCat used m as)
+termination_by structural as => as
+
+def reLeadAlt (used : Nat → Bool) (m : Bool) : List ReNode → ReLead
+  | [] => { zero := true, star := true, behind := true, bos := true, eos := true }
+  | a :: as => (a.lead used m).or (reLeadAlt used m as)
+termination_by structural as => as
+end
+
+/-- 探し始めの位置だけを試す正規表現か。`none` は決めない。 -/
+def ReProg.startsOnly (p : ReProg) : Option Bool :=
+  if !p.multi && !p.node.has (fun n => match n with | .opt _ (some true) _ => true | _ => false) then some false
+  else
+    let r := p.node.lead p.node.refersTo p.multi
+    if r.unsure then none else some (r.star && !r.behind && !r.bos && !r.eos)
+
+/-- ふつうに探した答え r を、`startsOnly` の正規表現なら CRuby の答えにする。`cruby` はどちらの答えが要るか（`none` は両方。違えば決めない）。
+前へ探すとき（`back` でない）は、始めの文字が1バイトなら、その次の位置も試す（`if (s == range)`）。ただし肯定の先読みがあると、先に
+その文字を探してやめることがあるので決めない。 -/
+def ReProg.pin (p : ReProg) (cruby : Option Bool) (back : Bool) (s : List Char) (start : Nat) (r : Option (Option ReCaps)) : Option (Option ReCaps) :=
+  match r with
+  | some (some c) =>
+    let b := (capWhole c).1
+    if b = start ∨ cruby = some false then r
+    else match p.startsOnly with
+      | some false => r
+      | only =>
+        let gone := if cruby = some true ∧ only = some true then some none else none
+        if back = false ∧ b = start + 1 then
+          match s[start]? with
+          | some ch =>
+            if ch.toNat < 128 then
+              if p.node.has (fun n => match n with | .ahead false _ => true | _ => false) then none else r
+            -- バイト列の String の1バイトかもしれない
+            else if ch.toNat < 256 then none else gone
+          | none => gone
+        else gone
+  | r => r
+
 /-- 文字の並び s の位置 start から探す（`none` は決めない、`some none` は当たらない）。 -/
-def ReProg.exec (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
-  (reSearch (p.nodeAt start) p.slots ⟨s, p.icase, p.multi⟩ start).map (·.map p.keepFix)
+def ReProg.exec (p : ReProg) (s : List Char) (start : Nat) (cruby : Option Bool := none) : Option (Option ReCaps) :=
+  (p.pin cruby false s start (reSearch (p.nodeAt start) p.slots ⟨s, p.icase, p.multi⟩ start)).map (·.map p.keepFix)
 
 /-- 先頭から探して当たったとき、`\K` が始まりを動かしたか。`s =~ re` は動かす前の始まりを返すが、MatchData はそれを持たない。 -/
 def ReProg.keepMoves (p : ReProg) (s : List Char) : Bool :=
@@ -2070,9 +2196,9 @@ def reSearchBack (n : ReNode) (ng : Nat) (cx : ReCtx) : Nat → Option (Option R
     | .fail => reSearchBack n ng cx i
 
 /-- 文字の並び s の位置 start（長さより後ろなら長さ）から左へ探す。 -/
-def ReProg.execBack (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
+def ReProg.execBack (p : ReProg) (s : List Char) (start : Nat) (cruby : Option Bool := none) : Option (Option ReCaps) :=
   let start := min start s.length
-  (reSearchBack (p.nodeAt start) p.slots ⟨s, p.icase, p.multi⟩ start).map (·.map p.keepFix)
+  (p.pin cruby true s start (reSearchBack (p.nodeAt start) p.slots ⟨s, p.icase, p.multi⟩ start)).map (·.map p.keepFix)
 
 /-- `split(re, limit)` の区切り（CRuby の `rb_str_split_m` の正規表現の場合）。`beg` はまだ出していない部分の始まり、
 `start` は探し始め、`lastNull` は前に空に当たって1文字進めたか、`i` は出した区切りの数に1を足したもの、`lim` は正の limit

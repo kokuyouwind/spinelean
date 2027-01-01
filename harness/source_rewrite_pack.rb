@@ -22,7 +22,7 @@ module SourceRewrite
     def plan
       packs = @nodes.grep(Prism::CallNode).select { |n| pack?(n) }
       unpacks = @nodes.grep(Prism::CallNode).select { |n| unpack?(n) }
-      own = @nodes.grep(Prism::DefNode).any? { |n| n.name == :pack && n.receiver.nil? }
+      own = defines_any?(%i[pack])
       roots = [(:"#{PREFIX}pack" unless packs.empty?), (:"#{PREFIX}pack_buffer" if packs.any? { buffer(_1) || options(_1) || (own && keywords(_1)) }), (:"#{PREFIX}unpack_all" unless unpacks.empty?)].compact
       # 足した関数は、配列や文字列をよけいに作る
       return if roots.empty? || code.match?(/\bGC\s*\.\s*(?:count|stat)\b/n)
@@ -62,7 +62,7 @@ module SourceRewrite
       return false if [Prism::ConstantReadNode, Prism::ConstantPathNode, Prism::SelfNode].any? { n.receiver.is_a?(_1) }
 
       as = n.arguments&.arguments || []
-      return true if buffer(n) || options(n) || (keywords(n) && @nodes.grep(Prism::DefNode).any? { |d| d.name == :pack })
+      return true if buffer(n) || options(n) || (keywords(n) && defines_any?(%i[pack]))
 
       as.size == 1 && [Prism::SplatNode, Prism::KeywordHashNode, Prism::ForwardingArgumentsNode].none? { as[0].is_a?(_1) }
     end

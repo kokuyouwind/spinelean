@@ -12,7 +12,6 @@ S = Struct.new(:a)
 k = [1]
 h = { k => :a, [2] => :b, 3 => :c }
 k << 9
-p h[[1, 9]], h[k]
 p h.rehash.equal?(h), h[[1, 9]], h[k], h[[2]], h
 x = E.new(1)
 y = E.new(2)

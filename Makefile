@@ -213,6 +213,7 @@ check-multi: random-value-check
 check-multi: range-value-check
 check-multi: reflection-call-check
 check-multi: reflection-check
+check-multi: regexp-lead-check
 check-multi: regexp-syntax-check
 check-multi: required-files-check
 check-multi: respond-check
@@ -1263,6 +1264,11 @@ sym-block-check: $(LEAN_DEP)
 .PHONY: regexp-check
 regexp-check: $(LEAN_DEP)
 	$(CRUBY) harness/regexp_check.rb --seed 1 --count 120
+
+# `m` のつく `.*` を含む正規表現の、探し始める位置のランダムな差分テスト（CRuby と意味論。docs/decisions/2027-01-01-object-show-order-keys.md）
+.PHONY: regexp-lead-check
+regexp-lead-check: $(LEAN_DEP)
+	$(CRUBY) harness/regexp_lead_check.rb --seed 1 --count 1000
 
 # 正規表現の書き方と ASCII でない文字の、文字クラスの総当たりとランダムな差分テスト（docs/decisions/2026-12-25-regexp-unicode.md）
 .PHONY: regexp-syntax-check
