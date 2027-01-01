@@ -77,7 +77,7 @@ class WorldCase
   def block_values
     value = pick(["1", "2.5", "nil", ":b", '"s"', "[1, :a]", "V.new", 'W.new("w")', "L[1]", 'StandardError.new("m")', "StandardError.new", "T.new", "Float::NAN"])
     call = pick(['"axa".gsub("a")', '"axa".sub("x")', "[1, 2].sum", "[1, 2].sum(0)", "[1, 2].sum(1.5)", "G.new.flat_map", "G.new.to_h", "G.new.sum", "G.new.map", "[1, 2].each_slice(1).sum", '"ab".then'])
-    block = pick(["{ #{value} }", "{ next #{value} }", "{ |x| next 3 if x == 1; #{value} }", "{ [1].each { next #{value} }; #{value} }"])
+    block = pick(["{ #{value} }", "{ next #{value} }", "{ |x| next 3 if x == 1; #{value} }", "{ [1].each { next #{value} }; #{value} }", "{ break #{value} }", "{ |x| x }"])
     passed = pick([block, block, "(&proc #{block})", "(&:val)"])
     passed = block if passed == "(&:val)" && !call.start_with?("G") || call.end_with?(")")
     <<~RUBY.chomp
