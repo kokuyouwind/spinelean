@@ -42,8 +42,9 @@ Result = Struct.new(:stdout, :status, :exc, keyword_init: true) do
 end
 
 # プログラムが自分で標準エラー出力に書いた行を飛ばして、捕まえなかった例外の行を探す
+# `%w:` は、クラスの表（lean/SpinelSem/Eval.lean）の中の名前の印
 def exception_class(stderr)
-  stderr.each_line { |line| line[/\(([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1].then { |c| return c if c } }
+  stderr.each_line { |line| line[/\((?:%w:)?([A-Z]\w*(?:::\w+)*)\)\s*\z/, 1].then { |c| return c if c } }
   # 意味論が run_lean のメモリの上限に届いたとき
   "LeanOutOfMemory" if stderr.include?("INTERNAL PANIC: out of memory")
 end

@@ -42,6 +42,7 @@ class Struct
     c = c.superclass until c.instance_variable_defined?(n)
     c.instance_variable_get(n)
   end
+  def __w_sized? = false
   def initialize(*a, **k)
     names = self.class.__w_find(:@__w_members)
     kw = self.class.__w_find(:@__w_keyword)
@@ -50,6 +51,7 @@ class Struct
     k = a.shift if kw && k.empty? && a.length == 1 && a[0].is_a?(Hash)
     if kw || (kw.nil? && a.empty? && !k.empty?)
       raise ArgumentError, "wrong number of arguments (given #{a.length + (k.empty? ? 0 : 1)}, expected 0)" unless a.empty?
+      k = k.to_h { |n, v| [n.is_a?(String) ? n.to_sym : n, v] }
       bad = k.keys - names
       raise ArgumentError, "unknown keywords: #{bad.join(", ")}" unless bad.empty?
       k.each { |n, v| h[n] = v }
@@ -108,6 +110,7 @@ class Struct
   end
   def values_at(*a)
     a.each do |i|
+      __w_stop("values_at of a large Range") if i.is_a?(Range) && [i.begin, i.end].any? { |x| x.is_a?(Integer) && x.abs > 2**62 }
       next if i.is_a?(Range)
       raise TypeError, "no implicit conversion of #{i.class} into Integer" if i.is_a?(Symbol) || i.is_a?(String)
       __w_name(i.to_i) if i.is_a?(Integer) || i.is_a?(Float)
@@ -119,7 +122,9 @@ class Struct
         elsif k.is_a?(Integer) || k.is_a?(Float) then to_a[k]
         else self[k]
         end
-    r.empty? || v.nil? ? v : v.dig(*r)
+    return v if r.empty? || v.nil?
+    raise TypeError, "#{v.class} does not have #dig method" unless v.respond_to?(:dig)
+    v.dig(*r)
   end
   def eql?(o) = equal?(o) || (o.class == self.class && to_a.eql?(o.to_a))
   def hash = to_a.hash

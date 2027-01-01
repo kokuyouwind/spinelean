@@ -61,6 +61,10 @@ module WorldReader
       end
       @string_sub = false
       walk(@root) { |n| @string_sub = true if n.is_a?(Prism::ClassNode) && n.superclass&.slice&.delete_prefix("::") == "String" }
+      # 印が false のときだけ、リテラルは初めから書き換えられる（印がなければ、`+s` は写しを返す）
+      if calls.include?(:+@) && result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "false" }
+        raise Unsupported, "+@ beside frozen_string_literal: false"
+      end
       @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
       @calls = calls
       @lead = lead
@@ -352,6 +356,9 @@ module WorldReader
     end
 
     def hash_(elements)
+      if (names = elements.grep(Prism::AssocNode).map(&:key).grep(Prism::SymbolNode).map(&:unescaped)) && names.uniq != names
+        no("a repeated key")
+      end
       if @string_sub && elements.any? { |e| e.is_a?(Prism::AssocNode) && ![Prism::SymbolNode, Prism::StringNode, Prism::IntegerNode].include?(e.key.class) }
         no("a computed key beside a subclass of String")
       end
@@ -511,6 +518,7 @@ module WorldReader
       end
       return if @defs.include?(n.name) && !%i[raise warn printf].include?(n.name)
       case n.name
+      when :__w_stop then return w("oom", *plain_args(n.arguments))
       when /\A(?:ffi_|native_)/, :attributes then no("Spinel's own #{n.name}") if n.receiver.nil?
       when :lambda, :proc
         return proc_(n.block, n.name == :lambda) if n.block.is_a?(Prism::BlockNode) && as.empty?

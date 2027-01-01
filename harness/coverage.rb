@@ -31,6 +31,7 @@ unless ENV["RUBY_THREAD_VM_STACK_SIZE"]
 end
 Encoding.default_external = Encoding::UTF_8
 require_relative "runners"
+require_relative "class_world"
 require_relative "spinelean_hints"
 require_relative "known_differences"
 
@@ -165,7 +166,18 @@ module Classifier
     "入れ子が深すぎて読めない"
   end
 
+  # いまの読み方で最後まで動かないものだけ、クラスの表を使う読み方でも動かす。そちらが最後まで動けば、その結果を採る
+  # （違う値になったときも、止まる前の出力が違うときも、そのまま不一致として数える）
   def classify(c, mode, fuel_timeout)
+    first = classify_read(c, mode, fuel_timeout)
+    return first unless %i[unreadable out_of_model].include?(first.kind)
+
+    prog = ClassWorld.program(c.source, c.input || ProgramInput.new) or return first
+    second = run_case(c, prog, nil, mode, fuel_timeout)
+    %i[out_of_model fuel].include?(second.kind) ? first : second
+  end
+
+  def classify_read(c, mode, fuel_timeout)
     prog, reserved, problem, other = begin
       read = SpinelAst.program(c.source, c.path)
       input = c.input || ProgramInput.new
@@ -177,6 +189,10 @@ module Classifier
     return Outcome.new(name: c.name, kind: :unreadable, reason: SpineleanHints.explain(problem)[0].to_s) if problem
     return Outcome.new(name: c.name, kind: :unreadable, reason: "クラスに使えないメソッド名") unless reserved.empty?
 
+    run_case(c, prog, other, mode, fuel_timeout)
+  end
+
+  def run_case(c, prog, other, mode, fuel_timeout)
     out, err, st = Open3.capture3("timeout", "-k", "2", fuel_timeout.to_s, LEAN_SEM, mode, stdin_data: ProgramInput.ruby_json(JSON.generate(prog, max_nesting: 0), mode))
     return Outcome.new(name: c.name, kind: :fuel, reason: "時間切れ") if [124, 137].include?(st.exitstatus)
     # 途中で止められたものは、出力が途中までしかないので比べない

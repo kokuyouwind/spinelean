@@ -18718,6 +18718,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
   | "respond_to?", g :: rest => some <| match wName? st g with
     | none => wOom "respond_to?" st
     | some g =>
+      if v.className = "Enumerator" && (!plainEnumr st.heap v || ["next", "peek", "next_values", "peek_values", "with_index", "with_object", "each_with_index", "each_with_object", "+", "eager", "force"].contains g) then wOom "respond_to? of an Enumerator that may be of a subclass" st else
       let all := (rest.headD .nil).truthy
       let ask : WStep := match wFind w "respond_to_missing?" (w.mroOf v) with
         | .meth _ _ => wEval [v, .sym g, .bool all] (.notOp (.notOp (wSendE (wV 0) "respond_to_missing?" [wV 1, wV 2]))) st
@@ -18951,7 +18952,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   if (match v with | .ref _ _ => wEnumNames.contains m && !(v.className.startsWith "Enum") && (match wFind w "each" (w.mroOf v) with | .meth _ _ => true | _ => false) | _ => false)
       || args.any (fun a => (a.className == "Rational" || a.className == "Complex") && !(w.get a.className).meths.isEmpty)
     then wOom s!"{m} may call a method of the file" st else
-  if (m = "dup" || m = "clone") && (match v with | .ref _ a => w.klass.any (·.1 == a) || w.ivars.any (·.1 == v) | _ => false) then wOom s!"{m} of a value with instance variables" st else
+  if ["dup", "clone", "merge"].contains m && (match v with | .ref _ a => w.klass.any (·.1 == a) || w.ivars.any (·.1 == v) | _ => false) then wOom s!"{m} of a value with instance variables" st else
   -- 組み込みを継承したクラスのもの: 自分を返すのではなく、組み込みのクラスの写しを返すメソッド
   if (match v with | .ref _ a => w.klass.any (·.1 == a) | _ => false) && ["to_s", "to_str", "to_a", "to_h", "to_ary", "to_hash", "merge"].contains m then
     (match v with
@@ -18966,7 +18967,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let frozen : Bool := match v with | .ref _ a => (match st.heap[a]? with | some (.frozen _ _) => true | _ => false) | _ => false
   -- 例外の文面に、組み込みのクラスでなく、継承したクラスの名前が入る形
   let hasExc : Bool := match v with | .ref _ a => (((arrGetF st.heap a).getD []).any fun x => match x with | .exc _ _ _ => true | _ => false) | _ => false
-  if (kl v || hasExc) && frozen && (m.endsWith "!" || ["<<", "[]=", "store", "push", "append", "pop", "shift", "unshift", "prepend", "insert", "concat", "clear", "replace", "delete", "delete_at", "delete_if", "keep_if", "fill", "update", "setbyte", "force_encoding", "default=", "default_proc=", "rehash", "compare_by_identity"].contains m) then wOom s!"{m} of a frozen instance of a subclass" st else
+  if (kl v || hasExc || pv != .nil) && frozen && (m.endsWith "!" || ["<<", "[]=", "store", "push", "append", "pop", "shift", "unshift", "prepend", "insert", "concat", "clear", "replace", "delete", "delete_at", "delete_if", "keep_if", "fill", "update", "merge!", "setbyte", "force_encoding", "default=", "default_proc=", "rehash", "compare_by_identity"].contains m) then wOom s!"{m} of a frozen instance of a subclass" st else
   if args.any kl && (match v with | .int _ | .float _ => true | .ref "Array" _ => ["+", "concat", "zip", "product", "-", "&", "|", "<=>", "replace", "transpose", "fill", "first", "last", "*", "[]", "at"].contains m | _ => false) then wOom s!"{m} given an instance of a subclass" st else
   if ["==", "!=", "==="].contains m && v.className = "String" && args.any (own · "to_str") then wOom "== of a String and an object that has to_str" st else
   if ["permutation", "combination", "repeated_permutation", "repeated_combination", "product"].contains m && m != "product" && args.length > 1 then wOom s!"{m} with more arguments" st else
@@ -18989,6 +18990,12 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let sort1 (a : Value) : Nat := match a with | .int _ | .float _ => 1 | .str _ | .ref "String" _ => 2 | .ref "Array" _ => 3 | .sym _ => 4 | _ => 0
   -- 配列リテラルの max・min は、比べられないときの文の向きが変わる
   if ["max", "min"].contains m && args.isEmpty && elems.length > 1 && (elems.any fun a => sort1 a = 0 || sort1 a != sort1 (elems.headD .nil)) then wOom s!"{m} of values that may not be comparable" st else
+  if args.any (own · "to_str") && ["include?", "member?", "index", "find_index", "rindex", "count", "delete", "assoc", "rassoc", "key", "value?", "has_value?", "-", "&", "|", "uniq"].contains m then wOom s!"{m} given an object that has to_str" st else
+  if procForm.any (fun f => !f.1 && (f.2.1 > 1 || f.2.2.1)) && (elems.any (own · "to_ary") || ((match v with | .ref c _ => c != "Array" && c != "Hash" && c != "Proc" && c != "String" | _ => false) && w.classes.any fun k => k.meths.any (·.name == "to_ary"))) then wOom "a block that may call to_ary" st else
+  if ["upcase", "downcase", "capitalize", "swapcase", "upcase!", "downcase!", "capitalize!", "swapcase!"].contains m && !args.isEmpty then wOom s!"{m} with options" st else
+  -- `keyword_init: true` の Struct は、自分の `inspect` を持つ
+  if ["inspect", "to_s", "join"].contains m && (match v with | .ref c _ => c != "String" && c != "Proc" && (c != "Array" || elems.any fun a => (classValOf? a).isSome || (match a with | .ref c _ => c != "String" | _ => false)) | _ => false)
+      && w.ivars.any (fun e => e.2.any (· == ("@__w_keyword", .bool true))) then wOom s!"{m} beside a Struct made with keyword_init" st else
   if m = "slice_after" || ["digits", "chr", "each_line", "each_byte", "each_char", "lines"].contains m && args.length > 1 || ["rfind", "each_entry", "to_set"].contains m && !args.isEmpty then wOom s!"{m} with arguments" st else
   if m = "sum" && args.any (fun a => match a with | .ref "Set" _ => true | _ => false) then wOom "sum of Sets" st else
   let eqCls (a : Value) : Bool := (classValOf? a).isSome && own a "=="
@@ -19009,6 +19016,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
     wOom s!"{m} beside a class that has its own inspect" st else
   if ["dup", "clone"].contains m && (match v with | .range _ _ _ => true | _ => false) then wOom s!"{m} of a Range" st else
   if m = "dig" && w.classes.any (fun k => k.meths.any (·.name == "dig")) then wOom "dig beside a dig of the file" st else
+  if m = "+@" && args.isEmpty && !frozen && (match v with | .ref "String" _ => true | _ => false) then wOom "+@ of a String that may be a literal" st else
   if m = "+@" && args.isEmpty && (match v with | .str _ => true | _ => false) || (m = "dup" && args.isEmpty && (match v with | .str _ => true | _ => false)) then wEval vs (.send (wV 0) "%str_new" []) st else
   if w.converts && (wDeepNames.contains m || args.any fun a => match a with
       | .ref c _ => c.startsWith "%w:" && wConvNames.any fun n => match wFind w n (w.mroOf a) with | .meth _ _ => true | _ => false
@@ -19056,7 +19064,9 @@ def wCompare (v : Value) (m : String) (args : List Value) (st : St) : Option WSt
   | "between?", [x, y] => some (wEval [v, x, y] (.andOp (.binop .ge (cmp (wV 1)) (.int 0)) (.binop .le (cmp (wV 2)) (.int 0))) st)
   | "clamp", [x, y] =>
     let hi : Expr := if y = .nil then wV 0 else .ite (.binop .gt (cmp (wV 2)) (.int 0)) (wV 2) (wV 0)
-    let go : Expr := if x = .nil then hi else .ite (.binop .lt (cmp (wV 1)) (.int 0)) (wV 1) hi
+    -- 下の端と等しければ、上の端とは比べない
+    let go : Expr := if x = .nil then hi else .seq (.assign "%c" (cmp (wV 1)))
+      (.ite (.binop .lt (.var "%c") (.int 0)) (wV 1) (.ite (.binop .eq (.var "%c") (.int 0)) (wV 0) hi))
     some (wEval [v, x, y] (if x = .nil || y = .nil then go else
       .ite (.binop .gt (wCallE "cmpint" [wSendE (wV 1) "<=>" [wV 2], wV 1, wV 2]) (.int 0)) (wCallE "argerr" [.str "min argument must be less than or equal to max argument"]) go) st)
   | _, _ => none
