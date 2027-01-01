@@ -34,6 +34,7 @@
   意味論は新しい String にしていた
 - `alias pack z` で作った `pack` を、`Array#pack` として読んでいた（ランダムな組み合わせの検査で見つけた）
 - 自作の `to_set` があるプログラムで、Struct などに `to_set(:a, 0)` と引数を渡すと、CRuby の NoMethodError ではなく ArgumentError になっていた。対象外で止める
+- ソケットのクラスに足したメソッドから、`puts` を使うトップレベルのメソッドを呼ぶと、CRuby ではソケットの `puts` になる。意味論は標準出力に書いていたので、読まないようにした
 - クラスの値にキーワードで `new` するとき、後ろで作る Struct・Data の定数を先に読んで NameError になっていた
 - 整数を返す `hash` を持つキーと整数などのキーが同じ Hash にあると、意味論は `eql?` に整数を渡していた。`def eql?(o) = n == o.n` は、そこで
   NoMethodError になっていた（CRuby は呼ばない）
