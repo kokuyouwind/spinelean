@@ -723,7 +723,8 @@ module SourceRewrite
         ks = variables[scope_of(r)][r.name].grep_v(Prism::LocalVariableReadNode).map { |w| w.is_a?(Prism::LocalVariableWriteNode) && !w.value.is_a?(Prism::LocalVariableReadNode) ? kind_of(w.value) : nil }.uniq
         ks.size == 1 && ks[0] != :pairs && ks[0] != :unknown ? ks[0] : nil
       when Prism::CallNode
-        return nil if @defs.key?(r.name)
+        # 自作の同じ名前のメソッドもあれば、組み込みのものが返す Enumerator かもしれない
+        return (:unknown if r.block.nil? && (PAIRS + HASH_TWO - %i[to_h]).include?(r.name)) if @defs.key?(r.name)
         return :pairs if r.block.nil? && PAIRS.include?(r.name)
         return HASH_TWO.include?(r.name) ? :unknown : :array if r.block.nil? && MAKERS.include?(r.name) && (r.arguments.nil? || %i[each_slice each_cons upto downto step].include?(r.name))
         return :array if ARRAYS.include?(r.name)
