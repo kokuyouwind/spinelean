@@ -10,13 +10,15 @@ module Enumerable
     [].take(n) if n.nil? || true.equal?(n) || false.equal?(n) || n.is_a?(String) || n.is_a?(Symbol) || n.is_a?(Array) || n.is_a?(Hash)
     __w_stop("a number of elements that is not a small Integer")
   end
+  # 配列か。`to_ary` で変換されうる値を引数2つのブロックに渡すと、意味論が対象外で止まる
+  def __w_array?(v) = v.is_a?(Array) || (proc { |a, b| nil }.call(v); false)
   def to_a(*a) = __w_all(*a)
   def entries(*a) = __w_all(*a)
   def each_entry(*a) = (return to_enum(:each_entry, *a) unless block_given?; each(*a) { |*x| x.empty? ? yield : yield((x.length < 2 ? x[0] : x)); nil }; self)
   def map = (return to_enum(:map) unless block_given?; r = []; each { |*x| r << yield(*x); nil }; r)
   def collect = (return to_enum(:map) unless block_given?; r = []; each { |*x| r << yield(*x); nil }; r)
-  def flat_map = (return to_enum(:flat_map) unless block_given?; r = []; each { |*x| v = yield(*x); v.is_a?(Array) ? r.concat(v) : r << v; nil }; r)
-  def collect_concat = (return to_enum(:flat_map) unless block_given?; r = []; each { |*x| v = yield(*x); v.is_a?(Array) ? r.concat(v) : r << v; nil }; r)
+  def flat_map = (return to_enum(:flat_map) unless block_given?; r = []; each { |*x| v = yield(*x); __w_array?(v) ? r.concat(v) : r << v; nil }; r)
+  def collect_concat = (return to_enum(:flat_map) unless block_given?; r = []; each { |*x| v = yield(*x); __w_array?(v) ? r.concat(v) : r << v; nil }; r)
   def select = (return to_enum(:select) unless block_given?; r = []; each { |*x| v = (x.length < 2 ? x[0] : x); r << v if (x.empty? ? yield : yield(v)); nil }; r)
   def filter = (return to_enum(:select) unless block_given?; r = []; each { |*x| v = (x.length < 2 ? x[0] : x); r << v if (x.empty? ? yield : yield(v)); nil }; r)
   def find_all = (return to_enum(:select) unless block_given?; r = []; each { |*x| v = (x.length < 2 ? x[0] : x); r << v if (x.empty? ? yield : yield(v)); nil }; r)
@@ -131,7 +133,8 @@ module Enumerable
     m
   end
   # CRuby は `each` の途中でも比べる。比べて失敗することがある値なら、どこで止まるかが変わるので対象外にする
-  def __w_same(r, m) = (__w_stop("#{m} of values that may not be comparable") unless r.length < 2 || (r[0].is_a?(Numeric) && r.last.is_a?(Numeric)) || (r[0].is_a?(String) && r.last.is_a?(String)))
+  def __w_real?(x) = x.is_a?(Integer) || x.is_a?(Rational) || (x.is_a?(Float) && !x.nan?)
+  def __w_same(r, m) = (__w_stop("#{m} of values that may not be comparable") unless r.length < 2 || (__w_real?(r[0]) && __w_real?(r.last)) || (r[0].is_a?(String) && r.last.is_a?(String)))
   def __w_alike(m) = (r = []; each { |*x| r << (x.length < 2 ? x[0] : x); __w_same(r, m); nil }; r)
   # 比べた結果の正負。nil のほかは、Float でも自作の数でも `>` と `<` で調べる
   def __w_sign(r, a, b)
@@ -156,7 +159,7 @@ module Enumerable
     h = {}
     each do |*x|
       v = on ? yield(*x) : x.length < 2 ? x[0] : x
-      raise TypeError, "wrong element type #{v.nil? || true.equal?(v) || false.equal?(v) ? v.inspect : v.class} (expected array)" unless v.is_a?(Array)
+      raise TypeError, "wrong element type #{v.nil? || true.equal?(v) || false.equal?(v) ? v.inspect : v.class} (expected array)" unless __w_array?(v)
       raise ArgumentError, "element has wrong array length (expected 2, was #{v.length})" unless v.length == 2
       h[v[0]] = v[1]
       h

@@ -42,6 +42,7 @@ class WorldCase
     parts += Array.new(8) { "try { #{call} }" }
     parts << "held = (os[0].method(:#{name}) rescue nil)\n#{pick(@classes)}.include(#{pick(@mods)})\ntry { held&.call(1) }" if rand(4) == 0
     parts << enumerable if rand(2) == 0
+    parts << block_values if rand(4) == 0
     parts.join("\n")
   end
 
@@ -70,6 +71,27 @@ class WorldCase
     when 10 then "#{pick(%w[min_by max_by])}(#{n}) { |x| x.to_s }"
     else pick(["to_a", "first", "each_with_index.to_a", "each_entry { |x| p x }.class", "tally", "uniq", "zip([1, 2])", "sum", "sort", "take_while { |x| x }"])
     end
+  end
+
+  # 組み込みのメソッドのブロックの値: 変換される値・例外・組み込みを継承したクラスの値を、ブロックの渡し方を変えて返す
+  def block_values
+    value = pick(["1", "2.5", "nil", ":b", '"s"', "[1, :a]", "V.new", 'W.new("w")', "L[1]", 'StandardError.new("m")', "StandardError.new", "T.new", "Float::NAN"])
+    call = pick(['"axa".gsub("a")', '"axa".sub("x")', "[1, 2].sum", "[1, 2].sum(0)", "[1, 2].sum(1.5)", "G.new.flat_map", "G.new.to_h", "G.new.sum", "G.new.map", "[1, 2].each_slice(1).sum", '"ab".then'])
+    block = pick(["{ #{value} }", "{ next #{value} }", "{ |x| next 3 if x == 1; #{value} }", "{ [1].each { next #{value} }; #{value} }"])
+    passed = pick([block, block, "(&proc #{block})", "(&:val)"])
+    passed = block if passed == "(&:val)" && !call.start_with?("G") || call.end_with?(")")
+    <<~RUBY.chomp
+      class V; def to_s = "v"; end
+      class W < String; end
+      class L < Array; def to_s = "l"; end
+      class T; def to_ary = [:k, 2]; end
+      class H; def val = #{value}; end
+      class G
+        include Enumerable
+        def each = (yield H.new; puts "g"; yield H.new; self)
+      end
+      try { r = #{call}#{passed}; r.is_a?(Array) ? r.length : r }
+    RUBY
   end
 
   private

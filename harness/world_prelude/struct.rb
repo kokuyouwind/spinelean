@@ -12,7 +12,7 @@ class Struct
     raise NameError, "identifier #{named} needs to be constant" unless named.nil? || named.match?(/\A[A-Z]/)
     c = Class.new(self)
     c.instance_variable_set(:@__w_members, a)
-    c.instance_variable_set(:@__w_keyword, keyword_init)
+    c.instance_variable_set(:@__w_keyword, keyword_init && true)
     class << c
       def new(*a, **k, &b) = __w_new(*a, **k, &b)
       alias [] new
@@ -34,6 +34,7 @@ class Struct
       raise TypeError, "#{n.inspect} is not a symbol nor a string" unless n.is_a?(Symbol) || n.is_a?(String)
       n.to_sym
     end
+    __w_stop("a member named like a method the prelude uses") if a.any? { |n| %i[class hash freeze frozen? members to_h to_a values length inspect is_a? equal? instance_variable_get instance_variable_set respond_to? dup].include?(n) }
     a.each_with_index { |n, i| raise ArgumentError, "duplicate member: #{n}" if a.index(n) != i }
     a
   end

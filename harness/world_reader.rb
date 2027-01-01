@@ -67,7 +67,7 @@ module WorldReader
       if lead && @defs.intersect?(%i[public_send is_a? equal? nil?])
         raise Unsupported, "a method named like one the prelude calls on any value"
       end
-      if lead && members.intersect?(%i[class hash freeze frozen? members to_h to_a values length inspect is_a? equal? instance_variable_get instance_variable_set respond_to? dup])
+      if lead && members.intersect?(RESERVED_MEMBERS)
         raise Unsupported, "a member named like a method the prelude uses"
       end
       @string_sub = false
@@ -94,7 +94,7 @@ module WorldReader
 
     def members
       names = []
-      walk(@root) { |n| (n.arguments&.arguments || []).each { |a| names << a.unescaped.to_sym if a.is_a?(Prism::SymbolNode) } if n.is_a?(Prism::CallNode) && n.location.start_line != @lead_line && %i[new define].include?(n.name) && n.receiver&.slice&.match?(/Struct|Data/) }
+      walk(@root) { |n| (n.arguments&.arguments || []).each { |a| walk(a) { |x| names << x.unescaped.to_sym if x.is_a?(Prism::SymbolNode) || x.is_a?(Prism::StringNode) } } if n.is_a?(Prism::CallNode) && n.location.start_line != @lead_line && %i[new define].include?(n.name) && n.receiver&.slice&.match?(/Struct|Data/) }
       names
     end
 
@@ -433,17 +433,37 @@ module WorldReader
         [:value, node.expression ? w("toproc", expr(node.expression)) : hidden("%blk")]
       else
         old, @eval_self = @eval_self, %i[instance_eval instance_exec].include?(name)
-        begin [:lit, checked(name == :sum && !bare ? nil : name, proc_(node, false))] ensure @eval_self = old end
+        begin [:lit, proc_(node, false, name == :sum && !bare ? nil : VALUE_CHECKS[name])] ensure @eval_self = old end
       end
     end
 
-    # ブロックの値のうち、`sub`・`gsub` でつなげない例外と、`sum` で足せない値は、対象外で止める。呼ぶ先がどのメソッドでも、止めるだけなら違う値にはならない
-    def checked(name, e)
-      op = { sub: "subv", sub!: "subv", gsub: "subv", gsub!: "subv", sum: "sumv" }[name]
-      op ? e.merge(body: w(op, e[:body])) : e
+    # `sub`・`sum` などのブロックの最後の値は、意味論（`wPrim`）が文字列にするか、足せる値かを確かめる。`next` で返す値はそこを通らないので、
+    # ここで印を付ける。印は対象外で止めるだけなので、呼ぶ先が自作のメソッドでも違う値にはならない
+    VALUE_CHECKS = { sub: "subv", sub!: "subv", gsub: "subv", gsub!: "subv", sum: "sumv" }.freeze
+
+    # `sum` の引数が、はじめの値を数に決めているか（引数がなければ 0）
+    def numbers?(args) = (args&.arguments || []).all? { |a| a.is_a?(Prism::IntegerNode) || a.is_a?(Prism::FloatNode) }
+
+    # どのブロックが `sub`・`sum` などに渡るか、書いてある形からはわからないファイルか
+    def loose_checks?
+      return @loose unless @loose.nil?
+      @loose = false
+      walk(@root) do |n|
+        next if !n.is_a?(Prism::CallNode) || n.location.start_line == @lead_line
+        arg = n.block.is_a?(Prism::BlockArgumentNode) && !n.block.expression.is_a?(Prism::SymbolNode)
+        @loose ||= (n.name == :sum && n.block && !numbers?(n.arguments)) || (arg && VALUE_CHECKS.key?(n.name)) || (n.arguments&.arguments || []).any? { |a| a.is_a?(Prism::SymbolNode) && VALUE_CHECKS.key?(a.unescaped.to_sym) }
+      end
+      @loose
     end
 
-    def proc_(node, lam)
+    def proc_(node, lam, check = nil)
+      old, @check = @check, [check, lam]
+      proc_body(node, lam)
+    ensure
+      @check = old
+    end
+
+    def proc_body(node, lam)
       ps = pre = nil
       scope = nil
       body = scoped(:block, node.locals) do
@@ -553,7 +573,7 @@ module WorldReader
         return seq(assign(t, recv), attribute_write(n, t, f))
       end
       args, sp, kw = arguments(n.arguments)
-      call(recv, name, args, sp, kw, block_of(n.block, name, bare: n.arguments.nil?), f)
+      call(recv, name, args, sp, kw, block_of(n.block, name, bare: numbers?(n.arguments)), f)
     end
 
     # 代入の式の値は、メソッドの戻り値ではなく右辺の値
@@ -567,7 +587,7 @@ module WorldReader
       t = tmp
       return ite(w("isnil", assign(t, recv)), nil_, attribute_write(n, t, f)) if n.attribute_write?
       args, sp, kw = arguments(n.arguments)
-      ite(w("isnil", assign(t, recv)), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block, n.name, bare: n.arguments.nil?), f))
+      ite(w("isnil", assign(t, recv)), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block, n.name, bare: numbers?(n.arguments)), f))
     end
 
     def kernel = { t: "send", recv: nil_, name: "%conv", args: [str("%class_const"), str("Kernel")] }
@@ -605,14 +625,22 @@ module WorldReader
       nil
     end
 
+    # 前置きが Struct・Data のオブジェクトで呼ぶ名前
+    RESERVED_MEMBERS = %i[class hash freeze frozen? members to_h to_a values length inspect is_a? equal? instance_variable_get instance_variable_set respond_to? dup].freeze
     MATH = %w[sqrt sin cos tan atan atan2 exp log log2 log10 hypot cbrt].freeze
     def literal_array?(n) = n.is_a?(Prism::ArrayNode) || (n.is_a?(Prism::ParenthesesNode) && n.body.is_a?(Prism::StatementsNode) && literal_array?(n.body.body.last))
 
     def module_call(n)
       mod = n.receiver.name
       no("a #{mod} of the file") if %i[Math Proc GC].include?(mod) && shadowed?(mod)
-      if mod == :Math && MATH.include?(n.name.to_s) then return raw(nil_, "%math", str(n.name.to_s), *plain_args(n.arguments)) end
-      if mod == :Proc && n.name == :new && n.block.is_a?(Prism::BlockNode) then return proc_(n.block, false) end
+      if mod == :Math && MATH.include?(n.name.to_s) then
+        no("Math with a block") if n.block
+        return raw(nil_, "%math", str(n.name.to_s), *plain_args(n.arguments))
+      end
+      if mod == :Proc && n.name == :new && n.block.is_a?(Prism::BlockNode)
+        no("Proc.new with arguments") if n.arguments
+        return proc_(n.block, false)
+      end
       if mod == :GC && n.name == :start
         no("GC.start with arguments") if n.arguments || n.block
         return nil_
@@ -752,9 +780,10 @@ module WorldReader
         t = tmp
         seq(assign(t, expr(n.value)), pattern(n.pattern, var(t)))
       when Prism::BreakNode then { t: "break", value: jump(n) }
-      when Prism::NextNode then { t: "next", value: jump(n) }
+      when Prism::NextNode then { t: "next", value: next_value(n) }
       when Prism::ReturnNode
         no("return outside of a method") if params_of_method.kind != :method
+        no("return with a value in a lambda beside a Proc given to sub or sum") if n.arguments && @check&.last && loose_checks?
         { t: "return", value: jump(n) }
       when Prism::RetryNode then { t: "retry" }
       when Prism::BeginNode then begin_(n)
@@ -818,6 +847,11 @@ module WorldReader
 
     def interp(parts)
       { t: "interp", parts: parts.flat_map { |p| p.is_a?(Prism::InterpolatedStringNode) ? [interp(p.parts)] : [p.is_a?(Prism::StringNode) ? str(text(p.unescaped)) : expr(p)] } }
+    end
+
+    def next_value(n)
+      no("next with a value beside a Proc given to sub or sum") if n.arguments && @check && !@check[0] && loose_checks?
+      @check&.first && n.arguments ? w(@check[0], jump(n)) : jump(n)
     end
 
     def jump(n)
