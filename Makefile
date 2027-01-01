@@ -200,6 +200,7 @@ check-multi: method-value-check
 check-multi: module-value-check
 check-multi: namespace-check
 check-multi: object-identity-check
+check-multi: object-key-check
 check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
@@ -521,6 +522,11 @@ string-form-check: $(LEAN_DEP)
 .PHONY: string-identity-check
 string-identity-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
+# オブジェクトの表示・eql?・Hash のキー・つなぐ形のランダムな差分テスト（docs/decisions/2027-01-01-object-show-order-keys.md）
+.PHONY: object-key-check
+object-key-check: $(LEAN_DEP)
+	$(CRUBY) harness/object_key_check.rb --seed 1 --count 200
 
 # ものの同一性・frozen?・encoding・入れ子の == のランダムな差分テスト（docs/decisions/2026-12-27-object-identity.md）
 .PHONY: object-identity-check

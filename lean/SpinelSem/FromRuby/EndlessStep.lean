@@ -49,7 +49,7 @@ def program : Program := [
   .expr (.pOut [(.call "first_k" [(.int 1), (.int 1), (.int 0)])]),
   .expr (.pOut [(.send (.send (.int 1) "step" []) "size" [])]),
   .expr (.pOut [(.send (.send (.int 1) "step" [.nil, (.int (-2))]) "size" [])]),
-  .expr (.pOut [(.send (.send (.int 1) "%step_kw" [(.sym "to"), (.int 9), (.sym "by"), (.int 4)]) "to_a" [])]),
+  .expr (.pOut [(.send (.send (.send (.int 1) "%step_kw" [(.sym "to"), (.int 9), (.sym "by"), (.int 4)]) "%aseq_form" [(.sym "step:e,by")]) "to_a" [])]),
   .expr (.pOut [(.send (.send (.int 1) "%step_kw" [(.sym "to"), (.int 3)]) "to_a" [])]),
   .expr (.pOut [(.send (.send (.float 10 (-1)) "step" []) "first" [(.int 3)])]),
   .expr (.pOut [(.send (.send (.int 2) "step" [.nil, (.float 5 (-1))]) "first" [(.int 3)])]),

@@ -337,6 +337,7 @@ module SourceRewrite
 
     def definitions
       check = "def #{CHECK}(xs, name); raise(NoMethodError, \"undefined method '\#{name}' for nil\") if xs.nil?; " \
+              "raise(NoMethodError, \"undefined method '\#{name}' for an instance of \#{xs.class}\") if xs.class.to_s == \"Enum\" + \"erator\"; " \
               "#{PREFIX}out_of_model(\"a random choice from a value that is not an Array\") unless xs.is_a?(Array); xs; end;"
       @used.uniq.map { |h|
         params, body = HELPERS[h]

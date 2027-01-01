@@ -235,7 +235,8 @@ module SourceRewrite
 
           @steps = true
           t = temp
-          @edits[n] = -> { "((#{t} = (#{text(n.receiver)})).is_a?(#{NAME}) ? #{t}.step(#{text(as[0])}) : #{t} % #{value(as[0])})" }
+          by = temp
+          @edits[n] = -> { "((#{t} = (#{text(n.receiver)})).is_a?(#{NAME}) ? #{PREFIX}enum_shown(#{t}.step(#{by} = #{value(as[0])}), [#{t}, :%, #{by}]) : #{t} % #{value(as[0])})" }
         end
       end
     end
@@ -283,7 +284,7 @@ module SourceRewrite
       extra += %i[== <=> eql? hash] if key_asked?
       # 代わりのクラスの中の `==` は、端どうしを比べるもの。クラスに `==` があると、ファイルのクラスが全部ヒープに置かれる
       text = library_class("range_values", extra, {}, dropped + (%i[== eql? hash] - extra))
-      text = text.gsub(/return (?:to_enum\(:(\w+)\)|Enumerator\.new \{ .*? \} \}) unless block_given\?/) do |t|
+      text = text.gsub(/return #{PREFIX}enum_shown\((?:to_enum\(:(\w+)\)|Enumerator\.new \{ .*? \} \}), \[[^\]]*\]\) unless block_given\?/) do |t|
         name = ($1 || "step").to_sym
         next t if blockless?(name)
 
@@ -308,7 +309,7 @@ module SourceRewrite
       end
       if @inspected
         text += "; def #{PREFIX}range_inside?(xs, d) = d < 9 && xs.any? { |x| x.is_a?(#{NAME}) || (x.is_a?(Array) && #{PREFIX}range_inside?(x, d + 1)) }; " \
-                "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.is_a?(Enumerator) ? #{PREFIX}out_of_model(\"inspect of an Enumerator\") : v.inspect"
+                "def #{PREFIX}range_inspect(v, d) = d < 9 && v.is_a?(Array) && #{PREFIX}range_inside?(v, d) ? \"[\" + v.map { |x| #{PREFIX}range_inspect(x, d + 1) }.join(\", \") + \"]\" : v.inspect"
       end
       @splats ? "#{text}; def #{PREFIX}range_list(v) = v.is_a?(#{NAME}) ? v.to_a : v" : text
     end

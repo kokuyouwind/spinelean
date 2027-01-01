@@ -696,8 +696,14 @@ module SourceRewrite
     # 名前 m を含む文字列の文面。後の書き換えが諦めないように、m の途中で切ってつなぐ
     def split_name(words, m) = words.sub(m, "#{m[0]}\0#{m[1..]}").split("\0").map(&:dump).join(" + ")
 
+    # 組のキーにして重なりを除く形（`h[m] ||= m`）か。Method は受け手と名前が同じなら同じキーになる
+    def dedup?(n)
+      k = n.arguments&.arguments.to_a
+      k.size == 1 && PLAIN.none? { k[0].is_a?(_1) } && k[0].slice == n.value.slice
+    end
+
     # Method の値を `==` などで比べうるファイルか
-    def compares? = @compares ||= @nodes.of(Prism::CallNode, Prism::AssocNode).any? { |n| (n.is_a?(Prism::CallNode) && ((n.receiver && COMPARING.include?(n.name)) || ((COMPARISONS + SETS).include?(n.name) && operands?(n)))) || (n.is_a?(Prism::AssocNode) && !PLAIN.include?(n.key.class) && !n.key.is_a?(Prism::InterpolatedSymbolNode)) }
+    def compares? = @compares ||= @nodes.grep(Prism::IndexOrWriteNode).any? { dedup?(_1) } || @nodes.of(Prism::CallNode, Prism::AssocNode).any? { |n| (n.is_a?(Prism::CallNode) && ((n.receiver && COMPARING.include?(n.name)) || ((COMPARISONS + SETS).include?(n.name) && operands?(n)))) || (n.is_a?(Prism::AssocNode) && !PLAIN.include?(n.key.class) && !n.key.is_a?(Prism::InterpolatedSymbolNode)) }
 
     # 演算子か to_s を定義するクラスがあるファイルか。`eql?` や `equal?` を足すと、OperatorPass が諦める
     def operators? = @operators ||= @nodes.grep(Prism::DefNode).any? { |d| (operator?(d.name) || d.name == :to_s) }

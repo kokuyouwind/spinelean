@@ -31,7 +31,7 @@ module SpinelAst
   def pm_assign(name, value) = { t: "assign", name:, value: }
   def pm_send(recv, name, *args) = { t: "send", recv:, name:, args: }
   # メッセージを読まないファイルでは、`p` と同じ、番地を決まった文字列にした表示（`pattern_quiet?`）
-  def pm_inspect(e) = @match_quiet ? conv_call("%inspect_out", e) : pm_send(e, "inspect")
+  def pm_inspect(e) = @match_quiet ? conv_call("%inspect_out", e) : (@own_inspect || @uses_address) ? shown_twin(e, "inspect") : pm_send(e, "inspect")
   # パターンの値 pe の表示。lambda の表示は番地を含むので、文を読まないとわかっているときは作らない
   def pm_shown(node, pe) = @match_quiet && node.is_a?(Prism::LambdaNode) ? pm_str("") : pm_inspect(pe)
   def pm_int(n) = { t: "int", v: n.to_s }
@@ -314,7 +314,10 @@ module SpinelAst
     n = mids.size
     len = pm_send(dv, "length")
     at = ->(k) { pm_send(dv, "[]", { t: "binop", op: "+", lhs: pm_var(i), rhs: pm_int(k) }) }
-    try = pm_and(*mids.each_with_index.map { |p, k| pm_elem(p, at.(k), ctx) })
+    # 中のパターンが合わなかった理由は、いつも下の「does not match to find pattern」で上書きされる。CRuby は理由の文をそのつど作るので、
+    # 自作の `inspect` が動きうるファイルでは、ここでも作る
+    within = PatCtx.new(**ctx.to_h, single: ctx.single && @own_inspect)
+    try = pm_and(*mids.each_with_index.map { |p, k| pm_elem(p, at.(k), within) })
     loop = { t: "while",
              cond: { t: "and", lhs: { t: "not", arg: pm_var(found) },
                      rhs: { t: "binop", op: "<=", lhs: pm_var(i), rhs: { t: "binop", op: "-", lhs: len, rhs: pm_int(n) } } },

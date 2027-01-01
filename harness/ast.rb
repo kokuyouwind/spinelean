@@ -256,7 +256,8 @@ module SpinelAst
   ENUMERATOR_CLASSES = %w[Chain Product Yielder ArithmeticSequence Lazy].freeze
   # 書き換えが置く、Enumerator の仲間を作る呼び出し
   ENUM_MAKERS = { "new_chain" => "Enumerator::Chain", "new_product" => "Enumerator::Product", "yielder" => "Enumerator::Yielder", "to_enum" => "%to_enum", "to_enum_sized" => "%to_enum_sized",
-                  "to_enum_core" => "%to_enum_core" }.freeze
+                  "to_enum_core" => "%to_enum_core", "enum_shown" => "%shown",
+                  "root_inspect" => "%root_inspect", "root_to_s" => "%root_to_s" }.freeze
   # 意味論の is_a? が受け取らず、クラスの値の === だけが答える組み込みのクラス（docs/decisions/2026-12-27-reflection-calls.md）
   VALUE_KINDS = %w[Regexp MatchData Encoding Class].freeze
   # docs/decisions/2026-12-22-freeze.md: 組み込みの本体が Ruby の式で、ブロックを呼んだ後で書き換えるメソッド。CRuby はブロックを呼ぶ前に
@@ -1097,6 +1098,8 @@ module SpinelAst
     # 書き換える前のファイルに `inspect` を定義したクラスかモジュールがあるか
     # （shown_twin。書き換えが足すクラスの `inspect` は数えない）
     @own_inspect = @class_methods.include?("inspect") && @growth_source.to_s.b.match?(/\bdef\s+inspect\b|:inspect\b/n)
+    # 表示を別に持つ Enumerator の受け手は、`inspect` を定義したクラスのオブジェクト
+    @own_inspect ||= @rewritten && find_nodes(root, Prism::CallNode) { _1.is_a?(Prism::CallNode) && _1.name == :"#{SourceRewrite::PREFIX}enum_shown" }.any?
     @uses_address = @force_identity != false && address_text?(root)
     @const_names = const_writes(root).uniq
     # クラスの中にだけある定数は、トップレベルから読むと NameError になる。モジュールか組み込みの定数と同じ名前なら、そちらを指すので読まない
@@ -1243,9 +1246,18 @@ module SpinelAst
 
   def nested_eq(program) = @own_eq && @growth_source.b.match?(/def\s*\S*==|:==|Comparable/) ? NestedEq.mark(program) { foreign?(_1) } : program
 
+  # `eql?`・`hash` を定義したクラスのあるプログラムの `a.eql?(b)` と `h.rehash`
+  def nested_eql(program)
+    source = @growth_source.b
+    return program unless source.include?("rehash") || (source.include?("eql?") && source.match?(/def\s+(?:eql\?|hash)|:eql\?|:hash/))
+
+    structs = program.filter_map { |c| c[:name] if c[:t] != "def" && @struct_defs.key?(c[:name].to_s) && (c[:members] || []).none? { _1[:name] == "eql?" } }
+    NestedEq.mark_eql(program, structs) { foreign?(_1) }
+  end
+
   def mark_strings(root, out)
     # 計算した文字列をしまう位置では書き換えできる String にする（docs/decisions/2026-12-07-fresh-strings.md）
-    program = nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out))))
+    program = nested_eql(nested_eq(gvar_init(root, late_top_consts_init(late_consts_init(out)))))
     program = ExceptionNames.mark(program, @growth_source.b) { |name| foreign?(name) }
     program = ExceptionIdentity.mark(program, EXC_CLASSES) { foreign?(_1) }
     out = FreshStrings.mark(program, @class_methods | @top_methods, sets: @by_identity, literals: @literals, foreign: ->(name) { foreign?(name) },
@@ -1412,7 +1424,7 @@ module SpinelAst
     # `send` に渡す名前が `instance_variable_set` になりうるファイル（docs/decisions/2026-12-27-runtime-calls.md）
     needs = inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if !identity && @growth_source.b.match?(/(?<![.\w])instance_variable_set|variable(?=[_"'].*set)|\binstance(?=_?["'#])/n) && @growth_source.b.match?(/\b(?:send|__send__|public_send)\b/n)
     # 作ったオブジェクトをそのまま Hash のキーか Set の要素にするクラス（同じ中身でも、別のオブジェクトなら別のキー）
-    needs |= keyed_classes(root) & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
+    needs |= keyed_classes(root).flat_map { |c| [c, *ancestors_of(c)] } & inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) }
     # 作った後に initialize をもう一度呼びうるファイルでは、同じオブジェクトを書き換える
     needs |= inits.keys.select { |c| inits[c] && !made_constant?(root, c, inits[c]) } if calls_initialize?(root)
     # 書き換えるのが祖先のメソッドで、祖先の initialize を呼ばないクラス
@@ -1444,9 +1456,12 @@ module SpinelAst
         end
       end
     end
+    pairs = @growth_source.b.match?(/\bto_h\b/n)
     names = find_nodes(root) { true }.flat_map do |n|
       case n
       when Prism::AssocNode then made[n.key]
+      # `[[C.new(…), v]].to_h`
+      when Prism::ArrayNode then pairs && n.elements.size == 2 ? made[n.elements[0]] : []
       when Prism::CallNode
         as = n.arguments&.arguments || []
         calls.include?(n.name) && n.receiver && keeps[n.name] && as.size == (%i[add add?].include?(n.name) ? 1 : 2) ? made[as[0]] : []
@@ -4158,6 +4173,7 @@ module SpinelAst
     when Prism::InterpolatedStringNode
       # 並べたリテラル `"a" "b"` は、1つのリテラル
       return { t: "str", v: node.parts.map { string_value(_1) }.join } if node.parts.all?(Prism::StringNode)
+      return bare_interp(node) if bare_interp?(node)
       { t: "interp", parts: node.parts.map { |part| interp_part(part) } }
     when Prism::SuperNode, Prism::ForwardingSuperNode then super_node(node)
     when Prism::SelfNode
@@ -4726,6 +4742,18 @@ module SpinelAst
     str = node.unescaped.b.force_encoding(Encoding::UTF_8)
     raise Unsupported, "string that is not valid UTF-8 (#{loc(node)})" unless str.valid_encoding?
     str
+  end
+
+  # 埋め込み1つと、空の部分だけの文字列（`"#{s}\` と改行で終わるもの）か。CRuby は、値が String なら新しい String を作らず、そのまま返す
+  def bare_interp?(node)
+    node.parts.size > 1 && node.parts[0].is_a?(Prism::EmbeddedStatementsNode) &&
+      node.parts.drop(1).all? { _1.is_a?(Prism::StringNode) && _1.unescaped.empty? }
+  end
+
+  def bare_interp(node)
+    x = { t: "var", name: "%bare#{@bare_count = (@bare_count || 0) + 1}" }
+    { t: "seq", first: { t: "assign", name: x[:name], value: interp_part(node.parts[0]) },
+      second: { t: "if", cond: { t: "is_a", recv: x, class: "String" }, then: x, else: { t: "interp", parts: [x] } } }
   end
 
   def interp_part(part)
@@ -5827,7 +5855,7 @@ module SpinelAst
       return data_kw_new(node, struct_member_list(d[0]))
     end
     # `x.step(to: e, by: s)`・`x.step(e, by: s)` は内部のメソッド `%step_kw` の呼び出しに読む
-    return { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) } if step_kw?(node)
+    return step_kw_send(node) if step_kw?(node)
     return re_last_call(node) if re_last_call?(node)
     re_setter_check(node)
     return tilde_call(node, call_args(node)) if node.receiver && %i[=~ !~].include?(node.name)
@@ -6230,6 +6258,16 @@ module SpinelAst
   # docs/decisions/2026-12-04-endless-step.md: レシーバつきの `step` で、最後の引数がキーワード引数か
   def step_kw?(node)
     node.receiver && (@rewritten && node.name == SourceRewrite::BuiltinKeywordPass::STEP || node.name == :step && node.arguments&.arguments&.last.is_a?(Prism::KeywordHashNode))
+  end
+
+  # ブロックなしの `x.step(e, by: s)` は、`x.step(to: e, by: s)` と、表示だけが違う（`by: nil` になりうる幅は、前から表示が対象外の印）
+  def step_kw_send(node)
+    call = { t: "send", recv: expr(node.receiver), name: "%step_kw", args: step_kw_args(node) }
+    *pos, last = node.arguments.arguments
+    return call unless node.name == :step && pos.any? && last.elements.none? { _1.value.is_a?(Prism::NilNode) }
+
+    number = [Prism::IntegerNode, Prism::FloatNode, Prism::RationalNode].any? { last.elements[0].value.is_a?(_1) }
+    { t: "send", recv: call, name: "%aseq_form", args: [{ t: "sym", v: number ? "step:e,by" : "?" }] }
   end
 
   # `step` のキーワード引数を、キーの Symbol と値を書いた順に並べた `%step_kw` の引数にする。キーは to・by だけ（CRuby の

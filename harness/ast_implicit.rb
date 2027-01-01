@@ -149,7 +149,8 @@ module SpinelAst
           send(deep(j))
         when "binop", "op_call"
           j = deep(j)
-          return j if literal?(j[:rhs]) && !@hooks && !@defined.include?(j[:op]) || literal?(j[:lhs]) && literal?(j[:rhs])
+          # `ary * "-"` は `ary.join("-")` なので、要素に変換を尋ねる
+          return j if literal?(j[:rhs]) && !(j[:op] == "*" && j[:rhs][:t] == "str") && !@hooks && !@defined.include?(j[:op]) || literal?(j[:lhs]) && literal?(j[:rhs])
 
           same_first(j[:op], j[:lhs], j[:rhs]) || im("send", sym(j[:op]), j[:lhs], j[:rhs])
         when "call"
@@ -283,6 +284,8 @@ module SpinelAst
         return j if tag[:t] != "str" || QUIET.include?(kind) || args.all? { literal?(_1) }
         return im("eq", *args) if kind == "%nest_eq"
         return im("find", *args) if kind == "%nest_find"
+        # `eql?` と `rehash` は、変換を尋ねない
+        return j if %w[%nest_eql %rehash %shown %root_inspect %root_to_s].include?(kind)
         return j.merge(args: [tag, im("size", args[0])]) if %w[%array_size %array_new].include?(kind) && args.size == 1
 
         # `Integer(x)` は、to_int の中から外のメソッドを終わらせる `return`・`break` を捨てて、to_i へ進む

@@ -27,6 +27,37 @@ module NestedEq
     program.map { |top| top[:name] && top[:t] != "def" && foreign.call(top[:name]) ? top : walk(top) }
   end
 
+  # `eql?` を定義したクラス・Struct のあるプログラムの `a.eql?(b)` と、`h.rehash`（docs/decisions/2027-01-01-object-show-order-keys.md）。
+  # structs: `eql?` を定義していない Struct・Data のクラスの名前
+  def mark_eql(program, structs, &foreign)
+    @eql_classes = %w[Array Hash] + structs
+    @count ||= 0
+    program.map { |top| top[:name] && top[:t] != "def" && foreign.call(top[:name]) ? top : walk_eql(top) }
+  end
+
+  def walk_eql(node)
+    case node
+    when Array then node.map { walk_eql(_1) }
+    when Hash
+      n = node.transform_values { walk_eql(_1) }
+      case n
+      in { t: "send", recv:, name: "eql?", args: [arg] } if !scalar?(recv) && !scalar?(arg)
+        r, x = temp, temp
+        set(r, recv, set(x, arg, twin(r, @eql_classes, conv("%nest_eql", r, x), n.merge(recv: r, args: [x]))))
+      in { t: "send", recv:, name: "rehash", args: [] }
+        r = temp
+        set(r, recv, twin(r, %w[Hash], conv("%rehash", r), n.merge(recv: r)))
+      else n
+      end
+    else node
+    end
+  end
+
+  # r が classes のどれかの値なら found、ほかは plain
+  def twin(var, classes, found, plain)
+    classes.reduce(plain) { |e, c| { t: "if", cond: { t: "is_a", recv: var, class: c }, then: found, else: e } }
+  end
+
   def walk(node)
     case node
     when Array then node.map { walk(_1) }
