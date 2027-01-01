@@ -6,8 +6,10 @@
 # 2. ランダムな正規表現: Onigmo の書き方（`\u`・`&&`・`(?>…)`・`\k<1>`・`*+`・空に当たる繰り返しなど）で作り、日本語などを含む文字列に
 #    `match`・`gsub`・`sub`・`scan`・`split`・`index`・`rindex`・`partition`・`rpartition`・`inspect` を呼ぶ
 # 3. ランダムな入れ子の文字クラス（`[a[^[\D]]]` など）: 固定した文字列の中の、当たる文字を比べる
+# 4. 正しくない書き方も混ざるランダムな正規表現（`\g<1>`・`\G`・`\K`・`(?(1)…)`・`i` で2文字になる文字・閉じ忘れなど）: 作れるかと
+#    RegexpError の文、作れれば当たった場所と組の場所を比べる（docs/decisions/2027-01-01-regexp-syntax-rest.md）
 #
-# CRuby が RegexpError にする書き方は捨てる。意味論が読まない書き方と決めない照合は数えるだけにする（近い形に読み替えていれば 1・2 が見つける）。
+# 2 は、CRuby が RegexpError にする書き方を捨てる。意味論が読まない書き方と決めない照合は数えるだけにする（近い形に読み替えていれば 1・2 が見つける）。
 #
 #   harness/regexp_syntax_check.rb [--seed N] [--count N]
 
@@ -97,6 +99,53 @@ NESTED_BODY = <<~'RUBY'
   def show(src, _, text) = p(text.scan(Regexp.new(src)))
 RUBY
 
+# 4 の部品。`_` は空白にする
+words = ->(text) { text.split.map { _1.tr("_", " ") } }
+ANY_ATOMS = words.(<<~'TXT') + ["\n", ""]
+  a b c s S k ß ſ K ẞ é É ﬁ i f あ . \w \W \d \s \S \h ^ $ \A \z \Z \b \B \G \K \R \X \n \x73 \x{} \u00df \u{73_73} \1 \2 \k<1> \k<-1> \10 \p{Ll} \P{Lu} \p{Upper}
+  \p{^alpha} \p{Greek} \p{foo} [a-c] [^a] [s] [ß] [^ß] [a-zß] [[:upper:]] [[:^lower:]] [[:word:]k] [\w] [ſ] [a&&b] [a-c&&[^b]] [^[^a]] [[a-b]s] [a-] [-a] []a] \g<1> \cA
+  \M-a \101 \e \/ /
+TXT
+ANY_CLASS = words.(<<~'TXT') + ["\n"]
+  a b s z - - \- [ ] [a] [^b] && \d \w \W [:alpha:] [:^digit:] [:foo:] [: ^ \] \b \n \x41 ß ſ K \p{Lu} \p{^Lu} \p{Han} c-e \\ . ( \u{61} k \s é
+TXT
+ANY_QUANTIFIERS = words.("* + ? *? +? ?? *+ ++ ?+ {2} {1} {0} {,2} {2,} {1,2} {2,3} {0,1} {1,2}? {2}? {2}+ {0,2}? {3,1} {a} {,}")
+ANY_GROUPS = ["(%s)", "(%s)", "(?:%s)", "(?:%s)", "(?=%s)", "(?!%s)", "(?<=%s)", "(?<!%s)", "(?>%s)", "(?i:%s)", "(?-i:%s)", "(?<n>%s)", "(?<m>%s)\\k<m>", "(?i)%s", "(?m:%s)",
+              "(?x: %s )", "(?(1)%s)", "(a)?(?(1)%s|b)", "(?u:%s)", "(?#x)", "(?<n>%s)\\g<n>", "(%s)\\g<-1>"].freeze
+ANY_CHARS = ["a", "b", "s", "S", "k", "K", "ß", "ẞ", "ſ", "K", "é", "É", "ﬁ", "f", "i", "\n", "A", "c", " ", "1", "あ", "🇯", "🇵", "\r"].freeze
+any_alt = lambda do |depth|
+  atom = lambda do
+    x = rng.rand(100)
+    if depth.positive? && x < 38 then pick.(ANY_GROUPS).sub("%s") { any_alt.(depth - 1) }
+    elsif x < 46 then "[#{pick.(["", "^", ""])}#{Array.new(1 + rng.rand(4)) { pick.(ANY_CLASS) }.join}#{"]" if rng.rand(6).positive?}"
+    else pick.(ANY_ATOMS)
+    end
+  end
+  quantifier = -> { rng.rand(100) < 30 ? pick.(ANY_QUANTIFIERS) + (rng.rand(5).zero? ? pick.(ANY_QUANTIFIERS) : "") : "" }
+  Array.new(rng.rand(4).zero? ? 2 : 1) { Array.new(1 + rng.rand(4)) { atom.() + quantifier.() }.join }.join("|")
+end
+# 途中で切るか、1文字を記号に置き換える
+broken = lambda do |src|
+  at = rng.rand(src.size + 1)
+  next src[0...at] if rng.rand(2).zero?
+
+  src.dup.tap { |s| s[at, 1] = pick.(%w[( ) [ ] < > \\ ? { } | * - 1 , ' #]) }
+end
+any_cases = Array.new(count * 5) do
+  src = any_alt.(2 + rng.rand(2))
+  src = broken.(src) if rng.rand(3).zero?
+  [src, rng.rand(8), Array.new(rng.rand(7)) { pick.(ANY_CHARS) }.join]
+end
+
+ANY_BODY = <<~'RUBY'
+  def show(src, opts, text)
+    m = Regexp.new(src, opts).match(text)
+    p m && (0...m.size).map { |i| m.offset(i) }
+  rescue RegexpError => e
+    puts e.message
+  end
+RUBY
+
 BODY = <<~'RUBY'
   def show(src, opts, text)
     re = Regexp.new(src, opts)
@@ -132,6 +181,15 @@ nested_cases = Array.new(count * 5) { nested.(1 + rng.rand(2)) }.uniq.filter_map
 rescue RegexpError
   nil
 end
+# CRuby でも終わらないものと、`\M-a` のように CRuby が照合のときに ArgumentError にするものを捨てる
+Regexp.timeout = 1.0
+any_cases.select! do |src, opts, text|
+  Regexp.new(src, opts).match(text) || true
+rescue Regexp::TimeoutError, ArgumentError
+  false
+rescue RegexpError
+  true
+end
 $VERBOSE = quiet
 
 run_pair = lambda do |program, name|
@@ -161,7 +219,8 @@ end
 
 jobs = class_programs.each_with_index.map { |prog, i| -> { run_pair.(prog, "class#{i}").then { |k, why| [[k == :cut ? :bad : k, 0, why]] } } } +
        cases.each_slice(12).each_with_index.map { |cs, i| -> { run_cases.(cs, "#{seed}_#{i}") } } +
-       nested_cases.each_slice(100).each_with_index.map { |cs, i| -> { run_cases.(cs, "nested#{seed}_#{i}", NESTED_BODY).map { |k, m, why| [k == :bad ? k : :"nested_#{k}", m, why] } } }
+       nested_cases.each_slice(100).each_with_index.map { |cs, i| -> { run_cases.(cs, "nested#{seed}_#{i}", NESTED_BODY).map { |k, m, why| [k == :bad ? k : :"nested_#{k}", m, why] } } } +
+       any_cases.each_slice(25).each_with_index.map { |cs, i| -> { run_cases.(cs, "any#{seed}_#{i}", ANY_BODY).map { |k, m, why| [k == :bad ? k : :"any_#{k}", m, why] } } }
 workers = [Etc.nprocessors, 4].min
 pipes = Array.new(workers) do |w|
   reader, writer = IO.pipe
@@ -180,4 +239,4 @@ if (bad = results.find { _1[0] == :bad })
 end
 n = results.group_by(&:first).transform_values { |rs| rs.sum { _1[1] } }
 abort "regexp-syntax-check: 最後まで比べられたものが少ない（#{n}）" if n.fetch(:same, 0) * 3 < count
-puts "regexp-syntax-check: ok（文字クラス #{CLASSES.size * 2 + CASELESS.size} 個と文字の総当たり、ランダムな正規表現 #{count} 個のうち一致 #{n[:same]}・意味論の対象外 #{n.fetch(:cut, 0)}、入れ子の文字クラス #{nested_cases.size} 個のうち一致 #{n.fetch(:nested_same, 0)}・意味論の対象外 #{n.fetch(:nested_cut, 0)}、CRuby が断って捨てたもの #{rejected}）"
+puts "regexp-syntax-check: ok（文字クラス #{CLASSES.size * 2 + CASELESS.size} 個と文字の総当たり、ランダムな正規表現 #{count} 個のうち一致 #{n[:same]}・意味論の対象外 #{n.fetch(:cut, 0)}、入れ子の文字クラス #{nested_cases.size} 個のうち一致 #{n.fetch(:nested_same, 0)}・意味論の対象外 #{n.fetch(:nested_cut, 0)}、正しくない書き方も混ざる正規表現 #{any_cases.size} 個のうち一致 #{n.fetch(:any_same, 0)}・意味論の対象外 #{n.fetch(:any_cut, 0)}、CRuby が断って捨てたもの #{rejected}）"

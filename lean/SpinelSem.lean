@@ -245,6 +245,7 @@ import SpinelSem.RegexInlineOptionLemmas
 import SpinelSem.RegexLemmas
 import SpinelSem.RegexLookaroundLemmas
 import SpinelSem.RegexMoreLemmas
+import SpinelSem.RegexSyntaxLemmas
 import SpinelSem.RegexUnicodeLemmas
 import SpinelSem.RestLemmas
 import SpinelSem.RetryLemmas
