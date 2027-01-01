@@ -18647,16 +18647,15 @@ def byteCat? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) (w : Value) : Op
     match e with
     | .binary =>
       if 0 ≤ n ∧ n < 256 then some (.ok (.binary, bs ++ [n.toNat]))
-      else if -(2 ^ 31) ≤ n ∧ n < 2 ^ 31 then some (.error (.exc "RangeError" s!"{n} out of char range"))
+      else if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some (.error (.exc "RangeError" s!"{n} out of char range"))
       else none
     | .utf8 =>
       if 0 ≤ n ∧ n < 128 then some (.ok (.utf8, bs ++ [n.toNat]))
       else if (u ∨ bytesAscii bs = false) ∧ ((128 ≤ n ∧ n < 0xD800) ∨ (0xE000 ≤ n ∧ n < 0x110000)) then
         some (.ok (.utf8, bs ++ strBytes (String.singleton (Char.ofNat n.toNat))))
-      -- CRuby と Spinel は 4294967295 の文が違う
       else if (u ∨ bytesAscii bs = false) ∧ 0xD800 ≤ n ∧ n < 0xE000 then
         some (.error (.exc "RangeError" s!"invalid codepoint 0x{String.ofList ((Nat.toDigits 16 n.toNat).map Char.toUpper)} in UTF-8"))
-      else if (u ∨ bytesAscii bs = false) ∧ ((-(2 ^ 31) ≤ n ∧ n < 0) ∨ (0x110000 ≤ n ∧ n < 2 ^ 32 - 1)) then
+      else if (u ∨ bytesAscii bs = false) ∧ ((-(2 ^ 62) ≤ n ∧ n < 0) ∨ (0x110000 ≤ n ∧ n < 2 ^ 62)) then
         some (.error (.exc "RangeError" s!"{n} out of char range"))
       else none
   | w =>
@@ -18665,6 +18664,20 @@ def byteCat? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) (w : Value) : Op
       | some g => .ok (g, bs ++ cs)
       | none => .error (.exc "Encoding::CompatibilityError" (encClashMsg e f)))
     | none => none
+
+/-- CRuby は、UTF-8 の文字列に足す番号 4294967294・4294967295 を、C の `unsigned int` で見て「番号にならない文字」の文にする（ほかの大きい番号と、
+Spinel は範囲の外の文）。足す前の文字列が US-ASCII かもしれなければ（`u` でなく、ASCII だけ）、文がわからないので意味論の対象外。 -/
+def uintCodeErr (mode : IntMode) (u : Bool) (e : StrEnc) (bs : List Nat) (ws : List Value) (x : Error) : Error :=
+  let hex := match x with
+    | .exc "RangeError" "4294967294 out of char range" => some "0xFFFFFFFE"
+    | .exc "RangeError" "4294967295 out of char range" => some "0xFFFFFFFF"
+    | _ => none
+  match mode, hex with
+  | .cruby, some c =>
+    if e = .utf8 ∧ (u ∨ bytesAscii bs = false) then .exc "RangeError" s!"invalid codepoint {c} in UTF-8"
+    else if e = .binary ∧ ws.length = 1 then x
+    else .outOfModel s!"String#<< of the codepoint {c} on a String that may be US-ASCII"
+  | _, _ => x
 
 /-- `byteCat?` を引数の並びに順に使う。 -/
 def byteCats? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) : List Value → Option (Except Error (StrEnc × List Nat))
@@ -18763,8 +18776,8 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
   | "<<", [_] | "concat", _ =>
     match byteCats? u st.heap e bs ws with
     | some (.ok (g, cs)) => byteSetO a g cs st
-    | some (.error x) => (.error x, st)
-    | none => oom
+    | some (.error x) => (.error (uintCodeErr mode u e bs ws x), st)
+    | none => (.error (uintCodeErr mode u e bs ws err), st)
   | "append_as_bytes", ws =>
     match byteRaws? st.heap ws with
     | some cs => if known cs then byteSetO a e (bs ++ cs) st else oom
@@ -19049,6 +19062,8 @@ def intChrO (n : Int) (enc : Option Value) (st : St) (mode : IntMode := .cruby) 
         else (.error (chrRangeErr mode n), st)
       | some .utf8 =>
         if 0 ≤ n ∧ n < 128 then liftE st (intChr n mode)
+        else if mode = .cruby ∧ 2 ^ 32 - 2 ≤ n ∧ n < 2 ^ 32 then
+          (.error (.exc "RangeError" s!"invalid codepoint {codeHex n} in UTF-8"), st)
         else if n < 0 ∨ 0x110000 ≤ n then
           (.error (chrRangeErr mode n), st)
         else if 0xD800 ≤ n ∧ n < 0xE000 then
