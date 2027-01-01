@@ -33,6 +33,7 @@
 - 式展開1つの後で行を折り返し、後ろが空の String のリテラル（`\` で終わる行と `"` だけの行）は、CRuby では式展開した String そのものを返す。
   意味論は新しい String にしていた
 - `alias pack z` で作った `pack` を、`Array#pack` として読んでいた（ランダムな組み合わせの検査で見つけた）
+- クラスの値にキーワードで `new` するとき、後ろで作る Struct・Data の定数を先に読んで NameError になっていた
 - 整数を返す `hash` を持つキーと整数などのキーが同じ Hash にあると、意味論は `eql?` に整数を渡していた。`def eql?(o) = n == o.n` は、そこで
   NoMethodError になっていた（CRuby は呼ばない）
 

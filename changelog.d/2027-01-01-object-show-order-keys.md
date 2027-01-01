@@ -16,3 +16,4 @@
 - A method named `pack` that is made with `alias` is no longer read as `Array#pack`.
 - Regular expressions that start with a multiline `.*`, such as `"ab".rindex(/.*b/m)`, are now tried only at the position where the search starts, as in CRuby.
 - Division of a Complex with a Rational part by `-0.0` has the same sign as in CRuby.
+- `klass.new(a: 1)` no longer raises NameError when a Struct or Data constant is defined later in the file.
