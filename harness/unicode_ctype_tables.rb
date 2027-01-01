@@ -13,6 +13,8 @@ require "open3"
 
 ROOT = File.expand_path("..", __dir__)
 CRUBY = ENV.fetch("CRUBY") { abort "CRUBY が未設定" }
+# CRuby の enc/unicode の name2ctype.h が持つ名前の全部。`-` の前は表を作る種類（1行に1つ、別名を並べる）、後ろは名前だけ知っているもの
+NAMES = File.join(ROOT, "harness", "unicode_property_names.txt")
 OUT = File.join(ROOT, "lean", "SpinelSem", "UnicodeCtypeData.lean")
 
 # 1文字ずつ聞くと遅いので、全部の文字をつないだ文字列から、続けて当たる部分を取り出す
@@ -30,25 +32,35 @@ GEN = <<~'RUBY'
   same = ->(a, b) { all.scan(a).join == all.scan(b).join }
   same.(/[[:alnum:]]/, /[[:alpha:][:digit:]]/) && same.(/[[:print:]]/, /[[:graph:][:blank:]]/) && !all.match?(/[[:xdigit:][:ascii:]]/) or abort "種類どうしの関係が変わった"
   kinds.each_key { |k| same.(/[[:#{k}:]]/, /\p{#{k}}/) or abort "[[:#{k}:]] と \\p{#{k}} が違う" }
-  # `\p{…}` だけで書ける種類。表は ASCII の文字も持つ。名前は大文字・小文字と `_` を区別しない
-  props = {
-    %w[L Letter] => nil, %w[Lu Uppercase_Letter] => nil, %w[Ll Lowercase_Letter] => nil, %w[Lo Other_Letter] => nil, %w[M Mark] => nil,
-    %w[N Number] => nil, %w[Nd Decimal_Number] => nil, %w[P Punctuation] => nil, %w[S Symbol] => nil, %w[Z Separator] => nil,
-    %w[Latin] => nil, %w[Greek] => nil, %w[Cyrillic] => nil, %w[Han] => nil, %w[Hiragana] => nil, %w[Katakana] => nil, %w[Hangul] => nil,
-    %w[Arabic] => nil, %w[Hebrew] => nil, %w[Thai] => nil, %w[Devanagari] => nil, %w[Emoji] => nil, %w[Emoji_Presentation] => nil,
-    %w[Extended_Pictographic] => nil
-  }
+  # `\p{…}` だけで書ける種類。表は ASCII の文字も持つ。名前は大文字・小文字と空白・`-`・`_` を区別しない
+  lines = File.readlines(ARGV[0], chomp: true)
+  read, rest = lines[0...lines.index("-")].map(&:split), lines[(lines.index("-") + 1)..]
+  rest.each { |n| Regexp.new("\\p{#{n}}") }
   whole = [*0..0x7F].pack("U*") + all
-  props.each_key do |names|
+  runs = lambda do |name|
     rs = []
-    whole.scan(/\p{#{names[0]}}+/) { |run| run.each_codepoint { |c| rs.last && rs.last[1] == c - 1 ? rs.last[1] = c : rs << [c, c] } }
-    names.each { |n| [n.downcase, n.delete("_")].each { |m| whole.scan(/\p{#{m}}/) == whole.scan(/\p{#{names[0]}}/) or abort "\\p{#{m}} が \\p{#{names[0]}} と違う" } }
-    props[names] = rs
+    whole.scan(/\p{#{name}}+/) do |run|
+      a, b = run.ord, run[-1].ord
+      # サロゲートの前後はつながって見えるので、分ける
+      b - a + 1 == run.size ? rs << [a, b] : rs << [a, 0xD7FF] << [0xE000, b]
+    end
+    rs
   end
-  puts JSON.generate({ "props" => props.map { |ns, rs| [ns.map { |n| n.downcase.delete("_") }, rs] }, "version" => RUBY_VERSION, "unicode" => RbConfig::CONFIG["UNICODE_VERSION"], "kinds" => kinds })
+  # 1つの名前に 50 ミリ秒ほどかかるので、4つに分けて同時に調べる
+  props = read.each_slice((read.size / 4.0).ceil).map do |part|
+    r, w = IO.pipe
+    fork do
+      r.close
+      w.write(Marshal.dump(part.map { |ns| rs = runs.(ns[0]); ns.drop(1).each { |n| runs.(n) == rs or abort "\\p{#{n}} が \\p{#{ns[0]}} と違う" }; [ns, rs] }))
+    end
+    w.close
+    r
+  end.flat_map { |r| Marshal.load(r.read) }
+  Process.waitall.all? { |_, s| s.success? } or abort
+  puts JSON.generate({ "props" => props, "rest" => rest, "version" => RUBY_VERSION, "unicode" => RbConfig::CONFIG["UNICODE_VERSION"], "kinds" => kinds })
 RUBY
 
-out, err, st = Open3.capture3({ "LC_ALL" => "C.UTF-8" }, CRUBY, "-W0", "-e", GEN)
+out, err, st = Open3.capture3({ "LC_ALL" => "C.UTF-8" }, CRUBY, "-W0", "-e", GEN, NAMES)
 abort "unicode-ctype-tables: #{CRUBY} で表を作れない: #{err}" unless st.success?
 data = JSON.parse(out)
 
@@ -67,14 +79,16 @@ ranges = lambda do |k, rs|
     body = part.each_slice(6).map { |s| "  #{s.map { |a, b| format("(0x%X, 0x%X)", a, b) }.join(", ")}" }.join(",\n")
     lean << "private def #{k}#{i} : List (Nat × Nat) := [\n#{body}]\n\n"
   end
-  parts.each_index.map { |i| "#{k}#{i}" }.join(" ++ ")
+  parts.empty? ? "[]" : parts.each_index.map { |i| "#{k}#{i}" }.join(" ++ ")
 end
 data["kinds"].each { |k, rs| lean << "/-- `[[:#{k}:]]` -/\ndef #{k}Ranges : List (Nat × Nat) :=\n  #{ranges.(k, rs)}\n\n" }
 props = data["props"].flat_map do |names, rs|
   lean << "private def #{names[0]}PropRanges : List (Nat × Nat) :=\n  #{ranges.("#{names[0]}Prop", rs)}\n\n"
   names.map { |n| "(\"#{n}\", #{names[0]}PropRanges)" }
 end
-lean << "/-- `\\p{名前}` だけで書ける種類の名前（小文字で、`_` を除いたもの）と、当たる文字（ASCII の文字も含む）の番号の範囲 -/\n" \
+lean << "/-- CRuby が知っている `\\p{…}` の名前のうち、表を持たないもの（正規表現を読まない。どこにもない名前は RegexpError） -/\n" \
+        "def propOther : List String :=\n  [#{data["rest"].each_slice(8).map { |ns| ns.map(&:dump).join(", ") }.join(",\n   ")}]\n\n"
+lean << "/-- `\\p{名前}` だけで書ける種類の名前（小文字で、空白・`-`・`_` を除いたもの）と、当たる文字（ASCII の文字も含む）の番号の範囲 -/\n" \
         "def propRanges : List (String × List (Nat × Nat)) :=\n  [#{props.each_slice(4).map { |ps| ps.join(", ") }.join(",\n   ")}]\n\n"
 lean << "end SpinelSem.UnicodeCtypeData\n"
 

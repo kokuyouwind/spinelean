@@ -2458,7 +2458,7 @@ def reStrSend (s : String) (f : String) (vs : List Value) (mode : IntMode := .cr
   let reLit (o : Int) : Except Error Value :=
     match reCompile s o with
     | some _ => .ok (mkRegexp s o)
-    | none => .error (.outOfModel s!"the regular expression /{s}/ is not in the semantics")
+    | none => .error (((reBadMsg s o).map (.exc "RegexpError")).getD (.outOfModel s!"the regular expression /{s}/ is not in the semantics"))
   match f, vs with
   -- `Regexp.new(s, "ix")`・`Regexp.new(s, nil)` など（CRuby の `reg_extract_args`・`str_to_option`）
   | "%regexp", [.str t] =>
