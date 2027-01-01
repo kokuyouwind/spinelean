@@ -37,6 +37,7 @@ class PrChecks
     "ast_pattern.rb" => %w[case-eq-check object-key-check short-form-check],
     "ast_private.rb" => %w[missing-method-check object-method-check own-name-check],
     "ast_regexp.rb" => %w[last-match-check regexp-check regexp-syntax-check],
+    "class_world.rb" => %w[world-check],
     "exception_identity.rb" => %w[argument-rest-check error-fields-check object-identity-check],
     "exception_names.rb" => %w[argument-rest-check error-fields-check exception-range-check],
     "fresh_strings.rb" => %w[freeze-check object-identity-check str-edit-check str-sym-check string-form-check string-identity-check],
@@ -275,9 +276,14 @@ class PrChecks
     "source_rewrite_values.rb" => %w[error-fields-check respond-check small-forms-check],
     "source_rewrite_visibility.rb" => %w[class-stop-check definition-rest-check hook-body-check stop-condition-check thread-file-stop-check visibility-check],
     "string_encoding.rb" => %w[object-identity-check string-encoding-check],
-    "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check]
+    "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check],
+    "world_prelude/data.rb" => %w[world-check],
+    "world_prelude/enumerable.rb" => %w[world-check],
+    "world_prelude/forwardable.rb" => %w[world-check],
+    "world_prelude/struct.rb" => %w[world-check],
+    "world_reader.rb" => %w[world-check]
   }.freeze
-  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|core_methods|exception_identity|exception_names|fresh_strings|nested_eq|required_files|string_encoding|string_flow|library_sources/\w+)\.rb\z}
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|class_world|core_methods|exception_identity|exception_names|fresh_strings|nested_eq|required_files|string_encoding|string_flow|world_reader|library_sources/\w+|world_prelude/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
   ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
 

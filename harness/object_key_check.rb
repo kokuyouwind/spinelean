@@ -53,8 +53,9 @@ LOG = <<~'RUBY'
       $log << "h#{@n}"
       @n % 3
     end
+    # ハッシュ値が違うキーの eql? は記録しない。小さい Hash では、CRuby がハッシュ値の一部だけを先に比べるので、起動ごとの乱数で呼ばれることがある
     def eql?(o)
-      $log << "e#{@n}"
+      $log << "e#{@n}" if o.is_a?(L) && @n % 3 == o.n % 3
       o.is_a?(L) && @n == o.n
     end
     def inspect = "L#{@n}"

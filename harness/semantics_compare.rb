@@ -30,10 +30,13 @@ module SemanticsCompare
   end
 
   # 乱数を渡すとプログラムを返す block で count 本作って比べる。違えば止まる。最後まで比べられたものが least 本に1本より少なくても止まる
-  def run(name, opts, least: 4)
+  # read は、プログラムの文面を意味論の AST にするもの（読めなければ SpinelAst::Unsupported を起こす）
+  READ = ->(source) { SpinelAst.program(source, "semantics_compare") }
+
+  def run(name, opts, least: 4, read: READ)
     abort "#{name}: #{SEM} がありません（make build）" unless File.executable?(SEM)
     rng = Random.new(opts[:seed])
-    found = in_processes(Array.new(opts[:count]) { yield(rng) }, opts[:jobs]) { |source| compare(source) }
+    found = in_processes(Array.new(opts[:count]) { yield(rng) }, opts[:jobs]) { |source| compare(source, read) }
     if (i = found.index { |kind, _| kind == :different })
       puts found[i][1]
       abort "#{name}: #{i} 本目で違う出力になりました（--seed #{opts[:seed]}）"
@@ -44,11 +47,11 @@ module SemanticsCompare
     puts "#{name}: #{opts[:count]} 本を作り、CRuby と意味論で全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、CRuby が例外で終わって比べない #{counts[:stopped]} 本"
   end
 
-  def compare(source)
+  def compare(source, read = READ)
     before, status = output(source, source)
     return [:stopped, nil] unless status == 0
 
-    json = ProgramInput.ruby_json(JSON.generate(SpinelAst.program(source, "semantics_compare"), max_nesting: false), "cruby")
+    json = ProgramInput.ruby_json(JSON.generate(read.call(source), max_nesting: false), "cruby")
     after, err, done = Open3.capture3("timeout", "-k", "1", "60", SEM, "cruby", stdin_data: json)
     # オブジェクトの番地は、意味論では決まらない（ゼロで写す）
     before, after = [before, after].map { _1.b.gsub(/0x\h{16}/n, "0x") }

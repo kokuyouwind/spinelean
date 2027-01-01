@@ -22,7 +22,8 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 4.0"
 
   # Ruby のファイルは、bin/spinelean から require_relative をたどって集める（1行に1つずつ書いた require_relative だけを見る）。
-  # ほかは、読むデータ（lean-toolchain は init、Eval.lean は予約された名前の一覧、library_sources は `require` の代わりに入れる定義）。
+  # ほかは、読むデータ（lean-toolchain は init、Eval.lean は予約された名前の一覧、library_sources は `require` の代わりに入れる定義、
+  # world_prelude はクラスの表を使う読み方がプログラムの先頭に足す定義）。
   # 足りなければ make check の gem-check（gem を入れて外のプロジェクトを通す）が落ちる
   ruby_files = ["bin/spinelean"]
   ruby_files.each do |file|
@@ -40,7 +41,7 @@ Gem::Specification.new do |spec|
     lean/lean-toolchain
     lean/SpinelSem/Eval.lean
     harness/empty_env.rb
-  ] + ruby_files.sort + Dir.glob("harness/library_sources/*.rb", base: __dir__).sort
+  ] + ruby_files.sort + Dir.glob("harness/{library_sources,world_prelude}/*.rb", base: __dir__).sort
   spec.bindir = "bin"
   spec.executables = ["spinelean"]
   spec.require_paths = ["lib"]
