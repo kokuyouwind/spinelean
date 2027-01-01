@@ -360,7 +360,7 @@ module Spinelean
 
   # いまの読み方で動かないときだけ使う、クラスの表を使う読み方（harness/class_world.rb）の結果。最後まで動かなければ nil
   def world_sem(file, mode, input)
-    prog = ClassWorld.program(RequiredFiles.read(file), input) or return
+    prog = ClassWorld.program(RequiredFiles.read(file), input, file:) or return
     sem = sem_run(prog, mode)
     sem if sem.settled?
   end

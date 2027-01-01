@@ -172,7 +172,7 @@ module Classifier
     first = classify_read(c, mode, fuel_timeout)
     return first unless %i[unreadable out_of_model].include?(first.kind)
 
-    prog = ClassWorld.program(c.source, c.input || ProgramInput.new) or return first
+    prog = ClassWorld.program(c.source, c.input || ProgramInput.new, file: c.path) or return first
     second = run_case(c, prog, nil, mode, fuel_timeout)
     %i[out_of_model fuel].include?(second.kind) ? first : second
   end

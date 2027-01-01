@@ -112,7 +112,7 @@ found = Array.new(opts[:jobs]) do |j|
       next if i % opts[:jobs] != j
 
       input = ProgramInput.lines(f).first
-      prog = ClassWorld.program(RequiredFiles.read(f), input) or next [f, :unread]
+      prog = ClassWorld.program(RequiredFiles.read(f), input, file: f) or next [f, :unread]
       got = run_lean(JSON.generate(prog, max_nesting: 0), "cruby", timeout: 30)
       next [f, :late] if %w[Timeout LeanOutOfFuel LeanOutOfMemory].include?(got.exc)
 

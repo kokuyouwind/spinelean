@@ -5,9 +5,14 @@ module Forwardable
       define_method(as) { |*a, **k, &b| target.__send__(name, *a, **k, &b) }
       return as.to_sym
     end
+    ts = target.to_s.split(".")
+    ts.each_with_index { |t, i| __w_stop("a delegation to an expression") unless t.match?(i == 0 ? /\A@?[a-z_][A-Za-z0-9_]*[?!]?\z/ : /\A[a-z_][A-Za-z0-9_]*[?!]?\z/) && !%w[nil true false super yield].include?(ts[0]) }
     define_method(as) do |*a, **k, &b|
       o = self
-      target.to_s.split(".").each { |t| o = t.start_with?("@") ? o.instance_variable_get(t) : o.__send__(t) }
+      ts.each_with_index do |t, i|
+        next if i == 0 && t == "self"
+        o = t.start_with?("@") ? o.instance_variable_get(t) : i == 0 || ts[0, i] == ["self"] ? o.__send__(t) : o.public_send(t)
+      end
       o.__send__(name, *a, **k, &b)
     end
     as.to_sym

@@ -95,7 +95,7 @@ class Struct
   def []=(i, v)
     __w_set(__w_name(i), v)
   end
-  def each = (return to_enum unless block_given?; __w_values.values.each { |v| yield v }; self)
+  def each = (return to_enum unless block_given?; __w_values.keys.each { |k| yield __w_values[k] }; self)
   def each_pair = (return to_enum(:each_pair) unless block_given?; __w_values.keys.each { |k| yield [k, __w_values[k]] }; self)
   def to_h(&b) = b ? __w_values.to_h(&b) : __w_values.dup
   def deconstruct_keys(ks)

@@ -76,7 +76,7 @@ class Data
   def deconstruct = __w_values.values
   def with(**k)
     return self if k.empty?
-    self.class.new(**__w_values.merge(k))
+    self.class.__w_new(**__w_values.merge(k))
   end
   def eql?(o) = equal?(o) || (o.class == self.class && __w_values.eql?(o.__w_values))
   def hash = __w_values.hash

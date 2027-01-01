@@ -18098,8 +18098,7 @@ def wFind (w : World) (m : String) : List String → WFound
       | .undef => .missing
       | .above => match wFind w m ks with
         | .meth d' _ => .meth { d' with vis := d.vis } ks
-        | .builtin _ => .unsure
-        | r => r
+        | _ => .unsure
       | _ => .meth d ks
     | none =>
       -- 組み込みの表は include したモジュールのメソッドも含むので、上の祖先でプログラムが定義していたら決めない
@@ -18198,20 +18197,20 @@ def wKw (p : WParams) (kw : Value) (st : St) : Except Error (Value × List Value
       .error (.exc "ArgumentError" s!"unknown {wPlural bad.length "keyword"}: {", ".intercalate (bad.map fun e => ":" ++ (match e.1 with | .sym k => k | _ => ""))}" .nil)
     else .error (.outOfModel "unknown keyword that is not a Symbol")
 
-/-- 並びの長さ `left` の続きを持つクラスの名前。 -/
-def wMeAt (st : St) (v : Value) (left : Nat) : String :=
+/-- 並びの長さ `left` の続きを持つクラスの名前と、並び全体の長さ。 -/
+def wMeAt (st : St) (v : Value) (left : Nat) : String × Nat :=
   match st.heap[0]? with
-  | some (HeapObj.world w) => wAt (w.mroOf v) ((w.mroOf v).drop ((w.mroOf v).length - left))
-  | _ => ""
+  | some (HeapObj.world w) => (wAt (w.mroOf v) ((w.mroOf v).drop ((w.mroOf v).length - left)), (w.mroOf v).length)
+  | _ => ("", 0)
 
-/-- 動いているメソッドの印。`@a` はそのメソッドを見つけたクラスで、途中で include されて並びが変わったときに使う。 -/
-def wMe (d : WMeth) (left : Nat) (at' : String) : Value := .obj "%me" [("@o", .str d.owner), ("@n", .sym d.orig), ("@k", .int left), ("@a", .str at')]
+/-- 動いているメソッドの印。`@a` はそのメソッドを見つけたクラス、`@l` は並びの長さで、途中で include されて並びが変わったときに使う。 -/
+def wMe (d : WMeth) (left : Nat) (at' : String × Nat) : Value := .obj "%me" [("@o", .str d.owner), ("@n", .sym d.orig), ("@k", .int left), ("@a", .str at'.1), ("@l", .int at'.2)]
 
 /-- `super` が続きを探す並び。 -/
-def wAfter (w : World) (v : Value) (left : Int) (a : String) : Option (List String) :=
+def wAfter (w : World) (v : Value) (left : Int) (a : String) (len : Int) : Option (List String) :=
   let mro := w.mroOf v
-  let ks := mro.drop (mro.length - left.toNat)
-  if wAt mro ks == a then some ks else
+  -- 並びは伸びるだけなので、長さが同じなら変わっていない。変わっていれば、同じ名前が2度出ないときだけ続きを決める
+  if len = mro.length then some (mro.drop (mro.length - left.toNat)) else
   match mro.filter (· == a) with
   | [_] => some ((mro.dropWhile (· != a)).drop 1)
   | _ => none
@@ -18511,6 +18510,10 @@ def wHeldBy (w : World) (c m : String) (args : List Value) (st : St) : Option St
     | _ => []
   ns.find? fun n => w.taken.contains n && (w.get c).meths.any (·.name == n)
 
+/-- Method の値にした名前に、可視性だけを変えた行があるか。本体は呼ぶときに祖先の並びから探すので、並びを変えると別の本体になりうる。 -/
+def wHeldAbove (w : World) : Bool :=
+  w.taken.any fun n => w.classes.any fun k => k.meths.any fun d => d.name == n && d.kind == .above
+
 /-- クラスの値 `c` に呼んだ、Module・Class・Kernel の仕組みのメソッド。知らない名前は none。 -/
 def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (args : List Value) (kw pv : Value) (st : St) : Option WStep :=
   let k := w.get c
@@ -18519,6 +18522,15 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
   let set (w : World) (r : Value) : WStep := wOk r (wSetWorld st w)
   let retArgs : Value × St := match args with
     | [] => (.nil, st) | [a] => (a, st) | _ => (.ref "Array" st.heap.length, { st with heap := st.heap ++ [.arr args] })
+  let defined (x : Value) : Option WStep := (wName? st x).map fun n =>
+    match wFind w n (w.mro c) with
+    | .meth d _ => wOk (.bool (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?")) st
+    | .builtin _ =>
+      let priv := coreObjectPrivate.contains n
+      if wMainOnly .nil n && !(w.mro c).contains "Module" then wOk (.bool false) st else
+      wOk (.bool (if m = "private_method_defined?" then priv else if m = "protected_method_defined?" then false else !priv)) st
+    | .missing => wOk (.bool false) st
+    | .unsure => wOom s!"{m} of {n}" st
   let undefd (n : String) : WStep := if n.startsWith "%" then wOom "the visibility of a class function of a built-in class" st else wRaise "NameError" s!"undefined method '{n}' for {if k.isMod then "module" else "class"} '{if c.startsWith "%s:" then "#<Class:" ++ (c.drop 3).toString ++ ">" else c}'" st
   let vis (tgt s : String) : WStep :=
     if args.isEmpty then (if tgt = c && c = w.cur then set { w with vis := s } .nil else if tgt = c then wOom s!"{m} outside of the class body" st else wOk .nil st)
@@ -18532,6 +18544,7 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
   match m, args with
   | "append_features", [x] => (cls? x).map fun d =>
       if (wExpand w c).contains d then wRaise "ArgumentError" "cyclic include detected" st else
+      if wHeldAbove w then wOom "append_features beside a Method whose body is found through the ancestors" st else
       let w := wInclude w d c false
       wOk v (wRemark w (wSetWorld st w))
   | "exception", _ => if !(w.mro c).contains "Exception" then none else 
@@ -18571,18 +18584,9 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
     let ok (d : WMeth) : Bool := (match d.kind with | .undef => false | _ => true) &&
       (if m = "instance_methods" then d.vis != "private" else m == d.vis ++ "_instance_methods")
     arr ((k.meths.filter ok).map (.sym ·.name))
-  | "method_defined?", [x] | "public_method_defined?", [x] | "private_method_defined?", [x] | "protected_method_defined?", [x]
-  | "instance_methods_include?", [x] => (wName? st x).map fun n =>
-    match wFind w n (w.mro c) with
-    | .meth d _ => wOk (.bool (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?")) st
-    | .builtin _ =>
-      let priv := coreObjectPrivate.contains n
-      if wMainOnly .nil n && !(w.mro c).contains "Module" then wOk (.bool false) st else
-      wOk (.bool (if m = "private_method_defined?" then priv else if m = "protected_method_defined?" then false else !priv)) st
-    | .missing => wOk (.bool false) st
-    | .unsure => wOom s!"{m} of {n}" st
+  | "method_defined?", [x] | "public_method_defined?", [x] | "private_method_defined?", [x] | "protected_method_defined?", [x] => defined x
   | "method_defined?", [x, inh] | "public_method_defined?", [x, inh] | "private_method_defined?", [x, inh] | "protected_method_defined?", [x, inh] =>
-    if inh.truthy then some (wEval [v, x] (wSendE (wV 0) m [wV 1]) st) else
+    if inh.truthy then defined x else
     -- `false` を渡すと、`prepend` したモジュールも上のクラスも見ない
     (wName? st x).map fun n => match k.meths.find? (·.name == n) with
       | some d => wOk (.bool ((match d.kind with | .undef => false | _ => true) && (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?"))) st
@@ -18601,6 +18605,7 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
             | _, _ => wOom "prepend_features" st) else
         if ds.any fun d => !(w.get d).pres.isEmpty && (wExpand w d).any fun x => (w.mro c).contains x then wOom "including a module with prepended modules twice" st else
         if ds.any fun d => (wExpand w d).contains c then (if ds.length > 1 then wOom "a cyclic include with several modules" st else wRaise "ArgumentError" s!"cyclic {m} detected" st) else
+        if wHeldAbove w then wOom s!"{m} beside a Method whose body is found through the ancestors" st else
         let w := ds.reverse.foldl (fun w d => wInclude w c d (m = "prepend")) w
         let st := wRemark w (wSetWorld st w)
         let hook := if m = "include" then "included" else "prepended"
@@ -18614,7 +18619,10 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
   | "module_function", _ => some <|
     match args.mapM (wName? st) with
     | none => wOom "module_function" st
-    | some ns => match ns.mapM fun n => k.meths.find? (·.name == n) with
+    | some ns => match ns.mapM fun n => (k.meths.find? (·.name == n)).bind fun d => match d.kind with
+        -- 可視性だけを変えた行は、上のモジュールにある本体を写す
+        | .above => (match wFind w n (w.mro c) with | .meth d _ => some d | _ => none)
+        | _ => some d with
       | none => wOom "module_function of a method that is not in the module" st
       | some ds => wOk retArgs.1 (wSetWorld retArgs.2 (ds.foldl (fun w d => (w.addMeth c { d with vis := "private" }).addMeth (wSing c) { d with owner := wSing c, vis := "public" }) w))
   | "private_class_method", [] | "public_class_method", [] => some (wOk v st)
@@ -18835,6 +18843,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
     | none => wRaise "TypeError" s!"wrong argument type {wTypeName w (args.headD .nil)} (expected Module)" st
     | some ds => if ds.any fun d => !(w.get d).isMod then wRaise "TypeError" "wrong argument type Class (expected Module)" st else
       if ds.any fun d => (match wFind w "extend_object" (w.classMro d) with | .meth _ _ => true | _ => false) then wOom "extend_object" st else
+      if wHeldAbove w then wOom "extend beside a Method whose body is found through the ancestors" st else
       sing fun w id _ =>
         let w := ds.reverse.foldl (fun w d => wInclude w id d false) w
         match ds with
@@ -19021,12 +19030,16 @@ def wYields (v : Value) (m : String) : Option Nat :=
 /-- 暗黙の変換に使う名前。これを定義したクラスのオブジェクトを組み込みのメソッドに渡したら、対象外にする。 -/
 def wConvNames : List String := ["to_str", "to_ary", "to_hash", "to_int", "to_proc", "coerce", "to_path", "to_sym", "to_a", "to_i", "to_f", "to_r", "to_c", "begin", "exception", "method_missing", "respond_to_missing?", "respond_to?"]
 def wDeepNames : List String := ["flatten", "flatten!", "join", "to_h", "zip", "sum", "transpose", "product", "flat_map", "collect_concat", "assoc", "rassoc", "concat"]
-/-- 値か、その中の配列と Hash のどこかに、`f` が成り立つものがあるか。深すぎれば、あるとみなす。 -/
-def wDeep (h : List HeapObj) (f : Value → Bool) : Nat → Value → Bool
-  | 0, _ => true
-  | n + 1, v => f v || match v with
-    | .ref _ a => ((arrGetF h a).getD []).any (wDeep h f n) || (((hashGet h a).map (·.1)).getD []).any fun e => wDeep h f n e.1 || wDeep h f n e.2
-    | _ => false
+/-- 値か、その中の配列と Hash のどこかに、`f` が成り立つものがあるか。なければ、調べる残りの個数 `b` を返す。
+深すぎるか、同じ配列を何度も通って個数を使い切れば、あるとみなして none。 -/
+def wDeepN (h : List HeapObj) (f : Value → Bool) : Nat → Nat → Value → Option Nat
+  | 0, _, _ => none
+  | n + 1, b, v => if f v then none else match v with
+    | .ref _ a => if b = 0 then none else
+      (((hashGet h a).map (·.1)).getD []).foldl (fun b e => (b.bind (wDeepN h f n · e.1)).bind (wDeepN h f n · e.2))
+        (((arrGetF h a).getD []).foldl (fun b e => b.bind (wDeepN h f n · e)) (some (b - 1)))
+    | _ => some b
+def wDeep (h : List HeapObj) (f : Value → Bool) (n : Nat) (v : Value) : Bool := (wDeepN h f n 200000 v).isNone
 
 /-- 組み込みの値のクラスを継承して、`m` を自分で定義したクラスがあるか。 -/
 def World.coreSub (w : World) (m : String) : Bool :=
@@ -19340,9 +19353,9 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       | some rest => if wSplatMisfit v kw rest st then wOom "a splat of a wrong number of arguments given to a lambda" st else wSend ms w v m flag kw pv rest st
       | none => wOom "splat" st
     | "core", v :: .sym m :: kw :: pv :: rest => wCore ms w "Kernel" v m rest kw pv st
-    | "super", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at')], kw, pv, .ref "Array" a] => match arrGetF st.heap a with
+    | "super", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at'), (_, .int len)], kw, pv, .ref "Array" a] => match arrGetF st.heap a with
       | none => wOom "splat" st
-      | some rest => match wAfter w v left at' with
+      | some rest => match wAfter w v left at' len with
         | none => wOom "super after the ancestors changed" st
         | some ks => match wFind w m ks with
         | .meth d more => wInvoke ms d (wLeft w v d more) v kw rest pv st
@@ -19358,7 +19371,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
               else wRaise "NoMethodError" s!"super: no superclass method '{m}' for {wRecv w v}" st
             | none => wRaise "NoMethodError" s!"super: no superclass method '{m}' for {wRecv w v}" st
     | "super", _ => wRaise "RuntimeError" "super called outside of method" st
-    | "supq", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at')]] => match (wAfter w v left at').map (wFind w m) with
+    | "supq", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at'), (_, .int len)]] => match (wAfter w v left at' len).map (wFind w m) with
       | some (.meth _ _) | some (.builtin _) => wOk (.str "super") st
       | some .missing => wOk .nil st
       | _ => wOom "defined?(super)" st

@@ -18,8 +18,9 @@ module WorldReader
                 define_singleton_method].freeze
   ZEROARGS = { t: "nil" }.freeze
 
-  # 読んだ結果: 意味論の AST（文の並び）。`mutable` なら、文字列リテラルを書き換えられる String にする
-  def self.program(src, mutable: nil)
+  # 読んだ結果: 意味論の AST（文の並び）。`mutable` なら、文字列リテラルを書き換えられる String にする。
+  # `file` は起動するときのファイルの名前（`__FILE__` と `$0`）。なければ、それを使うプログラムは読まない
+  def self.program(src, mutable: nil, file: nil)
     raise Unsupported, "a source that is not valid UTF-8" unless src.encoding == Encoding::UTF_8 && src.valid_encoding?
     raise Unsupported, "a reserved name in the text" if src.match?(RESERVED)
     lead = []
@@ -42,13 +43,14 @@ module WorldReader
     rescue SyntaxError
       raise Unsupported, "a syntax error"
     end
-    Reader.new(result, mutable, at).program
+    Reader.new(result, mutable, at, file).program
   end
 
   class Reader
     Scope = Struct.new(:kind, :names, :captures, :params, :blockish)
 
-    def initialize(result, mutable, lead)
+    def initialize(result, mutable, lead, file)
+      @file = file
       @root = result.value
       @lead_line = lead
       frozen = result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "true" }
@@ -79,6 +81,7 @@ module WorldReader
       @scopes = []
       @tmp = 0
       @errs = []
+      @dropped = {}.compare_by_identity
     end
 
     def walk(n, &f)
@@ -113,6 +116,7 @@ module WorldReader
         lead, rest = (@root.statements&.body || []).partition { |n| n.location.start_line == @lead }
         es = lead.map { |n| expr(n) }
         es << w("seal", int(@bodies.length)) if @lead
+        drop(rest)
         main = rest.map { |n| expr(n) }
         main = [watched(seq(*main))] if @defs.intersect?(%i[message detailed_message full_message]) || (@defs.include?(:to_s) && @root.slice.match?(/Error|Exception/))
         seq(*es, *main)
@@ -133,6 +137,35 @@ module WorldReader
 
     # --- 式を作る補助 ---
     def nil_ = { t: "nil" }
+
+    # 値を使わない文
+    def drop(ns) = ns.each { |n| @dropped[n] = true }
+
+    def started = str(@file || no("the name or a line of a file that is not given"))
+
+    # `name` が、組み込みのものではないかもしれないか（ほかのモジュールの中の同じ名前の定義、代入、`const_set`）
+    def shadowed?(name, const = nil)
+      @shadows ||= {}
+      @shadows[[name, const]] ||= [shadow(@root, [name, const].compact, false)]
+      @shadows[[name, const]][0]
+    end
+
+    def shadow(n, names, inside)
+      return false if n.location.start_line == @lead_line
+      hit = case n
+            when Prism::ClassNode, Prism::ModuleNode
+              c = n.constant_path
+              names.include?(c.name) && (inside || c.is_a?(Prism::ConstantPathNode))
+            when Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathTargetNode
+              names.include?(n.name)
+            when Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode
+              names.include?(n.target.name)
+            when Prism::CallNode then n.name == :const_set
+            else false
+            end
+      inside ||= n.is_a?(Prism::ClassNode) || n.is_a?(Prism::ModuleNode) || n.is_a?(Prism::SingletonClassNode)
+      hit || n.compact_child_nodes.any? { |c| shadow(c, names, inside) }
+    end
     def int(n) = { t: "int", v: n.to_s }
     def str(s) = { t: "str", v: s }
     def sym(s) = { t: "sym", v: s.to_s }
@@ -195,6 +228,7 @@ module WorldReader
     def body_of(node)
       return nil_ if node.nil?
       return expr(node) unless node.is_a?(Prism::StatementsNode)
+      drop(node.body[0...-1])
       seq(*node.body.map { |n| expr(n) })
     end
 
@@ -493,7 +527,11 @@ module WorldReader
         return e if e
       end
       if n.receiver.is_a?(Prism::GlobalVariableReadNode) && n.receiver.name == :$stdout || (n.receiver.is_a?(Prism::ConstantReadNode) && n.receiver.name == :STDOUT)
-        return nil_ if name == :sync= || name == :flush
+        return expr(n.arguments.arguments[0]) if name == :sync= && !shadowed?(:STDOUT)
+        if name == :flush
+          no("the value of $stdout.flush") unless @dropped.key?(n) && n.block.nil? && n.arguments.nil? && !shadowed?(:STDOUT)
+          return nil_
+        end
         no("$stdout.#{name}") unless %i[puts print].include?(name)
         args, sp, kw = arguments(n.arguments)
         return call(kernel, name, args, sp, kw, nil, bool(true))
@@ -502,18 +540,23 @@ module WorldReader
       recv = n.receiver ? expr(n.receiver) : self_
       return safe(n, recv, f) if n.safe_navigation?
       if n.attribute_write?
-        t, v = tmp, tmp
-        args = plain_args(n.arguments)
-        ts = args.map { tmp }
-        return seq(assign(t, recv), *args.each_with_index.map { |a, i| assign(ts[i], a) },
-                   w("send", var(t), sym(name), f, nil_, nil_, *ts.map { |x| var(x) }), var(ts.last))
+        t = tmp
+        return seq(assign(t, recv), attribute_write(n, t, f))
       end
       args, sp, kw = arguments(n.arguments)
       call(recv, name, args, sp, kw, block_of(n.block, name), f)
     end
 
+    # 代入の式の値は、メソッドの戻り値ではなく右辺の値
+    def attribute_write(n, t, f)
+      args = plain_args(n.arguments)
+      ts = args.map { tmp }
+      seq(*args.each_with_index.map { |a, i| assign(ts[i], a) }, w("send", var(t), sym(n.name), f, nil_, nil_, *ts.map { |x| var(x) }), var(ts.last))
+    end
+
     def safe(n, recv, f)
       t = tmp
+      return ite(w("isnil", assign(t, recv)), nil_, attribute_write(n, t, f)) if n.attribute_write?
       args, sp, kw = arguments(n.arguments)
       ite(w("isnil", assign(t, recv)), nil_, call(var(t), n.name, args, sp, kw, block_of(n.block), f))
     end
@@ -558,9 +601,13 @@ module WorldReader
 
     def module_call(n)
       mod = n.receiver.name
+      no("a #{mod} of the file") if %i[Math Proc GC].include?(mod) && shadowed?(mod)
       if mod == :Math && MATH.include?(n.name.to_s) then return raw(nil_, "%math", str(n.name.to_s), *plain_args(n.arguments)) end
       if mod == :Proc && n.name == :new && n.block.is_a?(Prism::BlockNode) then return proc_(n.block, false) end
-      if mod == :GC && n.name == :start then return nil_ end
+      if mod == :GC && n.name == :start
+        no("GC.start with arguments") if n.arguments || n.block
+        return nil_
+      end
       nil
     end
 
@@ -570,6 +617,7 @@ module WorldReader
     FLOATS = { INFINITY: ["1", "400"], EPSILON: ["2220446049250313", "-31"], MAX: ["17976931348623157", "292"], MIN: ["22250738585072014", "-324"] }.freeze
     def path(n)
       if n.parent.is_a?(Prism::ConstantReadNode)
+        no("a #{n.parent.name} of the file") if %i[Math Float].include?(n.parent.name) && shadowed?(n.parent.name, n.name)
         return { t: "float", m: FLOATS[n.name][0], e: FLOATS[n.name][1] } if n.parent.name == :Float && FLOATS.key?(n.name)
         return { t: "binop", op: "/", lhs: { t: "float", m: "0", e: "-1" }, rhs: { t: "float", m: "0", e: "-1" } } if n.parent.name == :Float && n.name == :NAN
         return { t: "float", m: "3141592653589793", e: "-15" } if n.parent.name == :Math && n.name == :PI
@@ -665,10 +713,10 @@ module WorldReader
       when Prism::GlobalVariableReadNode
         return current_error if n.name == :$!
         no("the global #{n.name}") if BADGLOBALS.include?(n.name.to_s) && n.name != :$0 && n.name != :$PROGRAM_NAME
-        %i[$0 $PROGRAM_NAME].include?(n.name) ? str("main.rb") : w("gget", sym(n.name))
+        %i[$0 $PROGRAM_NAME].include?(n.name) ? started : w("gget", sym(n.name))
       when Prism::GlobalVariableWriteNode then gset(n.name, expr(n.value))
-      when Prism::SourceFileNode then str("main.rb")
-      when Prism::SourceLineNode then int(n.location.start_line - (@lead ? 1 : 0))
+      when Prism::SourceFileNode then started
+      when Prism::SourceLineNode then started && int(n.location.start_line - @lead.to_i)
       when Prism::ConstantReadNode then w("const", hidden("%cref"), sym(n.name), core?(n.name))
       when Prism::ConstantPathNode then path(n)
       when Prism::ConstantWriteNode then w("cset", w("crefcls", hidden("%cref")), sym(n.name), expr(n.value))
