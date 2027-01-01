@@ -173,11 +173,19 @@ module SourceRewrite
         made = made_constant(r)
         raise GiveUp if made && @names.include?(made.name)
 
-        guard_class(r) unless r.nil? || made || r.is_a?(Prism::ConstantPathNode)
+        guard_class(r) unless r.nil? || (made && !kept_value?(made)) || r.is_a?(Prism::ConstantPathNode)
       when :superclass then class_only(n, r)
       when :method_defined? then guard_class(r) if @own_asked && r
       when :respond_to?, :send, :public_send, :__send__ then raise GiveUp if arguments(n)[0].then { |a| (a.is_a?(Prism::SymbolNode) || a.is_a?(Prism::StringNode)) && ASKS.include?(a.unescaped.to_sym) }
       when :<, :<=, :>, :>=, :<=> then ordered(n, r)
+      end
+    end
+
+    # 計算した値を入れた定数か（`K = [M].first`。中身が M かもしれない）。`K = Struct.new(:x)` などで作ったクラスは入れない
+    def kept_value?(c)
+      @kept ||= @nodes.of(Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantTargetNode).group_by(&:name)
+      @kept.fetch(c.name, []).any? do |w|
+        w.is_a?(Prism::ConstantTargetNode) || !(w.value.is_a?(Prism::CallNode) && %i[new define].include?(w.value.name))
       end
     end
 

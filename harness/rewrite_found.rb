@@ -1711,5 +1711,22 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
     def self.new(message) = super("#{message}!")
   end
   p Shouted.new("a").message
+  #---
+  module Mo; end
+  class Kept; def v = 3; end
+  Made = [Kept].first
+  p Made.new.v
+  Held = [Mo].first
+  begin
+    p Held.new
+  rescue NoMethodError => e
+    p e.message
+  end
+  #---
+  def m1(&b) = [yield(1, 2), yield(5)]
+  x = 1
+  p(m1 { |*x| x })
+  p x
+  p(m1 { |(a, (b, c)), d = 10, e = a, *r| [a, b, c, d, e, r] })
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
