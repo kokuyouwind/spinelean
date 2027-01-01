@@ -24,8 +24,10 @@ class StringFlow
   # program: ast.rb の JSON。mutators: 受け手を書き換えるメソッドの名前。asks: 同一性か凍結を調べる内部の呼び出し。
   # added: 書き換えが足したクラスとメソッドか。その中の呼び出しからは始めない
   # fresh: いつも新しい String を返すメソッドの名前。ブロックは、書き換えるメソッドの受け手とそれを囲む定義から、配列とわかるかを返す
-  def initialize(program, mutators:, asks:, fresh:, added:, asking: false, seeds: nil, &array)
+  # wide: どの式も、同一性か凍結が見えうるとみなす（docs/decisions/2027-01-01-string-sharing.md）
+  def initialize(program, mutators:, asks:, fresh:, added:, asking: false, seeds: nil, wide: false, &array)
     @array = array
+    @wide = wide
     @mutators = mutators
     @asks = asks
     @fresh = fresh
@@ -58,16 +60,19 @@ class StringFlow
     follow(*@work.pop) until @work.empty?
   end
 
-  def seen?(n) = @seen.include?(n)
+  def seen?(n) = @wide || @seen.include?(n)
+
+  # 調べる式か書き換える受け手から、たどって届いた式か
+  def reached?(n) = @seen.include?(n)
 
   # たどった式に、ファイルのクラスのオブジェクトを作るものがあるか
   def made_objects? = @seen.any? { _1[:t] == "new" }
 
   # 変数 name の値の同一性か凍結が見えうるか
-  def asked?(name, scope) = @keys.include?([scope.__id__, name])
+  def asked?(name, scope) = @wide || @keys.include?([scope.__id__, name])
 
   # 書き換えた後のノード new を、元のノード old と同じに扱う
-  def moved(old, new) = seen?(old) && @seen << new
+  def moved(old, new) = reached?(old) && @seen << new
 
   # 文面にない名前でメソッドを呼びうる組み込みのメソッド
   DYNAMIC = %w[send __send__ public_send method instance_method public_method to_proc instance_exec %exec].freeze
@@ -119,7 +124,7 @@ class StringFlow
   end
 
   # 配列・Hash の要素かブロックの引数の同一性が見えうる
-  def elements? = @keys.include?(:elements)
+  def elements? = @wide || @keys.include?(:elements)
 
   private
 

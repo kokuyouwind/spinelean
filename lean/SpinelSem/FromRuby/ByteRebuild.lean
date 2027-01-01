@@ -15,10 +15,10 @@ def «rebuild» : MethodDef where
 /-- `tests/programs/byte_rebuild.rb` のプログラム全体。 -/
 def program : Program := [
   .defn «rebuild»,
-  .expr (.puts [(.call "rebuild" [(.str "héllo日本")])]),
-  .expr (.pOut [(.call "rebuild" [(.str "")])]),
-  .expr (.pOut [(.binop .eq (.call "rebuild" [(.str "abc")]) (.str "abc"))]),
-  .expr (.pOut [(.send (.call "rebuild" [(.str "日本語")]) "bytesize" [])])]
+  .expr (.seq (.send .nil "%conv" [(.str "%ascii_utf8")]) (.puts [(.call "rebuild" [(.send .nil "%conv" [(.str "%str_lit"), (.str "héllo日本")])])])),
+  .expr (.pOut [(.call "rebuild" [(.send .nil "%conv" [(.str "%str_lit"), (.str "")])])]),
+  .expr (.pOut [(.binop .eq (.call "rebuild" [(.send .nil "%conv" [(.str "%str_lit"), (.str "abc")])]) (.str "abc"))]),
+  .expr (.pOut [(.send (.call "rebuild" [(.send .nil "%conv" [(.str "%str_lit"), (.str "日本語")])]) "bytesize" [])])]
 
 end SpinelSem.FromRuby.ByteRebuild
 

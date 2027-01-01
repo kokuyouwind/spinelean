@@ -1401,7 +1401,7 @@ def sumNonInt : Error := .outOfModel "sum of a value other than Integer and Floa
 持つかもしれないので意味論の対象外。 -/
 def sumObjErr (v x : Value) : Error :=
   match x with
-  | .ref "Array" _ | .ref "Hash" _ =>
+  | .ref "Array" _ | .ref "Hash" _ | .ref "String" _ =>
     match v with
     | .int _ => coerceErr x "Integer"
     | .float _ => coerceErr x "Float"
@@ -7003,6 +7003,9 @@ def hashLookupR (h : Heap) (fs : List (Value × Value)) (k : Value) : Except Err
     | none => .error (.outOfModel "looking up a Struct key, or a key whose class defines hash or eql?, in another Hash")
   else .ok (hashLookup fs k)
 
+/-- Proc を `dup` したことがあるか。写しは、もとの Proc と `==` になる。 -/
+def procCopied (h : Heap) : Bool := h.any (fun o => match o with | .const "%proc_dup" _ => true | _ => false)
+
 /-- `v == w`（Struct のオブジェクトはメンバーごとに `==` で比べる。CRuby の `rb_struct_equal`）。
 Struct でない値は、これまでの `==`（`evalBinOp`）と同じ。同じクラスの別の Struct なら、メンバーを前から順に比べ、
 違うものが見つかったら false。クラスが違えば false、同じオブジェクトなら true。
@@ -7058,6 +7061,7 @@ def eqH (mode : IntMode) (h : Heap) : Nat → Value → Value → Except Error B
           match aseqParts h a, aseqParts h b with
           | some xs, some ys => (xs.zip ys).allM (fun p => eqH mode h n p.1 p.2)
           | _, _ => objEq v w
+        else if c = "Proc" ∧ d = "Proc" ∧ a ≠ b ∧ procCopied h then .error (.outOfModel "== between Procs in a program that copied a Proc")
         else objEq v w
     | _, _ => (evalBinOp mode .eq v w).map Value.truthy
 
@@ -7283,10 +7287,15 @@ def binopO (mode : IntMode) (op : BinOp) (v w : Value) (st : St) : Outcome Value
     -- `s * 2.9`・`[1] * 2.9`（`timesNumO`）
     | .float x =>
       if op = .mul ∧ (c = "String" ∨ c = "Array") then timesNumO mode c a (.float x) st
+      -- 書き換えできる String の `s % 2.5`
+      else if op = .mod ∧ c = "String" then strBinO mode op (strDeref st.heap (.ref c a)) (.float x) st
       else liftE st (evalBinOp mode op (.ref c a) (.float x))
     | .obj d fs =>
       if op = .mul ∧ numNotInt (.obj d fs) = true ∧ (c = "String" ∨ c = "Array") then timesNumO mode c a (.obj d fs) st
       else liftE st (evalBinOp mode op (.ref c a) (.obj d fs))
+    | .sym x =>
+      if op = .mod ∧ c = "String" then strBinO mode op (strDeref st.heap (.ref c a)) (.sym x) st
+      else liftE st (evalBinOp mode op (.ref c a) (.sym x))
     | w => liftE st (evalBinOp mode op (.ref c a) w)
   -- 左辺が文字列の値で右辺が書き換えできる String（`"a" == s`・`"a" + s`）
   | .str t =>
@@ -8038,6 +8047,14 @@ def eqlMem (ys : List Value) (x : Value) : Bool := (ys.map keyNorm).contains (ke
 
 /-- 最初に出た要素だけを残す（`eql?` で比べる。`rb_ary_uniq` など）。 -/
 def eqlUniq (xs : List Value) : List Value := xs.foldl (fun acc x => if eqlMem acc x then acc else acc ++ [x]) []
+
+/-- `eqlUniq` を、書き換えできる String は中身で比べて行う（残すのは最初に出たオブジェクトそのもの）。 -/
+def refUniq? (h : Heap) (xs : List Value) : Option (List Value) :=
+  if eqlSetOk [xs.map (strDeref h)] then
+    some ((xs.foldl (fun (acc : List Value × List Value) x =>
+      let y := strDeref h x
+      if eqlMem acc.2 y then acc else (acc.1 ++ [x], acc.2 ++ [y])) ([], [])).1)
+  else none
 
 /-- `ary & other`（`rb_ary_and`）: `ary` の要素のうち `other` にもあるものを、重なりを除いて順に。 -/
 def eqlAnd (xs ys : List Value) : List Value := eqlUniq (xs.filter (eqlMem ys))
@@ -8793,7 +8810,9 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
     if eqlSetOk [xs] then
       let ys := eqlUniq xs
       if ys.length = len then (.ok .nil, st) else (.ok self, put ys)
-    else oom "Array#uniq! with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
+    else match refUniq? st.heap xs with
+    | some ys => if ys.length = len then (.ok .nil, st) else (.ok self, put ys)
+    | none => oom "Array#uniq! with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
   -- 入れ子の配列（`flatten`・`flatten!`・`assoc`・`rassoc`・`transpose`・`product`）
   | "flatten", [] =>
     match arrFlat h (h.length + 1) (-1) xs with
@@ -8882,7 +8901,9 @@ def arraySendRest (mode : IntMode) (a : Nat) (xs : List Value) (f : String) (vs 
   | "intersection", [] => allocO "Array" (.arr xs) st
   | "union", [] =>
     if eqlSetOk [xs] then allocO "Array" (.arr (eqlUniq xs)) st
-    else oom "Array#union with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
+    else match refUniq? st.heap xs with
+    | some ys => allocO "Array" (.arr ys) st
+    | none => oom "Array#union with an element other than Integer, String, Symbol, nil, true, false or a non-NaN Float"
   | f, vs => arySliceO a xs f vs st mode
 
 /-- 配列のメソッドのうち `arraySendO` の場合分けの後に調べるもの（`first(n)`・`last(n)`）。ほかは `arraySendRest`。 -/
@@ -8953,6 +8974,11 @@ local macro "arraySendBody%" : term => `(
       | .ok v => (.ok v, st)
       | .error e => joinObjsO xs sep st (byteJoinO (xs.map (strDeref st.heap)) (some (.str sep)) e st)
     | "join", [.ref "String" b] =>
+      match strGetF st.heap b with
+      | some sep => match arrJoin (xs.map (strDeref st.heap)) sep with
+        | .ok v => (.ok v, st)
+        | .error e => joinObjsO xs sep st (byteJoinO (xs.map (strDeref st.heap)) (some (.str sep)) e st)
+      | none =>
       byteJoinO (xs.map (strDeref st.heap)) (some (.ref "String" b)) (.outOfModel "Array#join with this separator") st
     -- Array#take_while・drop_while の最後の切り出し（`rb_ary_subseq`。Ruby からは呼べない名前）
     | "%take", [.int i] => allocO "Array" (.arr (xs.take i.toNat)) st
@@ -18621,12 +18647,16 @@ def byteCat? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) (w : Value) : Op
     match e with
     | .binary =>
       if 0 ≤ n ∧ n < 256 then some (.ok (.binary, bs ++ [n.toNat]))
-      else if -(2 ^ 31) ≤ n ∧ n < 2 ^ 31 then some (.error (.exc "RangeError" s!"{n} out of char range"))
+      else if -(2 ^ 62) ≤ n ∧ n < 2 ^ 62 then some (.error (.exc "RangeError" s!"{n} out of char range"))
       else none
     | .utf8 =>
       if 0 ≤ n ∧ n < 128 then some (.ok (.utf8, bs ++ [n.toNat]))
       else if (u ∨ bytesAscii bs = false) ∧ ((128 ≤ n ∧ n < 0xD800) ∨ (0xE000 ≤ n ∧ n < 0x110000)) then
         some (.ok (.utf8, bs ++ strBytes (String.singleton (Char.ofNat n.toNat))))
+      else if (u ∨ bytesAscii bs = false) ∧ 0xD800 ≤ n ∧ n < 0xE000 then
+        some (.error (.exc "RangeError" s!"invalid codepoint 0x{String.ofList ((Nat.toDigits 16 n.toNat).map Char.toUpper)} in UTF-8"))
+      else if (u ∨ bytesAscii bs = false) ∧ ((-(2 ^ 62) ≤ n ∧ n < 0) ∨ (0x110000 ≤ n ∧ n < 2 ^ 62)) then
+        some (.error (.exc "RangeError" s!"{n} out of char range"))
       else none
   | w =>
     match strView? h w with
@@ -18634,6 +18664,20 @@ def byteCat? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) (w : Value) : Op
       | some g => .ok (g, bs ++ cs)
       | none => .error (.exc "Encoding::CompatibilityError" (encClashMsg e f)))
     | none => none
+
+/-- CRuby は、UTF-8 の文字列に足す番号 4294967294・4294967295 を、C の `unsigned int` で見て「番号にならない文字」の文にする（ほかの大きい番号と、
+Spinel は範囲の外の文）。足す前の文字列が US-ASCII かもしれなければ（`u` でなく、ASCII だけ）、文がわからないので意味論の対象外。 -/
+def uintCodeErr (mode : IntMode) (u : Bool) (e : StrEnc) (bs : List Nat) (ws : List Value) (x : Error) : Error :=
+  let hex := match x with
+    | .exc "RangeError" "4294967294 out of char range" => some "0xFFFFFFFE"
+    | .exc "RangeError" "4294967295 out of char range" => some "0xFFFFFFFF"
+    | _ => none
+  match mode, hex with
+  | .cruby, some c =>
+    if e = .utf8 ∧ (u ∨ bytesAscii bs = false) then .exc "RangeError" s!"invalid codepoint {c} in UTF-8"
+    else if e = .binary ∧ ws.length = 1 then x
+    else .outOfModel s!"String#<< of the codepoint {c} on a String that may be US-ASCII"
+  | _, _ => x
 
 /-- `byteCat?` を引数の並びに順に使う。 -/
 def byteCats? (u : Bool) (h : Heap) (e : StrEnc) (bs : List Nat) : List Value → Option (Except Error (StrEnc × List Nat))
@@ -18732,8 +18776,8 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
   | "<<", [_] | "concat", _ =>
     match byteCats? u st.heap e bs ws with
     | some (.ok (g, cs)) => byteSetO a g cs st
-    | some (.error x) => (.error x, st)
-    | none => oom
+    | some (.error x) => (.error (uintCodeErr mode u e bs ws x), st)
+    | none => (.error (uintCodeErr mode u e bs ws err), st)
   | "append_as_bytes", ws =>
     match byteRaws? st.heap ws with
     | some cs => if known cs then byteSetO a e (bs ++ cs) st else oom
@@ -18794,6 +18838,17 @@ def byteMutO (u : Bool) (a : Nat) (e : StrEnc) (bs : List Nat) (f : String) (ws 
     | .outOfModel _, some x => (.error x, st)
     | _, _ => oom
 
+/-- Spinel モードで、ASCII だけの文字列がいつも UTF-8 か（docs/decisions/2027-01-01-string-sharing.md）。Spinel は US-ASCII の String を持たないので、
+ASCII-8BIT の String を文字列として持ちうる呼び出しのないプログラム（`harness/ast.rb` の `binary_text?`）は、はじめに
+`nil.%conv("%ascii_utf8")` で印を置く。 -/
+def asciiUtf8 (mode : IntMode) (h : Heap) : Bool :=
+  match mode with
+  | .cruby => false
+  | .spinel => h.any (fun o => match o with | .const "%ascii_utf8" _ => true | _ => false)
+
+/-- 計算した ASCII だけの文字列が、CRuby で US-ASCII のことがあるプログラムか（`harness/ast.rb` が置く印）。 -/
+def anyAscii (h : Heap) : Bool := h.any (fun o => match o with | .const "%ascii_any" _ => true | _ => false)
+
 /-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。読む前の引数 `raw` は `[]=` の値に使う。引数 `ws` は中身を読んである
 （`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
 def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) (mode : IntMode := .cruby) : Outcome Value :=
@@ -18801,20 +18856,20 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
   -- バイト列の String を足すと、バイト列の String になることがある（`byteMutO`）
   | "<<", [w] => match strPiece w with
     | .ok t => strSetO a (s ++ t) st
-    | .error e => byteMutO false a .utf8 (strBytes s) f [w] e st mode
+    | .error e => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [w] e st mode
   | "concat", ws => match strPieces ws with
     | .ok t => strSetO a (s ++ t) st
-    | .error e => byteMutO false a .utf8 (strBytes s) f ws e st mode
+    | .error e => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f ws e st mode
   | "prepend", ws => match strArgs ws with
     | some t => strSetO a (t ++ s) st
-    | none => byteMutO false a .utf8 (strBytes s) f ws (argMiss "String" "prepend" ws "String#prepend of a value that is not a String (TypeError)") st mode
+    | none => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f ws (argMiss "String" "prepend" ws "String#prepend of a value that is not a String (TypeError)") st mode
   | "replace", [.str t] => strSetO a t st
   | "replace", [.ref "String" b] =>
-    byteMutO false a .utf8 (strBytes s) f [.ref "String" b] (.outOfModel "String#replace with this String") st mode
+    byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [.ref "String" b] (.outOfModel "String#replace with this String") st mode
   -- docs/decisions/2026-12-24-byte-literals.md: 作り方から UTF-8 だと言える String（`harness/string_encoding.rb`）の
   -- `<<`・`append_as_bytes`・`setbyte` を読んだ形
   | "%utf8", .str g :: ws => byteMutO true a .utf8 (strBytes s) g ws (strMutErr g ws) st mode
-  | "setbyte", ws => byteMutO false a .utf8 (strBytes s) f ws (argMiss "String" f ws "String#setbyte that makes an ASCII-only String non-ASCII") st mode
+  | "setbyte", ws => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f ws (argMiss "String" f ws "String#setbyte that makes an ASCII-only String non-ASCII") st mode
   | "clear", [] => strSetO a "" st
   -- `insert(i, t)`: i 文字目の前に t を入れる。負の i は末尾から数えて、その文字の後ろに入れる（-1 は末尾）
   | "insert", [.int i, .str t] => match strInsertPos s.length i with
@@ -18880,17 +18935,21 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | _, _ => (r, st1)
   -- docs/decisions/2026-12-13-string-misc.md: `s[i] = t` などは、代入した値（読む前の引数 `raw` の最後）を返す
   | "insert", [.int i, .ref "String" b] =>
-    byteMutO false a .utf8 (strBytes s) f [.int i, .ref "String" b] (.outOfModel "String#insert of this String") st mode
+    byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [.int i, .ref "String" b] (.outOfModel "String#insert of this String") st mode
   | "[]=", [w, .ref "String" b] =>
-    byteMutO false a .utf8 (strBytes s) f [w, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
+    byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [w, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
   | "[]=", [w, l, .ref "String" b] =>
-    byteMutO false a .utf8 (strBytes s) f [w, l, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
+    byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [w, l, .ref "String" b] (.outOfModel "String#[]= with this String") st mode
   | "[]=", ws => match strAsetE s ws mode with
     | .ok t => (.ok (raw.getLast?.getD .nil), st.setHeap a (.strBuf t))
     | .error e => (.error e, st)
   | "append_as_bytes", ws => match strBytesJoin ws with
-    | .ok t => strSetO a (s ++ t) st
-    | .error e => byteMutO false a .utf8 (strBytes s) f ws e st mode
+    -- CRuby の `3.to_s` などは US-ASCII で、ASCII でないバイトを足すと壊れた String になる
+    | .ok t =>
+      if mode = .cruby ∧ isAscii s = true ∧ isAscii t = false ∧ (s ≠ "" ∨ anyAscii st.heap = true) then
+        (.error (.outOfModel "String#append_as_bytes of non-ASCII bytes to an ASCII-only String (UTF-8 or US-ASCII)"), st)
+      else strSetO a (s ++ t) st
+    | .error e => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f ws e st mode
   -- 意味論の文字列はいつも正しい UTF-8 なので、`encode!`（引数なしか `"UTF-8"`）・`scrub!` は書き換えずに自分を返す
   | "encode!", [] | "encode!", [.str "UTF-8"] | "scrub!", [] | "scrub!", [_] => (.ok (.ref "String" a), st)
   -- docs/decisions/2026-12-19-byte-strings.md: `force_encoding` は自分のエンコーディングを書き換える。ASCII-8BIT にすると
@@ -18901,7 +18960,7 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | some .binary => (.ok (.ref "String" a), st.setHeap a (.byteStr .binary (strBytes s)))
     | none => forceEncO a (strBytes s) (.str n) st
   | "force_encoding", [v] => forceEncO a (strBytes s) v st
-  | "encode!", [v] => byteMutO false a .utf8 (strBytes s) f [v] (.outOfModel "String#encode! with this argument") st mode
+  | "encode!", [v] => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f [v] (.outOfModel "String#encode! with this argument") st mode
   | "%mut", [] => (.ok (.bool true), st)
   -- docs/decisions/2026-12-22-unicode-normalize.md: 正規化した中身に置き換えて、いつも自分を返す（`replace(normalize(self, form))`）
   | "unicode_normalize!", ws => match normFormE s ws with
@@ -19003,6 +19062,8 @@ def intChrO (n : Int) (enc : Option Value) (st : St) (mode : IntMode := .cruby) 
         else (.error (chrRangeErr mode n), st)
       | some .utf8 =>
         if 0 ≤ n ∧ n < 128 then liftE st (intChr n mode)
+        else if mode = .cruby ∧ 2 ^ 32 - 2 ≤ n ∧ n < 2 ^ 32 then
+          (.error (.exc "RangeError" s!"invalid codepoint {codeHex n} in UTF-8"), st)
         else if n < 0 ∨ 0x110000 ≤ n then
           (.error (chrRangeErr mode n), st)
         else if 0xD800 ≤ n ∧ n < 0xE000 then
@@ -19570,6 +19631,13 @@ def setTableAddr (h : Heap) (v : Value) : Option Nat :=
   | .ref "Set" a => setHashAddr h a
   | _ => none
 
+/-- 凍結しても、書き換えるメソッドがなく、`frozen?` のほかは変わらないクラス（docs/decisions/2027-01-01-string-sharing.md）。 -/
+def markFrozen : List String := ["Proc", "Method", "Thread::Mutex"]
+
+/-- `v` を凍結したときに置いた印があるか。 -/
+def frozenMark (h : Heap) (v : Value) : Bool :=
+  h.any (fun o => match o with | .const "%froze" w => decide (w = v) | _ => false)
+
 /-- Set の `freeze`（ほかの値は意味論の対象外）。 -/
 def freezeSetO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
   match setTableAddr st.heap v with
@@ -19578,7 +19646,10 @@ def freezeSetO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
     | some (.frozen _ _) => (.ok v, st)
     | some o => (.ok v, st.setHeap c (.frozen o msgs))
     | none => (.error danglingError, st)
-  | none => (.error (.outOfModel s!"freeze of an instance of {v.className}"), st)
+  -- 書き換える状態を持たない Proc など: 中身は包まず、凍結したことの印を別に置く
+  | none =>
+    if markFrozen.contains v.className then (.ok v, if frozenMark st.heap v then st else { st with heap := st.heap ++ [.const "%froze" v] })
+    else (.error (.outOfModel s!"freeze of an instance of {v.className}"), st)
 
 /-- Enumerator が、作ったときに覚えたものだけを持つか（`next` や `size` で覚えたものがない）。 -/
 def enumrMadeVars : List String := ["@%recv", "@%meth", "@%arg", "@%as", "@%form", enumrVis, enumrUnsized]
@@ -19621,7 +19692,7 @@ def freezeO (msgs : Bool) (v : Value) (st : St) : Outcome Value :=
   | .exc _ _ _ => (.error (.outOfModel "freeze of an exception"), st)
   | v => (.ok v, st)
 
-/-- 作ったときに凍結していなくて、`freezeO` が対象外にするクラス。 -/
+/-- 作ったときに凍結していなくて、凍結したことが `frozenMark` の印でわかる（または `freezeO` が対象外にする）クラス。 -/
 def neverFrozen : List String :=
   ["Proc", "Method", "Enumerator", "Thread::Mutex", "Thread::Queue", "Enumerator::Chain", "Enumerator::Product", "Enumerator::Yielder"]
 
@@ -19639,7 +19710,7 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     | some o =>
       if isDataH st.heap c then (.ok (.bool true), st)
       -- `freezeO` はこれらを対象外で止めるので、ここに来るのは凍結していないもの
-      else if neverFrozen.contains c then (.ok (.bool false), st)
+      else if neverFrozen.contains c then (.ok (.bool (frozenMark st.heap v)), st)
       else if (match o with
           | .arr _ => c == "Array"
           | .hash _ _ _ => c == "Hash"
@@ -19652,8 +19723,8 @@ def frozenQO (v : Value) (st : St) : Outcome Value :=
     | none => (.error danglingError, st)
   | .obj c _ =>
     if c == "Rational" || c == "Complex" || isDataH st.heap c then (.ok (.bool true), st)
-    -- クラスの値を凍結すると `freezeO` が対象外で止まるので、ここに来るのは凍結していないもの
-    else if c == "Class" then (.ok (.bool false), st)
+    -- クラスの値を凍結すると、`freezeO` が対象外で止まるか、印が残る
+    else if c == "Class" then (.ok (.bool (frozenMark st.heap v)), st)
     else (.error (.outOfModel s!"frozen? of an instance of {c}"), st)
   | .exc _ _ _ => (.ok (.bool false), st)
   | v => (.error (.outOfModel s!"frozen? of a {v.className} without identity"), st)
@@ -19910,6 +19981,17 @@ def classNewO (c : String) (vs : List Value) (st : St) : Outcome Value :=
 `x.g(...)` の値を `nil.%conv("%made", "g", x, 値)` に包み、ここで、CRuby と Spinel が返すのと同じ性質の String にする。表の行は
 `harness/object_identity_check.rb` が CRuby・Spinel と突き合わせる。 -/
 
+/-- 例外の文にする値 `v`。例外は中身を写して持つので、書き換えできる String は後で書き換えられない形にして、中身を返す
+（凍結を調べるのと書き換えるのは意味論の対象外。`isByteLit`）。 -/
+def excTextO (v : Value) (st : St) : Outcome Value :=
+  match v with
+  | .ref "String" a =>
+    match st.heap[a]? with
+    | some (.strBuf s) => (.ok (.str s), st.setHeap a (.frozen (.frozen (.byteStr .utf8 (strBytes s)) true) true))
+    | some (.frozen (.strBuf s) _) => (.ok (.str s), st)
+    | _ => (.ok v, st)
+  | v => (.ok v, st)
+
 /-- 組み込みのメソッドが返す String の性質。 -/
 inductive StrMade where
   /-- 書き換えできる新しい String -/
@@ -19936,7 +20018,7 @@ def strMade (mode : IntMode) (g : String) (x : Value) (s : String) : StrMade :=
     else if ["inspect", "[]", "slice"].contains g ∨ strFreshNames.contains g then .fresh else .unknown
   | .bool _ => if g = "to_s" ∨ g = "inspect" then kind "value" else .unknown
   | .nil => if g = "to_s" then kind "value" else if g = "inspect" then .fresh else .unknown
-  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format"].contains g then .fresh else .unknown
+  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format", "slice!"].contains g then .fresh else .unknown
   | .obj "Class" _ => if g = "name" then kind "name" else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
   | .obj "Encoding" _ => if g = "name" then .unsure else .unknown
   | .obj "MatchData" _ =>
@@ -19962,6 +20044,11 @@ def strMadeO (m : StrMade) (s : String) (st : St) : Outcome Value :=
   | .unsure => unsureO s st
   | .unknown => (.ok (.str s), st)
 
+/-- `x.partition(p)`・`x.rpartition(p)` の値の要素 `xs` のうち、いつも新しい String になる位置か。p が String で見つかったときの真ん中は、
+p そのもの。見つからなければ `[x の写し, "", ""]`（`rpartition` は逆の並び）で、どれも新しい。 -/
+def partFresh (g : String) (x : Value) (xs : List Value) (i : Nat) : Bool :=
+  i ≠ 1 || (x ≠ .str "" && xs = (if g = "partition" then [x, .str "", .str ""] else [.str "", .str "", x]))
+
 /-- 配列 `xs` の String の要素を、それぞれ `strMade` の性質の String にする。 -/
 def madeElems (mode : IntMode) (g : String) (x : Value) : List Value → St → Outcome (List Value)
   | [], st => (.ok [], st)
@@ -19978,6 +20065,15 @@ def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value 
   match v with
   | .str s => strMadeO (strMade mode g x s) s st
   | .ref "Array" a =>
+    if g = "partition" ∨ g = "rpartition" then
+      match arrGetF st.heap a with
+      | some xs =>
+        let made := xs.zipIdx.foldl (fun (acc : List Value × List HeapObj) (y, i) => match y with
+          | .str s => if partFresh g x xs i then (acc.1 ++ [.ref "String" (st.heap.length + acc.2.length)], acc.2 ++ [.strBuf s]) else (acc.1 ++ [y], acc.2)
+          | _ => (acc.1 ++ [y], acc.2)) ([], [])
+        (.ok v, { st with heap := st.heap.set a (.arr made.1) ++ made.2 })
+      | none => (.ok v, st)
+    else
     match (if madeArrNames.contains g then arrGetF st.heap a else none), isFrozenAt st.heap a with
     | some xs, false => bindO (madeElems mode g x xs st) fun ys st1 => (.ok v, st1.setHeap a (.arr ys))
     | _, _ => (.ok v, st)
@@ -20064,6 +20160,21 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
   | "%conv", [.str "%made", .str g, x, v] => madeO mode g x v st
   -- 同一性を比べる `catch`・`throw` のタグ（`harness/ast.rb` の `tag_arg`）
   | "%conv", [.str "%tag", v] => (.ok v, st)
+  -- docs/decisions/2027-01-01-string-sharing.md: 値を読むだけの場所（`case` の対象、`%` の左辺）の String を、いまの中身にする
+  | "%conv", [.str "%deref", v] => (.ok (strDeref st.heap v), st)
+  -- クラスとモジュールを凍結した後に、その定数・クラスの変数・メソッドを変えないプログラム（`harness/ast.rb` の `class_freeze?`）
+  | "%conv", [.str "%freeze_class", v, .bool msgs] =>
+    match v with
+    | .obj "Class" _ => (.ok v, { st with heap := st.heap ++ [.const "%froze" v] })
+    | v => freezeO msgs v st
+  -- `Regexp`・`freeze`・`dup`・`clone` を書かないプログラムの Regexp はどれもリテラルで、凍結している
+  | "%conv", [.str "%frozen?re", v] =>
+    match v with
+    | .obj "Regexp" _ => (.ok (.bool true), st)
+    | v => frozenQO v st
+  | "%conv", [.str "%msg", v] => excTextO v st
+  | "%conv", [.str "%ascii_utf8"] => (.ok .nil, { st with heap := st.heap ++ [.const "%ascii_utf8" .nil] })
+  | "%conv", [.str "%ascii_any"] => (.ok .nil, { st with heap := st.heap ++ [.const "%ascii_any" .nil] })
   | "%conv", .str "%headless" :: hi :: vs => liftE st (headlessStepE hi vs)
   | "%conv", [.str "%throw", .ref "Array" a, t, v] =>
     match arrGet st.heap a with
@@ -20131,7 +20242,12 @@ def nilClassConvO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Ou
     | none => (.error (.outOfModel "superclass of a value that is not a class"), st)
   | "%conv", .str "%class_new" :: k :: args =>
     match classValOf? k with
-    | some c => classNewO c args st
+    | some c =>
+      match args with
+      | [.ref "String" a] =>
+        if (classAncestorsH st.heap c).contains "Exception" then bindO (excTextO (.ref "String" a) st) (fun m st1 => classNewO c [m] st1)
+        else classNewO c args st
+      | _ => classNewO c args st
     | none => (.error (.outOfModel "new of a value that is not a class"), st)
   | f, vs => nilIdentO mode f vs st
 
@@ -21287,7 +21403,7 @@ def inspectConvO (inv : String → List Value → St → Outcome Value) (v : Val
 
 /-- `instance_variables_to_inspect` の値 `v` を入れた、既定の表示の印。配列でも nil でもなければ TypeError。 -/
 def inspectOnlyO (v : Value) (st : St) : Outcome Value :=
-  match v with
+  match strDeref st.heap v with
   | .nil | .ref "Array" _ => (.ok (.obj "%inspect" [("only", v)]), st)
   | v => (.error (if v.isObj then .outOfModel "instance_variables_to_inspect that returns an object" else
       .exc "TypeError" s!"Expected #instance_variables_to_inspect to return an Array or nil, but it returned {v.className}"), st)
@@ -21802,6 +21918,8 @@ def strRefSendO (mode : IntMode) (inv : String → List Value → St → Outcome
     match f, strGet st.heap a, strGetF st.heap a with
     | "+@", none, some s => allocO "String" (.strBuf s) st
     | "+@", none, none => match st.heap[a]? with
+      -- 例外の文にした String（`excTextO`）は、凍結しているかがわからない
+      | some (.frozen (.frozen _ true) _) => (.error (.outOfModel "+@ of a String given to an exception"), st)
       | some (.frozen _ _) => match byteGet st.heap a with
         | some (e, bs) => allocO "String" (.byteStr e bs) st
         | none => (.ok (.ref "String" a), st)
@@ -22265,7 +22383,11 @@ def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (
     match f, vs, st.heap[a]? with
     | "to_proc", [], _ => (.ok (.ref "Proc" a), st)
     -- `eql?` は `==` と同じ（`proc { }` を書いた場所と環境が同じものだけ等しい。意味論では同じ番地のものだけ）
-    | "eql?", [w], _ => (.ok (.bool (w == .ref "Proc" a)), st)
+    | "eql?", [w], _ =>
+      if w ≠ .ref "Proc" a ∧ w.className = "Proc" ∧ procCopied st.heap then (.error (.outOfModel "eql? between Procs in a program that copied a Proc"), st)
+      else (.ok (.bool (w == .ref "Proc" a)), st)
+    -- docs/decisions/2027-01-01-string-sharing.md: 凍結していない写し。もとの Proc と `==` になるので、比べる形は対象外（`procCopied`）
+    | "dup", [], some o => allocO "Proc" o { st with heap := st.heap ++ [.const "%proc_dup" .nil] }
     | "lambda?", [], _ =>
       match procLambda? st.heap a with
       | some lam => (.ok (.bool lam), st)
@@ -24079,6 +24201,9 @@ def strRefAddrs (vs : List Value) : List Nat :=
     | .ref "String" a => some a
     | _ => none
 
+/-- 引数のパターンのうち、ブロックが書き換えうるもの（凍結した String とリテラルは除く）。 -/
+def strOpenPats (h : Heap) (vs : List Value) : List Nat := (strRefAddrs vs).filter (fun a => !isFrozenAt h a)
+
 /-- 正規表現の `scan` で、外側のメソッドが同じ String を読んでいないか（読んでいれば、書き換えは外側のメソッドにも見えなければならない）。 -/
 def scanKeeps (h : Heap) (a : Nat) (f : String) (vs : List Value) : Bool :=
   (f == "scan" || f == "%scan_blk" || f == "%scan_blks") && (vs.all (fun v => v.className == "Regexp")) && !strIsLocked h a
@@ -24089,11 +24214,21 @@ def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Na
   -- 凍結した String: 書き換えるメソッドはブロックを呼ぶ前に FrozenError、読むメソッドは書き換わらないので印をつけずに回す
   if isFrozenAt st.heap a then
     if ["gsub!", "%gsub_pack!", "sub!", "%gsub_blk!", "%sub_blk!"].contains f then (.error (frozenErr st.heap (.ref "String" a)), st)
-    else if (strRefAddrs vs).isEmpty then strMutRunO blk bound a s f vs st
+    else if (strOpenPats st.heap vs).isEmpty then strMutRunO blk bound a s f (vs.map (strDeref st.heap)) st
     else (.error (.outOfModel s!"String#{f} with a block on a frozen String and a mutable pattern"), st)
   else
-  strLockO (a :: strRefAddrs vs)
-    (strMutRunO (strLockBlk f a s (strRefAddrs vs) (strRelockBlk (scanKeeps st.heap a f vs) a s blk)) bound a s f (vs.map (strDeref st.heap))) st
+  strLockO (a :: strOpenPats st.heap vs)
+    (strMutRunO (strLockBlk f a s (strOpenPats st.heap vs) (strRelockBlk (scanKeeps st.heap a f vs) a s blk)) bound a s f (vs.map (strDeref st.heap))) st
+
+/-- バイト列の String（番地 `a`）を区切り `p` で分けた、新しい String の並び。 -/
+def byteSplit? (a : Nat) (p : Value) (st : St) : Option (Outcome (List Value)) :=
+  match byteGet st.heap a, (match p with | .str _ | .ref "String" _ => true | _ => false) with
+  | some (e, bs), true =>
+    some (match byteSendO .cruby a e bs "%fresh" [.str "split", strDeref st.heap p] st with
+    | (.ok (.ref "Array" b), st1) => (.ok ((arrGet st1.heap b).getD []), st1)
+    | (.ok _, _) => (.error danglingError, st)
+    | (.error x, st1) => (.error x, st1))
+  | _, _ => none
 
 /-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
 呼んだときの中身を回し、`each_byte`・`bytes` はいまの中身を読みながら回す。`each_codepoint`・`codepoints` は、呼んだときの中身が
@@ -24148,6 +24283,15 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     match byteCharItems a st with
     | some (cs, st1) => catchBrkO (blockLoop blk (itemNext cs) 0 bound st1) (fun _ st' => (.ok (.ref "String" a), st'))
     | none => (.error (.outOfModel "String#each_char of a byte String"), st)
+  -- docs/decisions/2027-01-01-string-sharing.md: バイト列の String の `split(区切り) { }`。ブロックが受け手を書き換えたら対象外
+  | "split", [p], none =>
+    match byteSplit? a p st with
+    | some (.ok xs, st1) =>
+      catchBrkO (blockLoop blk (itemNext xs) 0 bound st1) fun _ st2 =>
+        if byteGet st2.heap a = byteGet st.heap a then (.ok (.ref "String" a), st2)
+        else (.error (.outOfModel "String#split whose block modifies the receiver"), st2)
+    | some (.error x, st1) => (.error x, st1)
+    | none => (.error (.outOfModel "String#split with a block on a mutable String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前

@@ -52,7 +52,7 @@ theorem guest_name_given (ms : Methods) (hf : ms.find? "guest_name?" = some Defa
     (st2 := { st with env := [("shown", .ref "String" a), ("name", .ref "String" a)] })
     (v := .bool false) hf rfl (by
       rw [DefaultName.Code.«guest_name?_eq»]
-      simp [DefaultName.Code.«guest_name?», DefaultName.«guest_name?», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, Value.truthy, Env.set, ha, hd])
+      simp [DefaultName.Code.«guest_name?», DefaultName.«guest_name?», rubym, orM, bindO, strLit, evalStr, liftE, dispatch, dispatchO, convO, convKind, convUserObj, convToARecv, nilConvO, frozenQO, Value.truthy, Env.set, ha, hd, show "String" ∉ neverFrozen by decide])
   rw [h]
 
 end SpinelSem.Specs.DefaultName

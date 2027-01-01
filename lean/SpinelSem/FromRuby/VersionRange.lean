@@ -137,7 +137,7 @@ def Range__sr_v.«first» : MethodDef where
 def Range__sr_v.«__sr_count» : MethodDef where
   name := "__sr_count"
   params := ["n", "m"]
-  body := (.seq (.ite (.isA (.var "n") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "n") "Integer") .nil (.send .nil "%oom:first(n) of a Range with a value other than an Integer" [])) (.seq (.ite (.opCall .lt (.var "n") (.int 0)) (.raiseC "ArgumentError" (.var "m")) .nil) (.var "n"))))
+  body := (.seq (.ite (.isA (.var "n") "NilClass") (.raiseC "TypeError" (.str "no implicit conversion from nil to integer")) .nil) (.seq (.ite (.isA (.var "n") "Integer") .nil (.send .nil "%oom:first(n) of a Range with a value other than an Integer" [])) (.seq (.ite (.opCall .lt (.var "n") (.int 0)) (.raiseC "ArgumentError" (.send .nil "%conv" [(.str "%msg"), (.var "m")])) .nil) (.var "n"))))
 
 /-- `class Range__sr_v` の `def last(*n)` -/
 def Range__sr_v.«last» : MethodDef where
@@ -289,7 +289,7 @@ def program : Program := [
   .expr (.pOut [(.call "__sr_range" [(.var "low"), .nil, (.bool false)]), (.send (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)]) "max" []), (.call "__sr_range_clamp" [(.new "Version" [(.int 9)]), (.call "__sr_range" [(.var "low"), (.var "high"), (.bool false)])])]),
   .expr (.assign "label" (.send (.str "a") "%str_new" [])),
   .expr (.send (.var "label") "<<" [(.str "x")]),
-  .expr (.pOut [(.send (.call "__sr_range" [(.var "label"), (.str "bb"), (.bool false)]) "first" [(.int 3)])]),
+  .expr (.pOut [(.send (.call "__sr_range" [(.var "label"), (.send .nil "%conv" [(.str "%str_lit"), (.str "bb")]), (.bool false)]) "first" [(.int 3)])]),
   .expr (.pOut [(.send (.call "__sr_range" [(.sym "low"), (.sym "new"), (.bool false)]) "cover?" [(.sym "mid")]), (.send (.call "__sr_range" [(.sym "low"), (.sym "new"), (.bool false)]) "cover?" [(.sym "old")])])]
 
 end SpinelSem.FromRuby.VersionRange
@@ -672,7 +672,7 @@ def Range__sr_v.«__sr_count» (call : Callee) : RubyM Value := do
       dispatch call .nil "%oom:first(n) of a Range with a value other than an Integer" []
     )
   let _ ← if (← binopM call .lt (← var "n") (← lit 0)).truthy then (do
-      raiseCM "ArgumentError" (← var "m")
+      raiseCM "ArgumentError" (← dispatch call .nil "%conv" [← strLit "%msg", ← var "m"])
     ) else (do
       pure .nil
     )

@@ -51,7 +51,7 @@ def program : Program := [
   .defn «twice»,
   .defn «same_ab?»,
   .expr (.assign "s" (.send (.str "") "%str_new" [])),
-  .expr (.sendBlock (.int 3) "times" [] ["i"] ["i"] (.send (.var "s") "<<" [(.send (.var "i") "to_s" [])])),
+  .expr (.sendBlock (.int 3) "times" [] ["i"] ["i"] (.send (.var "s") "<<" [(.send (.var "i") "%fresh" [(.str "to_s")])])),
   .expr (.call "grow" [(.var "s")]),
   .expr (.pOut [(.var "s")]),
   .expr (.assign "t" (.var "s")),
@@ -66,8 +66,8 @@ def program : Program := [
   .expr (.puts [(.var "s")]),
   .expr (.puts [(.var "d")]),
   .expr (.puts [(.binop .eq (.var "s") (.var "d"))]),
-  .expr (.puts [(.call "wrap" [(.str "a")])]),
-  .expr (.puts [(.call "render" [(.arr [(.str "a"), (.str "b")])])]),
+  .expr (.puts [(.call "wrap" [(.send .nil "%conv" [(.str "%str_lit"), (.str "a")])])]),
+  .expr (.puts [(.call "render" [(.arr [(.send .nil "%conv" [(.str "%str_lit"), (.str "a")]), (.send .nil "%conv" [(.str "%str_lit"), (.str "b")])])])]),
   .expr (.puts [(.call "letters" [(.int 5)])]),
   .expr (.assign "n" (.send (.str "n") "%str_new" [])),
   .expr (.assign "arr" (.arr [(.var "n")])),
@@ -87,11 +87,11 @@ def program : Program := [
   .expr (.puts [(.call "same_ab?" [(.send (.str "ab") "%str_new" [])])]),
   .expr (.send (.var "n") "clear" []),
   .expr (.pOut [(.send (.var "n") "empty?" [])]),
-  .expr (.pOut [(.arr [(.var "s"), (.var "n"), (.str "lit")])]),
+  .expr (.pOut [(.arr [(.var "s"), (.var "n"), (.send .nil "%conv" [(.str "%str_lit"), (.str "lit")])])]),
   .expr (.assign "u" (.send (.interp [(.str "u"), (.binop .add (.int 1) (.int 1))]) "%str_new" [])),
   .expr (.send (.var "u") "<<" [(.str "v")]),
   .expr (.puts [(.var "u")]),
-  .expr (.puts [(.send (.arr [(.var "s"), (.str "y"), (.var "u")]) "join" [(.str ",")])])]
+  .expr (.puts [(.send (.arr [(.var "s"), (.send .nil "%conv" [(.str "%str_lit"), (.str "y")]), (.var "u")]) "join" [(.str ",")])])]
 
 end SpinelSem.FromRuby.MutableString
 
