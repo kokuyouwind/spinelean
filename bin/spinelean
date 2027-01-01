@@ -106,6 +106,7 @@ end
 
 require_relative "../harness/runners"
 require_relative "../lib/spinelean/version"
+require_relative "../harness/class_world"
 require_relative "../harness/locate"
 require_relative "../harness/sem_cache"
 require_relative "../harness/spinelean_hints"
@@ -348,12 +349,30 @@ module Spinelean
     false
   end
 
+  # いまの読み方の AST。読めないか、意味論が受け付けない名前を使っていれば nil
+  def plain_program(file)
+    source = RequiredFiles.read(file)
+    prog = SpinelAst.program(source, file)
+    prog if SpineleanHints.reserved_members(source, prog).empty? && SpineleanHints.reopened_classes(prog).empty?
+  rescue SpinelAst::Unsupported
+    nil
+  end
+
+  # いまの読み方で動かないときだけ使う、クラスの表を使う読み方（harness/class_world.rb）の結果。最後まで動かなければ nil
+  def world_sem(file, mode, input)
+    prog = ClassWorld.program(RequiredFiles.read(file), input) or return
+    sem = sem_run(prog, mode)
+    sem if sem.settled?
+  end
+
   # run: CRuby・Spinel・意味論（両モード）で実行して比べる。不一致・fuel 切れ・Spinel でコンパイルできないときは終了ステータス 1。
   # 意味論の対象外は不一致にしない（意味論が挙動を定めないだけ）が、理由と止まった場所を出す。
   # `# argv:`・`# input:` の行（harness/program_input.rb）があれば、行ごとにその入力で動かす
   def run_all(file)
     version = RequiredFiles.stamp(file)
-    prog = read_program(file, file)
+    prog = plain_program(file)
+    # どちらの読み方でも動かなければ、読めないところを知らせて終わる
+    read_program(file, file) if prog.nil? && ProgramInput.lines(file).none? { |i| world_sem(file, "cruby", i) }
     FileUtils.mkdir_p(BUILD)
     lines = ProgramInput.lines(file)
     ok = lines.map do |input|
@@ -367,7 +386,16 @@ module Spinelean
   def run_with(file, prog, input)
     c = run_cruby(file, input:, timeout: 60)
     s = run_spinel(file, BUILD, input:, timeout: 60)
-    lc, ls = %w[cruby spinel].map { sem_locate(file, prog, _1, input, file) }
+    worlds = []
+    lc, ls = %w[cruby spinel].map do |mode|
+      sem = sem_locate(file, prog, mode, input, file) if prog
+      next sem if sem && sem.exc != "LeanOutOfModel"
+
+      world = world_sem(file, mode, input)
+      worlds << mode_label(mode) if world
+      world || sem || Sem.new(mode:, status: 1, exc: "LeanOutOfModel", stdout: "", reason: "このモードでは読めない")
+    end
+    puts "#{worlds.join('と')}は、クラスの表を使う読み方で動かした（定理はまだ作れない）" if worlds.any?
     { "CRuby" => c, "Spinel" => s, "Lean(cruby)" => lc, "Lean(spinel)" => ls }.each do |k, v|
       puts format("%-16s exit=%-3s exc=%-18s stdout=%s", k, v.status, v.exc.inspect, v.stdout.inspect)
     end

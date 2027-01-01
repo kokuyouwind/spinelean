@@ -36,6 +36,12 @@ module WorldReader
     end
     result = Prism.parse(src)
     raise Unsupported, "a syntax error" unless result.success?
+    # Prism は受け付けるが、CRuby がコンパイルのときに断る形（ブロックの中の `retry` など）。動かさずに確かめる
+    begin
+      RubyVM::InstructionSequence.compile(src)
+    rescue SyntaxError
+      raise Unsupported, "a syntax error"
+    end
     Reader.new(result, mutable, at).program
   end
 

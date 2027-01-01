@@ -1363,6 +1363,8 @@ spinelean-smoke-ro: $(LEAN_DEP)
 	done
 	$(CRUBY) bin/spinelean run tests/spinelean/cruby_out_of_model.rb > /dev/null
 	$(CRUBY) bin/spinelean run tests/spinelean/rewrites.rb > /dev/null
+	# いまの読み方では動かないファイルは、クラスの表を使う読み方で動かす
+	$(CRUBY) bin/spinelean run tests/spinelean/enumerable.rb | grep -q 'クラスの表を使う読み方で動かした'
 	$(CRUBY) harness/locate_check.rb
 
 # Specs/ の生成部分と targets.txt を読む（check-static に入れる）
