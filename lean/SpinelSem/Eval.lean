@@ -18722,12 +18722,13 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
       let ask : WStep := match wFind w "respond_to_missing?" (w.mroOf v) with
         | .meth _ _ => wEval [v, .sym g, .bool all] (.notOp (.notOp (wSendE (wV 0) "respond_to_missing?" [wV 1, wV 2]))) st
         | _ => wOk (.bool false) st
+      if g = "new" && classValOf? v == some (worldPre ++ "Data") then wOk (.bool false) st else
       match wFind w g (w.mroOf v) with
       | .meth d _ => if all || d.vis == "public" then wOk (.bool true) st else ask
       | .builtin _ =>
         if w.root (w.realClass v) = "Complex" && (wCoreOwn "Numeric" g || wCmpNames.contains g) then wOom s!"Complex#respond_to? of {g}" st else
         if classValOf? v = some "Kernel" && coreObjectPrivate.contains g then wOom s!"Kernel.respond_to? of {g}" st else
-        if ["new", "allocate"].contains g && (match classValOf? v with | some c => ["Integer", "Float", "Symbol", "NilClass", "TrueClass", "FalseClass", "Rational", "Complex"].contains (w.root c) | none => false) then wOk (.bool false) st else
+        if (match classValOf? v with | some c => (if g = "new" then ["Integer", "Float", "Symbol", "NilClass", "TrueClass", "FalseClass", "Rational", "Complex", "Method", "UnboundMethod"] else if g = "allocate" then ["Rational", "Complex", "Module"] else []).contains (w.root c) | none => false) then wOk (.bool false) st else
         let priv := ((classValOf? v).isSome && ["module_function", "refine", "append_features", "prepend_features", "extend_object"].contains g) || (coreObjectPrivate.contains g && !((coreTable (w.root (w.realClass v))).getD []).contains g) || ((classValOf? v).isSome && coreClassPrivate.contains g)
         if all || !priv then wOk (.bool true) st else ask
       | .missing =>
