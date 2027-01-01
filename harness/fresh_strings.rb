@@ -210,7 +210,7 @@ module FreshStrings
     when "interp" then true
     when "binop", "op_call"
       (%w[+ *].include?(n[:op]) && (stringish?(n[:lhs]) || stringish?(n[:rhs]))) || formatted?(n)
-    when "send" then n[:name] == "%format" || joined?(n)
+    when "send" then n[:name] == "%format" || joined?(n) || (n[:name] == "%conv" && %w[%root_inspect %root_to_s].include?(n[:args][0][:v]))
     # `format` を書き換えた関数（harness/source_rewrite_format.rb）の結果も、つないで作った新しい String
     when "call" then %w[__sr_format __sr_format_all __sr_re_escape].include?(n[:name])
     else false

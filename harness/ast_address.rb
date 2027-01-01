@@ -16,12 +16,12 @@ module SpinelAst
 
   def address_text?(root)
     text = @growth_source.b
-    return false if @class_names.empty? || !(text.match?(ADDRESS_TEXT) || text.match?(/\b(?:to_s|inspect)\s*(?:\.|[!=]=|=~)/n))
+    return false if @class_names.empty? || !(text.match?(ADDRESS_TEXT) || text.match?(/\b(?:to_s|inspect)\s*(?:\.|\[|[!=]=|=~)/n))
 
     find_nodes(root, Prism::StringNode, Prism::RegularExpressionNode, Prism::CallNode) { |n|
       next n.unescaped.b.match?(ADDRESS_TEXT) && text.include?(n.unescaped.b) unless n.is_a?(Prism::CallNode)
 
-      ADDRESS_FREE.include?(n.name) && (r = n.receiver).is_a?(Prism::CallNode) && %i[to_s inspect].include?(r.name) && r.arguments.nil?
+      (ADDRESS_FREE.include?(n.name) || n.name == :[]) && (r = n.receiver).is_a?(Prism::CallNode) && %i[to_s inspect].include?(r.name) && r.arguments.nil?
     }.any?
   end
 end

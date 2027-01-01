@@ -100,12 +100,18 @@ module SourceRewrite
 
         descendants(d).drop(1).none? do |x|
           case x
-          when Prism::CallNode then (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && known_name?(x.name) && !%i[public_send].include?(x.name)
+          when Prism::CallNode then (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && ((known_name?(x.name) && !%i[public_send].include?(x.name)) || prints_as_self?(x.name))
           when Prism::DefNode, Prism::SuperNode, Prism::ForwardingSuperNode then true
           else x.class.name.match?(/::(?:InstanceVariable|ClassVariable)/)
           end
         end
       end
+    end
+
+    # トップレベルのメソッドで、ソケットを self にして呼ぶと、中の `puts` などが IO のメソッドになるか
+    def prints_as_self?(name)
+      tops = @root.statements.body.grep(Prism::DefNode)
+      tops.any? { |d| d.name == name } && tops.any? { |d| descendants(d).any? { |x| x.class.name.match?(/::InstanceVariable/) || (x.is_a?(Prism::CallNode) && (x.receiver.nil? || x.receiver.is_a?(Prism::SelfNode)) && IO.method_defined?(x.name) && !Object.method_defined?(x.name)) } }
     end
 
     # NUMERIC に当たるのが `[1, 2].pack("nn")` だけか

@@ -12,9 +12,12 @@ module SourceRewrite
     module_function
 
     # 受け手 recv・位置の引数 front・キーワードの Hash の変数 h で呼ぶ式の、クラスごとの枝。front の数は決まっていること
-    def arms(root, nodes, recv, front, h)
-      records(root, nodes).map { |name, (base, members)| "#{recv} == #{name} ? #{base == :Data ? data(name, members, front, h) : struct(name, members, front, h)} : " }.join
+    # 呼び出し call より後ろで作るクラスは、まだないかもしれない
+    def arms(root, nodes, recv, front, h, call)
+      records(root, nodes).map { |name, (base, members)| "#{"defined?(#{name}) && " if made_at(root, name) > call.location.start_offset}#{recv} == #{name} ? #{base == :Data ? data(name, members, front, h) : struct(name, members, front, h)} : " }.join
     end
+
+    def made_at(root, name) = root.statements.body.find { _1.is_a?(Prism::ConstantWriteNode) && _1.name == name }.location.start_offset
 
     # トップレベルで1度だけ、メンバーの名前を並べて作り、開き直さないクラス。名前から [:Struct か :Data, メンバー]
     def records(root, nodes)
