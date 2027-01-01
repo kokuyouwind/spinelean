@@ -449,6 +449,8 @@ module FreshStrings
       return { t: "send", recv: n[:recv], name: "%str_new", args: [] } if @wide && n[:name] == "+@" && n[:args].empty? && !@added && !@user.include?("+@") && producer?(orig[:recv])
       return copy(n) if n[:name] == "+@" && n[:args].empty? && !@added && orig[:recv] && @flow.literal?(orig[:recv], scope)
 
+      # 書式の引数は、中身を読むだけ
+      n = n.merge(args: n[:args].map { text(_1) }) if n[:name] == "%format" && @wide && !@added && n[:args].none? { _1[:t] == "splat" }
       # `+(a || "b#{c}")`
       n = n.merge(recv: wrap(n[:recv])) if n[:name] == "+@" && n[:args].empty? && !@added && n[:recv].is_a?(Hash) && %w[or if].include?(n[:recv][:t])
 

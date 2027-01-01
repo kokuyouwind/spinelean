@@ -22393,10 +22393,10 @@ def procSendO (inv : String → List Value → St → Outcome Value) (a : Nat) (
 
 /-- 書き換えできない String への組み込みのメソッドの呼び出しで、引数に書き換えできる String があるか。`gsub(pat)` は pat を
 覚える Enumerator なので除く。String を開いて足したメソッドには、引数を参照のまま渡す。`%` で始まる内部の名前は、引数を
-覚えるものがあるので `%fresh` と `%format` だけ（docs/decisions/2026-12-24-rational-operands.md）。 -/
+覚えるものがあるので `%fresh` だけ（docs/decisions/2026-12-24-rational-operands.md）。 -/
 def strArgRefs (f : String) (vs : List Value) : Bool :=
   vs.any Value.isStrRef && !(f = "gsub" && vs.length = 1) &&
-    (f = "split" || f = "<=>" || f = "%fresh" || f = "%format" || (isBuiltinMethod "String" f && !f.toList.contains '%'))
+    (f = "split" || f = "<=>" || f = "%fresh" || (isBuiltinMethod "String" f && !f.toList.contains '%'))
 
 /-- レシーバつきの呼び出し `v.f(vs)`。値オブジェクトならクラスのインスタンスメソッド `C#f` を、
 レシーバを1つ目の引数にして呼ぶ（`inv`）。それ以外は組み込みのメソッド（`evalSend`）。 -/
@@ -24180,6 +24180,16 @@ def strMutBlkO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Na
   strLockO (a :: strOpenPats st.heap vs)
     (strMutRunO (strLockBlk f a s (strOpenPats st.heap vs) (strRelockBlk (scanKeeps st.heap a f vs) a s blk)) bound a s f (vs.map (strDeref st.heap))) st
 
+/-- バイト列の String（番地 `a`）を区切り `p` で分けた、新しい String の並び。 -/
+def byteSplit? (a : Nat) (p : Value) (st : St) : Option (Outcome (List Value)) :=
+  match byteGet st.heap a, (match p with | .str _ | .ref "String" _ => true | _ => false) with
+  | some (e, bs), true =>
+    some (match byteSendO .cruby a e bs "%fresh" [.str "split", strDeref st.heap p] st with
+    | (.ok (.ref "Array" b), st1) => (.ok ((arrGet st1.heap b).getD []), st1)
+    | (.ok _, _) => (.error danglingError, st)
+    | (.error x, st1) => (.error x, st1))
+  | _, _ => none
+
 /-- 書き換えできる String（番地 `a`）への組み込みのブロックつきのメソッド。`each_char`・`chars`・`each_line`・`lines` は
 呼んだときの中身を回し、`each_byte`・`bytes` はいまの中身を読みながら回す。`each_codepoint`・`codepoints` は、呼んだときの中身が
 ASCII ならいまの中身のバイトを読みながら、そうでなければ呼んだときの中身の文字の番号を回す（CRuby の `rb_str_enumerate_codepoints` は
@@ -24235,16 +24245,13 @@ def strBlockO (blk : List Value → St → Outcome Value) (bound : Nat) (a : Nat
     | none => (.error (.outOfModel "String#each_char of a byte String"), st)
   -- docs/decisions/2027-01-01-string-sharing.md: バイト列の String の `split(区切り) { }`。ブロックが受け手を書き換えたら対象外
   | "split", [p], none =>
-    match byteGet st.heap a, (match p with | .str _ | .ref "String" _ => true | _ => false) with
-    | some (e, bs), true =>
-      match byteSendO .cruby a e bs "%fresh" [.str "split", strDeref st.heap p] st with
-      | (.ok (.ref "Array" b), st1) =>
-        catchBrkO (blockLoop blk (itemNext ((arrGet st1.heap b).getD [])) 0 bound st1) fun _ st2 =>
-          if byteGet st2.heap a = some (e, bs) then (.ok (.ref "String" a), st2)
-          else (.error (.outOfModel "String#split whose block modifies the receiver"), st2)
-      | (.ok _, _) => (.error danglingError, st)
-      | (.error x, st1) => (.error x, st1)
-    | _, _ => (.error (.outOfModel "String#split with a block on a mutable String"), st)
+    match byteSplit? a p st with
+    | some (.ok xs, st1) =>
+      catchBrkO (blockLoop blk (itemNext xs) 0 bound st1) fun _ st2 =>
+        if byteGet st2.heap a = byteGet st.heap a then (.ok (.ref "String" a), st2)
+        else (.error (.outOfModel "String#split whose block modifies the receiver"), st2)
+    | some (.error x, st1) => (.error x, st1)
+    | none => (.error (.outOfModel "String#split with a block on a mutable String"), st)
   | f, _, _ => (.error (.outOfModel s!"String#{f} with a block on a mutable String"), st)
 
 /-- 引数が1つのブロック（`ps` が名前1つ）を Hash の `each`・`each_pair`・`map`・`sum`・`count` に渡すときに呼ぶ名前

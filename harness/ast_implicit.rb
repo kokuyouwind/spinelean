@@ -23,7 +23,7 @@ module SpinelAst
     # いつも値を2つ以上渡すもの
     PAIRS = %w[each_with_index with_index each_with_object with_object each_pair inject reduce sort sort! merge merge! update].freeze
     # `%conv` のうち、値に何も尋ねないもの
-    QUIET = %w[%to_s %inspect %class %freeze %spinel %class_const %is_a %same].freeze
+    QUIET = %w[%to_s %inspect %class %freeze %spinel %class_const %is_a %same %made %made_plus %deref %msg %freeze_class].freeze
     # ファイルのクラスのオブジェクトの変換を、意味論が自分で呼ぶもの（method_missing などには尋ねない）
     KNOWN = %w[Integer Integer? Float Float? String Array].freeze
     # ブロックの値の配列を並べるもの。`to_ary` を尋ねる

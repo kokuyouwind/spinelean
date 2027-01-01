@@ -236,8 +236,7 @@ theorem dispatchO_of_userTarget {mode : IntMode} {inv : String → List Value �
         -- 引数の書き換えできる String を読むのも、組み込みのメソッドだけ
         have h8 : strArgRefs f vs = false := by
           have hs : f ≠ "split" := fun h => h1 (.inl h)
-          have hq : f ≠ "%format" := by rintro rfl; simp [isBuiltinMethod, builtinMethodNames] at hb
-          simp [strArgRefs, hs, hf, hfr, hq, hb]
+          simp [strArgRefs, hs, hf, hfr, hb]
         simp only [dispatchO, primSendO, Value.className, h3, h4, h5, h6, h7, h8, hb, hf, hfr, Bool.false_eq_true, or_self,
           false_and, ite_false]
         simp only [or_false]
