@@ -1,5 +1,6 @@
 import SpinelSem.SpecSupport
 import SpinelSem.FromRuby.RestartedSteps
+import SpinelSem.ClassWorldLemmas
 
 /-!
 # tests/programs/restarted_steps.rb の定理
@@ -72,8 +73,10 @@ theorem send_initialize (a : Nat) (v : Value) (k : Nat) (c : Ctx) (st : St) {fs 
   have h3 : procArgTarget? methods "Step#__send__" = none := by with_unfolding_all rfl
   have h4 : builtinEnumTarget? "Step#__send__" = none := by with_unfolding_all rfl
   have h5 : "Step#__send__" ≠ procCallName := by decide
+  have h6 : worldHook? methods "Step#__send__" [.ref "Step" a, .sym "initialize", v] st = none :=
+    worldHook?_none (by decide) (by decide) (by decide)
   rw [h, table_succ]
-  simp only [invokeO, h1, h2, h3, h4, introspect_again a v st hw, ite_eq_right h5]
+  simp only [invokeO, h1, h2, h3, h4, h6, introspect_again a v st hw, ite_eq_right h5]
   have hb : denote (table methods k) again.body c { st with env := again.params.zip [.ref "Step" a, v] } =
       (.ok v, { st with env := [("%ctor", .ref "Step" a), ("n", v)], heap := st.heap.set a (.fields (Env.ivarUpd fs "@n" v)) }) := by
     simp only [again, denote_unfold]
