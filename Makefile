@@ -200,6 +200,7 @@ check-multi: method-value-check
 check-multi: module-value-check
 check-multi: namespace-check
 check-multi: object-identity-check
+check-multi: object-key-check
 check-multi: own-name-check
 check-multi: own-new-check
 check-multi: own-operator-check
@@ -212,6 +213,7 @@ check-multi: random-value-check
 check-multi: range-value-check
 check-multi: reflection-call-check
 check-multi: reflection-check
+check-multi: regexp-lead-check
 check-multi: regexp-syntax-check
 check-multi: required-files-check
 check-multi: respond-check
@@ -521,6 +523,11 @@ string-form-check: $(LEAN_DEP)
 .PHONY: string-identity-check
 string-identity-check: $(LEAN_DEP)
 	$(CRUBY) harness/string_identity_check.rb --seed 1 --count 160
+
+# オブジェクトの表示・eql?・Hash のキー・つなぐ形のランダムな差分テスト（docs/decisions/2027-01-01-object-show-order-keys.md）
+.PHONY: object-key-check
+object-key-check: $(LEAN_DEP)
+	$(CRUBY) harness/object_key_check.rb --seed 1 --count 200
 
 # ものの同一性・frozen?・encoding・入れ子の == のランダムな差分テスト（docs/decisions/2026-12-27-object-identity.md）
 .PHONY: object-identity-check
@@ -1257,6 +1264,11 @@ sym-block-check: $(LEAN_DEP)
 .PHONY: regexp-check
 regexp-check: $(LEAN_DEP)
 	$(CRUBY) harness/regexp_check.rb --seed 1 --count 120
+
+# `m` のつく `.*` を含む正規表現の、探し始める位置のランダムな差分テスト（CRuby と意味論。docs/decisions/2027-01-01-object-show-order-keys.md）
+.PHONY: regexp-lead-check
+regexp-lead-check: $(LEAN_DEP)
+	$(CRUBY) harness/regexp_lead_check.rb --seed 1 --count 1000
 
 # 正規表現の書き方と ASCII でない文字の、文字クラスの総当たりとランダムな差分テスト（docs/decisions/2026-12-25-regexp-unicode.md）
 .PHONY: regexp-syntax-check

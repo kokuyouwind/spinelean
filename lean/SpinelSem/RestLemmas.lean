@@ -92,7 +92,9 @@ theorem hashRefKeyO_obj {st : St} {a b : Nat} {c f : String} {r : List Value} (h
   · rename_i heq; simp only [List.cons.injEq, Value.ref.injEq] at heq; exact absurd heq.1.1 h4
   · rename_i heq; simp only [List.cons.injEq, Value.ref.injEq] at heq
     obtain ⟨⟨rfl, rfl⟩, rfl⟩ := heq; simp [hk]
-  · rename_i heq; exact absurd rfl (heq c b r)
+  · rename_i hne heq; simp only [List.cons.injEq] at heq
+    exact absurd heq.1.symm (hne c b)
+  · rename_i heq; cases heq
 
 theorem table_ivar_defined {ms : Methods} {k : Nat} {cx : Ctx} {st : St} {c x : String} {a : Nat}
     {fs : List (String × Value)} (hn : notTaken ms (methodKey c "%ivar_defined") = true)

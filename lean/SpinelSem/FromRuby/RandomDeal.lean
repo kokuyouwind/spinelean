@@ -42,6 +42,12 @@ def «__sr_text» : MethodDef where
   params := ["r"]
   body := (.seq (.ite (.isA (.var "r") "Random__sr_v") .nil (.ret (.var "r"))) (.seq (.assign "s" (.send (.var "r") "__sr_op_to_s" [])) (.ite (.isA (.var "s") "String") (.var "s") (.send .nil "%oom:a to_s that does not return a String" []))))
 
+/-- `def __sr_to_s(r)` -/
+def «__sr_to_s» : MethodDef where
+  name := "__sr_to_s"
+  params := ["r"]
+  body := (.ite (.isA (.var "r") "Random__sr_v") (.send (.var "r") "__sr_op_to_s" []) (.send (.var "r") "to_s" []))
+
 /-- `def __sr_show(r)` -/
 def «__sr_show» : MethodDef where
   name := "__sr_show"
@@ -76,7 +82,7 @@ def Random__sr.«self.main» : MethodDef where
 def Random__sr.«self.array» : MethodDef where
   name := "array"
   params := ["xs", "name"]
-  body := (.seq (.ite (.isA (.var "xs") "NilClass") (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.call "__sr_text" [(.var "name")]), (.str "' for nil")])) .nil) (.seq (.ite (.isA (.var "xs") "Array") .nil (.send .nil "%oom:a random choice from a value that is not an Array" [])) (.var "xs")))
+  body := (.seq (.ite (.isA (.var "xs") "NilClass") (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.call "__sr_text" [(.var "name")]), (.str "' for nil")])) .nil) (.seq (.ite (.binop .eq (.call "__sr_to_s" [(.send .nil "%conv" [(.str "%class"), (.var "xs")])]) (.binop .add (.str "Enum") (.str "erator"))) (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.call "__sr_text" [(.var "name")]), (.str "' for an instance of "), (.call "__sr_text" [(.send .nil "%conv" [(.str "%class"), (.var "xs")])])])) .nil) (.seq (.ite (.isA (.var "xs") "Array") .nil (.send .nil "%oom:a random choice from a value that is not an Array" [])) (.var "xs"))))
 
 /-- `module Random__sr` の `def self.source(g)` -/
 def Random__sr.«self.source» : MethodDef where
@@ -113,6 +119,7 @@ def «deal» : MethodDef where
 def programWith (input : ProgramInput) : Program := [
   .classDef «Random__sr_v»,
   .defn «__sr_text»,
+  .defn «__sr_to_s»,
   .defn «__sr_show»,
   .classDef «Random__sr»,
   .expr (.seq (.constSet "$__sr_random_seeds" (.arr [.nil])) (.seq (.constSet "$__sr_random_main" (.arr [.nil])) (.seq (.constSet "ARGV" (.arr (input.args.map .str))) (.seq (.constSet "$%random" (.arr (input.random.map fun (n : Nat) => .int n))) (.send (.const "$__sr_random_seeds") "[]=" [(.int 0), (.hash [.nil])]))))),
@@ -195,6 +202,17 @@ def «__sr_text» (call : Callee) : RubyM Value := do
 theorem «__sr_text_eq» (call : Callee) : denote call RandomDeal.«__sr_text».body = «__sr_text» call := by
   simp only [RandomDeal.«__sr_text», «__sr_text», denote_unfold] <;> rfl
 
+/-- `def __sr_to_s(r)` を翻訳した Lean のコード（引数はローカル変数 `r`）。 -/
+def «__sr_to_s» (call : Callee) : RubyM Value := do
+  if (← isAM "Random__sr_v" (← var "r")).truthy then
+    dispatch call (← var "r") "__sr_op_to_s" []
+  else
+    dispatch call (← var "r") "to_s" []
+
+/-- 翻訳（`denote`）を展開すると、上の Lean のコードになる。 -/
+theorem «__sr_to_s_eq» (call : Callee) : denote call RandomDeal.«__sr_to_s».body = «__sr_to_s» call := by
+  simp only [RandomDeal.«__sr_to_s», «__sr_to_s», denote_unfold] <;> rfl
+
 /-- `def __sr_show(r)` を翻訳した Lean のコード（引数はローカル変数 `r`）。 -/
 def «__sr_show» (call : Callee) : RubyM Value := do
   if (← isAM "Array" (← var "r")).truthy then
@@ -275,6 +293,11 @@ theorem Random__sr.«self.main_eq» (call : Callee) : denote call RandomDeal.Ran
 def Random__sr.«self.array» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← var "xs")).truthy then (do
       raiseCM "NoMethodError" (← interp [← strLit "undefined method '", ← call "__sr_text" [← var "name"], ← strLit "' for nil"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binop .eq (← call "__sr_to_s" [← dispatch call .nil "%conv" [← strLit "%class", ← var "xs"]]) (← binop .add (← strLit "Enum") (← strLit "erator"))).truthy then (do
+      raiseCM "NoMethodError" (← interp [← strLit "undefined method '", ← call "__sr_text" [← var "name"], ← strLit "' for an instance of ", ← call "__sr_text" [← dispatch call .nil "%conv" [← strLit "%class", ← var "xs"]]])
     ) else (do
       pure .nil
     )

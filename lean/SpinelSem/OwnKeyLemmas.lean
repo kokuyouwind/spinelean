@@ -78,7 +78,7 @@ theorem ownKeyFind_table {inv : String → List Value → St → Outcome Value} 
     · have hF : F t.2.1 ≠ F k := fun h => e (hinj _ _ h)
       have hf : List.find? (fun t => decide (t.2.1 = k)) (t :: T) = List.find? (fun t => decide (t.2.1 = k)) T := by simp [e]
       rw [hf]
-      simpa only [hF, ite_false, hop, Bool.or_self, Bool.false_eq_true] using ih
+      simpa only [hF, ite_false, hop, Bool.or_self, Bool.false_and, Bool.false_eq_true] using ih
 
 theorem lookup_table (T : List (Nat × κ × Value)) (k : κ) :
     (T.map (·.2)).lookup k = (T.find? (fun t => decide (t.2.1 = k))).map (·.2.2) := by

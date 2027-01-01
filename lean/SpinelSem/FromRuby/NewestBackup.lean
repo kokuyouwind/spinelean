@@ -52,7 +52,7 @@ def Random__sr.«self.main» : MethodDef where
 def Random__sr.«self.array» : MethodDef where
   name := "array"
   params := ["xs", "name"]
-  body := (.seq (.ite (.isA (.var "xs") "NilClass") (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.var "name"), (.str "' for nil")])) .nil) (.seq (.ite (.isA (.var "xs") "Array") .nil (.send .nil "%oom:a random choice from a value that is not an Array" [])) (.var "xs")))
+  body := (.seq (.ite (.isA (.var "xs") "NilClass") (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.var "name"), (.str "' for nil")])) .nil) (.seq (.ite (.binop .eq (.send (.send .nil "%conv" [(.str "%class"), (.var "xs")]) "to_s" []) (.binop .add (.str "Enum") (.str "erator"))) (.raiseC "NoMethodError" (.interp [(.str "undefined method '"), (.var "name"), (.str "' for an instance of "), (.send .nil "%conv" [(.str "%class"), (.var "xs")])])) .nil) (.seq (.ite (.isA (.var "xs") "Array") .nil (.send .nil "%oom:a random choice from a value that is not an Array" [])) (.var "xs"))))
 
 /-- `module Random__sr` の `def self.source(g)` -/
 def Random__sr.«self.source» : MethodDef where
@@ -673,6 +673,11 @@ theorem Random__sr.«self.main_eq» (call : Callee) : denote call NewestBackup.R
 def Random__sr.«self.array» (call : Callee) : RubyM Value := do
   let _ ← if (← isAM "NilClass" (← var "xs")).truthy then (do
       raiseCM "NoMethodError" (← interp [← strLit "undefined method '", ← var "name", ← strLit "' for nil"])
+    ) else (do
+      pure .nil
+    )
+  let _ ← if (← binop .eq (← dispatch call (← dispatch call .nil "%conv" [← strLit "%class", ← var "xs"]) "to_s" []) (← binop .add (← strLit "Enum") (← strLit "erator"))).truthy then (do
+      raiseCM "NoMethodError" (← interp [← strLit "undefined method '", ← var "name", ← strLit "' for an instance of ", ← dispatch call .nil "%conv" [← strLit "%class", ← var "xs"]])
     ) else (do
       pure .nil
     )

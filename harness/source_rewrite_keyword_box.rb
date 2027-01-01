@@ -387,7 +387,7 @@ module SourceRewrite
       takes = hash_takers(c, recv, front)
       refused = "#{PREFIX}out_of_model(\"keyword arguments to new of another class\")"
       arms = lambda do |h|
-        c.receiver.is_a?(Prism::ConstantReadNode) || c.block || recv.nil? || front.any? { _1.start_with?("*") } ? "" : RecordKeywords.arms(@root, @nodes, recv, front, h)
+        c.receiver.is_a?(Prism::ConstantReadNode) || c.block || recv.nil? || front.any? { _1.start_with?("*") } ? "" : RecordKeywords.arms(@root, @nodes, recv, front, h, c)
       end
       given = ->(h) { takes == "true" ? call(c, recv, [*front, h]) : takes == "false" ? "(#{arms.(h)}#{refused})" : "(#{takes} ? #{call(c, recv, [*front, h])} : #{arms.(h)}#{refused})" }
       if some

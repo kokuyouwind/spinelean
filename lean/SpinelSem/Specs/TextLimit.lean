@@ -68,7 +68,7 @@ theorem no_to_str (n : Int) (k : Nat) (c : Ctx) (m : IntMode) (st : St) :
     have hp : (coreObjectPrivate.contains "to_str" && !hookNames.contains "to_str") = false := by decide
     simp only [missingCall, limitVal, Value.className, hd, e1, e2, absentErr?, ht, hp, absentMatchErr?, Bool.not_false, Bool.and_self, ite_true, Bool.false_and, Bool.false_eq_true, ite_false]
     split
-    · simp
+    · simp [plainEnumr]
     · rfl
   have h4 : classCallPlan c.mode methods "Limit#to_str" [limitVal n] st = .done (.error (missingMethod c.mode "Limit#to_str"), st) := by
     unfold classCallPlan

@@ -122,6 +122,8 @@ module Random__sr
   end
   def self.array(xs, name)
     raise(NoMethodError, "undefined method '#{name}' for nil") if xs.nil?
+    # クラスの名前を切って書くのは、その名前のあるファイルを読まない書き換えを止めないため
+    raise(NoMethodError, "undefined method '#{name}' for an instance of #{xs.class}") if xs.class.to_s == "Enum" + "erator"
     __sr_out_of_model("a random choice from a value that is not an Array") unless xs.is_a?(Array)
     xs
   end

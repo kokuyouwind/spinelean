@@ -18,7 +18,7 @@ module SourceRewrite
   class OperatorPass < Pass
     include Answers
     # 値を文字列にするところの関数（to_s の結果が String であることを確かめる）と、そこから呼ぶ関数
-    TEXTS = { text: [], show: %i[text], join: %i[text], join_all: %i[text] }.freeze
+    TEXTS = { text: [], show: %i[text], join: %i[text], times_text: %i[join], join_all: %i[text] }.freeze
     SUMS = %i[sum sum_by].freeze
     # 配列の要素を引数と `==` で比べるもの。同じオブジェクトなら `==` を呼ばない
     SEARCHES = %i[include index find_index count].freeze
@@ -737,6 +737,13 @@ module SourceRewrite
           own = as.empty? && @nodes.grep(Prism::DefNode).any? { |d| d.name == :join }
           helper(own ? :join_all : :join, 0)
           @edits[n] = -> { own ? "#{PREFIX}join_all(#{text(n.receiver)})" : "#{PREFIX}join(#{[text(n.receiver), as[0] ? text(as[0]) : "nil"].join(", ")})" }
+        elsif n.name == :* && n.receiver && as.size == 1 && [Prism::StringNode, Prism::InterpolatedStringNode].include?(as[0].class) && n.block.nil? && !n.safe_navigation? && !heredocs_in?(n) && !command?(n.receiver)
+          # `ary * "-"` は `ary.join("-")`
+          raise GiveUp if array_join?
+
+          helper(:join, 0)
+          helper(:times_text, 0)
+          @edits[n] = -> { "#{PREFIX}times_text(#{text(n.receiver)}, #{text(as[0])})" }
         elsif n.block.is_a?(Prism::BlockArgumentNode) && n.block.expression.is_a?(Prism::SymbolNode) && n.block.expression.unescaped == "to_s"
           raise GiveUp if heredocs_in?(n)
 
@@ -1038,6 +1045,7 @@ module SourceRewrite
         return "def #{name}(r, a) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }.join(a) : r.join(a)" unless joined.include?("out_of_model")
 
         return "def #{name}(r, a); return r.join(a) unless r.is_a?(Array); xs = r.map { |v| v.is_a?(Array) ? #{name}(v, a) : #{joined} }; a.nil? ? xs.join : xs.join(a); end"
+      when :times_text then return "def #{name}(r, a) = r.is_a?(Array) ? #{helper_name(:join, 0)}(r, a) : r * a"
       when :join_all then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| v.is_a?(Array) ? #{name}(v) : #{joined} }.join : r.join"
       when :show then return "def #{name}(r) = r.is_a?(Array) ? r.map { |v| #{name}(v) } : #{PREFIX}text(r)"
       when :sum, :sum_by

@@ -1361,12 +1361,18 @@ theorem implicitAffixO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : Li
   | nil => unfold implicitAffixO; exact Fol.const _
   | cons w ws ih => unfold implicitAffixO; fol [ih, implicitConvO_fol hr, implicitSendO_fol hr, implicitKeptO_fol]
 
+theorem implicitPairsO_fol (hr : RunFol run R) (xs : List Value) (st : St) :
+    Fol (implicitPairsO ms run xs st) (fun F => implicitPairsO ms (R F) xs st) := by
+  induction xs generalizing st with
+  | nil => unfold implicitPairsO; exact Fol.const _
+  | cons x xs ih => unfold implicitPairsO; fol [ih, implicitConvO_fol hr]
+
 theorem implicitCoreO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
     Fol (implicitCoreO ms run g r ws st) (fun F => implicitCoreO ms (R F) g r ws st) := by
   unfold implicitCoreO
   fol [implicitSendO_fol hr, implicitAgainO_fol hr, implicitArgsO_fol hr, implicitConvO_fol hr, implicitRespondO_fol hr,
     implicitCoerceO_fol hr, implicitSearchO_fol hr, implicitFoldO_fol hr, implicitAffixO_fol hr, implicitFlatO_fol hr,
-    implicitJoinO_fol hr, implicitKeptO_fol]
+    implicitJoinO_fol hr, implicitPairsO_fol hr, implicitKeptO_fol]
 
 theorem implicitOwnO_fol (hr : RunFol run R) (g : String) (r : Value) (ws : List Value) (st : St) :
     Fol (implicitOwnO ms run g r ws st) (fun F => implicitOwnO ms (R F) g r ws st) := by
@@ -1875,35 +1881,6 @@ theorem ownKeyFind_tame (st : St) (k : Value) (fk : List Value) :
     repeat' split
     all_goals first | exact step _ | exact ih | exact Tame.const _
 
-theorem hashOwnKeyO_tame (a : Nat) (f : String) (vs : List Value) (st : St) : Tame Conv (fun inv => hashOwnKeyO inv a f vs st) := by
-  unfold hashOwnKeyO
-  split
-  · rename_i k r
-    have run : ∀ (es : List (Value × Value)) (d : Value) (n : Nat), Tame Conv (fun inv => match hashFormO inv st (st.heap.length + 1) k with
-        | .error e => (.error e, st)
-        | .ok fk =>
-          match ownKeyFind inv st k fk es with
-          | .error e => (.error e, st)
-          | .ok m => ownKeyOpO a es d n k fk m f r st) := fun es d n =>
-      Tame.comp (K := fun inv x => match x with
-          | .error e => ((.error e, st) : Outcome Value)
-          | .ok fk => match ownKeyFind inv st k fk es with
-            | .error e => (.error e, st)
-            | .ok m => ownKeyOpO a es d n k fk m f r st)
-        (hashFormO_tame st _ k)
-        (fun x => by
-          split
-          · exact Tame.const _
-          · rename_i fk
-            exact Tame.post (cB := Conv) (fun y => match y with
-                | .error e => ((.error e, st) : Outcome Value)
-                | .ok m => ownKeyOpO a es d n k fk m f r st)
-              (ownKeyFind_tame st k fk es) fun y h => by rintro rfl; exact h rfl)
-        fun _ x h => by rintro rfl; exact h rfl
-    repeat' split
-    all_goals first | exact run _ _ _ | exact Tame.const _
-  · exact Tame.const _
-
 theorem Tame.bindO {Φ : Invoke → Outcome α} {K : Invoke → α → St → Outcome β} (h1 : Tame Conv Φ)
     (h2 : ∀ a s, Tame Conv (fun inv => K inv a s)) : Tame Conv (fun inv => bindO (Φ inv) (K inv)) :=
   Tame.comp (K := fun inv x => SpinelSem.bindO x (K inv)) h1
@@ -1918,6 +1895,97 @@ theorem Tame.bindO {Φ : Invoke → Outcome α} {K : Invoke → α → St → Ou
       simp only at hx
       subst hx
       exact h rfl
+
+/-- `ownKeyFind` の答えで続ける形。 -/
+theorem ownKeyFind_then_tame (st : St) (k : Value) (fk : List Value) (es : List (Value × Value)) {K : Invoke → Option (Value × Value) → Outcome Value}
+    (s : St) (hK : ∀ m, Tame Conv (fun inv => K inv m)) : Tame Conv (fun inv => match ownKeyFind inv st k fk es with
+      | .error e => (.error e, s)
+      | .ok m => K inv m) :=
+  Tame.comp (K := fun inv y => match y with
+      | .error e => ((.error e, s) : Outcome Value)
+      | .ok m => K inv m)
+    (ownKeyFind_tame st k fk es)
+    (fun y => by
+      split
+      · exact Tame.const _
+      · exact hK _)
+    fun _ y h => by rintro rfl; exact h rfl
+
+theorem ownKeySideO_tame (a : Nat) (f : String) (k : Value) (r : List Value) (why : Error) (st : St) :
+    Tame Conv (fun inv => ownKeySideO inv a f k r why st) := by
+  unfold ownKeySideO
+  split
+  · dsimp only
+    split
+    · exact Tame.const _
+    · refine Tame.bindO (Tame.call _ _ _) fun v s => ?_
+      split
+      · exact Tame.const _
+      · exact Tame.const _
+      · split
+        · exact Tame.const _
+        · split
+          · split
+            · exact Tame.const _
+            · rename_i c b es0 _ _ _ _ _ _ fk es d n _ _ _ _ _ q _ _ _
+              refine Tame.comp (cB := Conv) (K := fun (inv : Invoke) (y : Except Error (Option (Value × Value))) => match y with
+                  | .error e => ((.error e, s) : Outcome Value)
+                  | .ok (some _) => (.error why, s)
+                  | .ok none =>
+                    if q.1 = Value.ref c b then ownKeyOpO a es d n (Value.ref c b) fk (some q) f r s else
+                    SpinelSem.bindO (inv (methodKey c "eql?") [Value.ref c b, q.1] s) fun (t : Value) (st2 : St) =>
+                      if (hashGet st2.heap a).map (fun (p : List (Value × Value) × Value × Nat) => p.1) ≠ some es then (.error (.outOfModel "eql? that changes the Hash being searched"), st2)
+                      else ownKeyOpO a es d n (Value.ref c b) fk (if t.truthy then some q else none) f r st2)
+                (ownKeyFind_tame s _ _ _) (fun y => ?_) fun _ y h => by rintro rfl; exact h rfl
+              split
+              · exact Tame.const _
+              · exact Tame.const _
+              · split
+                · exact Tame.const _
+                · exact Tame.bindO (Tame.call _ _ _) fun t s => Tame.const _
+          · exact ownKeyFind_then_tame s _ _ _ s fun m => Tame.const _
+  · exact Tame.const _
+
+theorem ownKeyRetryO_tame (a : Nat) (f : String) (k : Value) (r : List Value) (e : Error) (st : St) :
+    Tame Conv (fun inv => ownKeyRetryO inv a f k r e st) := by
+  unfold ownKeyRetryO
+  split
+  · exact ownKeySideO_tame _ _ _ _ _ _
+  · exact Tame.const _
+
+theorem hashOwnKeyO_tame (a : Nat) (f : String) (vs : List Value) (st : St) : Tame Conv (fun inv => hashOwnKeyO inv a f vs st) := by
+  unfold hashOwnKeyO
+  split
+  · rename_i k r
+    have run : ∀ (es : List (Value × Value)) (d : Value) (n : Nat), Tame Conv (fun inv => match hashFormO inv st (st.heap.length + 1) k with
+        | .error e => ownKeyRetryO inv a f k r e st
+        | .ok fk =>
+          match ownKeyFind inv st k fk es with
+          | .error e => ownKeyRetryO inv a f k r e st
+          | .ok m => ownKeyOpO a es d n k fk m f r st) := fun es d n =>
+      Tame.comp (K := fun inv x => match x with
+          | .error e => ownKeyRetryO inv a f k r e st
+          | .ok fk => match ownKeyFind inv st k fk es with
+            | .error e => ownKeyRetryO inv a f k r e st
+            | .ok m => ownKeyOpO a es d n k fk m f r st)
+        (hashFormO_tame st _ k)
+        (fun x => by
+          split
+          · exact ownKeyRetryO_tame _ _ _ _ _ _
+          · rename_i fk
+            exact Tame.comp (K := fun inv y => match y with
+                | .error e => ownKeyRetryO inv a f k r e st
+                | .ok m => ownKeyOpO a es d n k fk m f r st)
+              (ownKeyFind_tame st k fk es)
+              (fun y => by
+                split
+                · exact ownKeyRetryO_tame _ _ _ _ _ _
+                · exact Tame.const _)
+              fun _ y h => by rintro rfl; exact h rfl)
+        fun _ x h => by rintro rfl; exact h rfl
+    repeat' split
+    all_goals first | exact run _ _ _ | exact Tame.const _
+  · exact Tame.const _
 
 theorem hashFillO_tame (a : Nat) : ∀ (vs : List Value) (st : St), Tame Conv (fun inv => hashFillO inv a vs st)
   | [], _ | [_], _ => Tame.const _
@@ -2733,17 +2801,51 @@ theorem nestFindO_tame (mode : IntMode) (f : String) (r x : Value) (st : St) : T
     | exact nestAssocRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _
     | exact arrDeleteRun_tame (nestSameEqO_tame mode) _ _ _ _ _ _ _ _
 
+theorem nestEqlO_tame : ∀ (n : Nat) (stk : List (Nat × Nat)), TameCmp (fun inv => nestEqlO inv n stk)
+  | 0, _, _, _, _ => Tame.const _
+  | n + 1, stk, v, w, st => by
+    have hc : ∀ p : Nat × Nat, TameCmp (fun inv x y s =>
+        if (match x with | .ref _ _ => decide (x = y) | _ => false) = true then (Except.ok (.bool true), s) else nestEqlO inv n (p :: stk) x y s) := by
+      intro p x y s
+      dsimp only
+      repeat' split
+      all_goals first | exact Tame.const _ | exact nestEqlO_tame n _ _ _ s
+    simp only [nestEqlO]
+    repeat' split
+    all_goals first
+      | exact Tame.const _
+      | exact Tame.call _ _ _
+      | exact nestAllO_tame (hc _) _ _ _ _ _
+      | exact nestHashO_tame (hc _) _ _ _ _ _
+
+theorem rehashO_tame (a : Nat) (es : List (Value × Value)) (d : Value) (st : St) : Tame Conv (fun inv => rehashO inv a es d st) := by
+  unfold rehashO
+  dsimp only
+  repeat' split
+  all_goals first | exact Tame.const _ | exact hashFillO_tame _ _ _
+
 theorem nestConvO_tame (mode : IntMode) (k : String) (vs : List Value) (st : St) : Tame Conv (fun inv => nestConvO mode inv k vs st) := by
   unfold nestConvO
-  split
-  · exact nestEqO_tame mode _ _ _ _
-  · exact nestFindO_tame mode _ _ _ _
-  · exact Tame.const _
+  repeat' split
+  all_goals first
+    | exact Tame.const _
+    | exact nestEqO_tame mode _ _ _ _
+    | exact nestFindO_tame mode _ _ _ _
+    | exact nestEqlO_tame _ _ _ _ _
+    | exact rehashO_tame _ _ _ _
 
 theorem inspectConvO_tame (v : Value) (st : St) : Tame Conv (fun inv => inspectConvO inv v st) :=
   Tame.bindO (fun _ _ hi h => showO_eventually (fun g ws s hc =>
     Tame.bindO (K := fun _ r s1 => liftE s1 (markAddrE s1.heap r ws))
       (Tame.call g ws s) (fun _ _ => Tame.const _) _ _ hi hc) _ _ _ _ h) fun _ _ => Tame.const _
+
+theorem rootInspectO_tame (v : Value) (st : St) : Tame Conv (fun inv => rootInspectO inv v st) := by
+  unfold rootInspectO
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact Tame.const _
+    | exact Tame.bindO (fun _ _ hi h => mapShowO_eventually (fun _ _ hc => showO_eventually hi _ _ _ _ hc) _ _ h) fun _ _ => Tame.const _
 
 theorem inspectOutO_tame (n : Nat) (v : Value) (st : St) :
     Tame Conv (fun inv => bindO (showO inv n [] v st) (fun t st1 => ((.ok (.str t), st1) : Outcome Value))) :=
@@ -2784,6 +2886,10 @@ theorem convO_congr {mode : IntMode} {inv inv' : String → List Value → St �
           · simp only [hk, ite_true] at h ⊢
             exact (inspectConvO_tame _ _).congr hi h
           · simp only [hk, ite_false] at h ⊢
+            by_cases hkr : k = "%root_inspect"
+            · simp only [hkr, ite_true] at h ⊢
+              exact (rootInspectO_tame _ _).congr hi h
+            simp only [hkr, ite_false] at h ⊢
             by_cases hk3 : k = "%inspect_out"
             · simp only [hk3, ite_true] at h ⊢
               exact (inspectOutO_tame _ _ _).congr hi h
@@ -2837,6 +2943,10 @@ theorem convO_eventually {mode : IntMode} {inv : String → List Value → St �
           · simp only [hk, ite_true] at h ⊢
             exact (inspectConvO_tame _ _).eventually hi h
           · simp only [hk, ite_false] at h ⊢
+            by_cases hkr : k = "%root_inspect"
+            · simp only [hkr, ite_true] at h ⊢
+              exact (rootInspectO_tame _ _).eventually hi h
+            simp only [hkr, ite_false] at h ⊢
             by_cases hk3 : k = "%inspect_out"
             · simp only [hk3, ite_true] at h ⊢
               exact (inspectOutO_tame _ _ _).eventually hi h

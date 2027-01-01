@@ -244,6 +244,7 @@ import SpinelSem.RangeWiChunkLemmas
 import SpinelSem.RationalizeEpsLemmas
 import SpinelSem.RecLazy
 import SpinelSem.RegexInlineOptionLemmas
+import SpinelSem.RegexLeadLemmas
 import SpinelSem.RegexLemmas
 import SpinelSem.RegexLookaroundLemmas
 import SpinelSem.RegexMoreLemmas

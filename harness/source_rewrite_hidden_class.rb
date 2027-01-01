@@ -72,7 +72,8 @@ module SourceRewrite
           next if noted?(n)
           raise GiveUp if shown
 
-          @edits[n] = -> { "(#{hidden.keys.map { |c| "#{inner(n)}.to_s.include?(\"#{c}\")" }.join(" || ")} ? #{PREFIX}out_of_model(\"an exception with the name of a class that the rewriting added\") : #{inner(n)})" }
+          # 同じ名前の変数に、例外でない値が入っていることもある
+          @edits[n] = -> { "(#{inner(n)}.is_a?(Exception) && (#{hidden.keys.map { |c| "#{inner(n)}.to_s.include?(\"#{c}\")" }.join(" || ")}) ? #{PREFIX}out_of_model(\"an exception with the name of a class that the rewriting added\") : #{inner(n)})" }
         end
       end
     end

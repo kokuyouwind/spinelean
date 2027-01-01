@@ -57,8 +57,8 @@ class Range__sr_v
   end
   def each
     # size が例外になるものは、ブロックを付けて、Enumerator の size を意味論の対象外にする（size のブロックは nil しか読めない）
-    return to_enum(:each) { size } if !block_given? && (@a.is_a?(Integer) || !__sr_walks?)
-    return to_enum(:each) unless block_given?
+    return __sr_enum_shown(to_enum(:each) { size }, [self, :each]) if !block_given? && (@a.is_a?(Integer) || !__sr_walks?)
+    return __sr_enum_shown(to_enum(:each), [self, :each]) unless block_given?
     __sr_check
     if @a.is_a?(String)
       __sr_strings { |s| yield s }
@@ -90,8 +90,8 @@ class Range__sr_v
     self
   end
   def reverse_each
-    return to_enum(:reverse_each) { size } if !block_given? && (@b.nil? || @a.is_a?(Integer) || !__sr_walks?)
-    return to_enum(:reverse_each) unless block_given?
+    return __sr_enum_shown(to_enum(:reverse_each) { size }, [self, :reverse_each]) if !block_given? && (@b.nil? || @a.is_a?(Integer) || !__sr_walks?)
+    return __sr_enum_shown(to_enum(:reverse_each), [self, :reverse_each]) unless block_given?
     raise(TypeError, "can't iterate from NilClass") if @b.nil?
     __sr_out_of_model("reverse_each of a Range that starts from nil") if @a.nil?
     to_a.reverse.each { |v| yield v }
@@ -225,7 +225,7 @@ class Range__sr_v
     if @a.nil?
       raise(ArgumentError, block_given? ? "#step iteration for beginless ranges is meaningless" : "#step for non-numeric beginless ranges is meaningless")
     end
-    return Enumerator.new { |y| self.step(s) { |v| y << v } } unless block_given?
+    return __sr_enum_shown(Enumerator.new { |y| self.step(s) { |v| y << v } }, [self, :step, *n]) unless block_given?
     if word && s.is_a?(Integer) && s >= -4611686018427387904 && s < 4611686018427387904
       i = 0
       self.each do |v|
