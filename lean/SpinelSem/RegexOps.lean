@@ -1824,6 +1824,9 @@ def ReProg.nodeAt (p : ReProg) (start : Nat) : ReNode := if p.hasG then p.node.s
 /-- 照合で使う組の場所の数（`\K` があれば1つ多い）。 -/
 def ReProg.slots (p : ReProg) : Nat := if p.hasK then p.ng + 1 else p.ng
 
+/-- 全体の始まりと終わり。 -/
+def capWhole (caps : ReCaps) : Nat × Nat := (caps[0]?.getD none).getD (0, 0)
+
 /-- `\K` の位置を、当たったところの始まりにする。 -/
 def ReProg.keepFix (p : ReProg) (caps : ReCaps) : ReCaps :=
   if !p.hasK then caps
@@ -1834,6 +1837,12 @@ def ReProg.keepFix (p : ReProg) (caps : ReCaps) : ReCaps :=
 /-- 文字の並び s の位置 start から探す（`none` は決めない、`some none` は当たらない）。 -/
 def ReProg.exec (p : ReProg) (s : List Char) (start : Nat) : Option (Option ReCaps) :=
   (reSearch (p.nodeAt start) p.slots ⟨s, p.icase, p.multi⟩ start).map (·.map p.keepFix)
+
+/-- 先頭から探して当たったとき、`\K` が始まりを動かしたか。`s =~ re` は動かす前の始まりを返すが、MatchData はそれを持たない。 -/
+def ReProg.keepMoves (p : ReProg) (s : List Char) : Bool :=
+  p.hasK && p.okOn s && match reSearch (p.nodeAt 0) p.slots ⟨s, p.icase, p.multi⟩ 0 with
+    | some (some caps) => capWhole caps != capWhole (p.keepFix caps)
+    | _ => false
 
 /-- 組 g の部分（当たっていなければ none）。 -/
 def capStr (s : List Char) (caps : ReCaps) (g : Nat) : Option (List Char) :=
@@ -1846,9 +1855,6 @@ def capStr (s : List Char) (caps : ReCaps) (g : Nat) : Option (List Char) :=
 def reNameCap (names : List String) (caps : ReCaps) (nm : String) : Option Nat :=
   let gs := (names.zipIdx.filter (·.1 == nm)).map (·.2 + 1)
   ((gs.filter (fun g => (caps[g]?.getD none).isSome)).getLast?).orElse (fun _ => gs.getLast?)
-
-/-- 全体の始まりと終わり。 -/
-def capWhole (caps : ReCaps) : Nat × Nat := (caps[0]?.getD none).getD (0, 0)
 
 /-- 置き換えで起きる例外（クラスとメッセージ）。 -/
 abbrev ReExc := String × String

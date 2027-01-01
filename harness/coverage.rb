@@ -68,6 +68,7 @@ module Corpus
     "minmax_static_literal_order.rb" => "種類の混ざった配列の min・max で、比べられない2つを書く順が、期待する出力と CRuby 4.0.4 で違う",
     "nested_table_boxed_by_reference.rb" => "Spinel が型をつけた配列に別の種類の値を入れると TypeError（CRuby は入れる）",
     "regexp_capture_ceiling.rb" => "括弧の群が32個以上の正規表現を RegexpError で断る（CRuby は上限がない）",
+    "regexp_class_open_bracket.rb" => "`[[.a.]]` と `[[=a=]]` を RegexpError で断る（CRuby は入れ子の文字クラスとして読む）",
     "ruby_engine_shadowed_constant.rb" => "モジュールの中に RUBY_ENGINE があると、トップレベルの RUBY_ENGINE もその値になる（CRuby は処理系の名前）",
     "str_method_nil_arg_no_segv.rb" => "nil への単項の `+` が nil になる（CRuby は NoMethodError）",
     "string_clamp_operand_identity.rb" => "凍結の指定がないファイルの文字列のリテラルが、期待する出力では凍結されている（CRuby は凍結しない）",

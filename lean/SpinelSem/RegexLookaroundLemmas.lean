@@ -54,11 +54,11 @@ theorem reM_bref_unset (cx : ReCtx) (fuel : Nat) (g i : Nat) (caps : ReCaps) (k 
   simp [reM, h]
 
 /-- 組の数より大きい番号の後方参照を含む正規表現は読まない（Onigmo は断るか8進数に読む）。 -/
-theorem reParse_bref_out_of_range : reParse "(a)\\2" = none := by decide
+theorem reParse_bref_out_of_range : reParse "(a)\\2" = none := by decide +kernel
 
 /-- `{n}?` は「`{n}` を0回か1回」: `/a{2}?/` は空の文字列にも当たる（Onigmo の Ruby の構文）。 -/
 theorem reParse_exact_opt_empty :
     ((reParse "a{2}?").map (fun (n, ns) => reMatchAt n ns.length ⟨[], false, false⟩ 0)) = some (.ok 0 [none]) := by
-  decide
+  decide +kernel
 
 end SpinelSem
