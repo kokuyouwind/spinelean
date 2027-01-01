@@ -18913,7 +18913,11 @@ def wMethodCall (ms : Methods) (w : World) (r : Value) (o n : String) (m : Strin
   match m, args with
   | "name", [] => some (wOk (.sym n) st)
   | "owner", [] =>
-    some (if o.startsWith "%s:" then wOom "a singleton class shown" st else wOk (classVal o) st)
+    some (if o.startsWith "%s:" then wOom "a singleton class shown" st else
+      -- 組み込みの表は、include したモジュールや上のクラスのメソッドも、そのクラスのものとして持つ
+      if d?.isNone && !(o.startsWith "%") && !objectTail.contains o && !wBuiltinMods.contains o &&
+        (!["String", "Array", "Hash"].contains o || wEnumNames.contains n || wCmpNames.contains n || coreObjectPublic.contains n) then wOom s!"the owner of {o}#{n}" st
+      else wOk (classVal o) st)
   | "receiver", [] => if unbound then none else some (wOk r st)
   | "unbind", [] => some (wOk (.obj "%Method" [("@r", .sym "%unbound"), ("@o", .str o), ("@n", .sym n)]) st)
   | "bind", [x] => if !unbound then none else
@@ -19063,7 +19067,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
     then wOom s!"{m} may call a method of the file" st else
   if ["dup", "clone", "merge"].contains m && (match v with | .ref _ a => w.klass.any (·.1 == a) || w.ivars.any (·.1 == v) | _ => false) then wOom s!"{m} of a value with instance variables" st else
   -- 組み込みを継承したクラスのもの: 自分を返すのではなく、組み込みのクラスの写しを返すメソッド
-  if (match v with | .ref _ a => w.klass.any (·.1 == a) | _ => false) && ["to_s", "to_str", "to_a", "to_h", "to_ary", "to_hash", "merge"].contains m then
+  if (match v with | .ref _ a => w.klass.any (·.1 == a) | _ => false) && ["to_s", "to_str", "to_a", "to_h", "to_ary", "to_hash", "merge", "compact"].contains m then
     (match v with
       | .ref "String" _ => wEval vs (.send (.interp [wV 0]) "%str_new" []) st
       | _ => wOom s!"{m} of an instance of a subclass" st) else
@@ -19081,7 +19085,8 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let own (a : Value) (n : String) : Bool := match wFind w n (w.mroOf a) with | .meth _ _ => true | _ => false
   let frozen : Bool := match v with | .ref _ a => (match st.heap[a]? with | some (.frozen _ _) => true | _ => false) | _ => false
   -- 例外の文面に、組み込みのクラスでなく、継承したクラスの名前が入る形
-  let hasExc : Bool := match v with | .ref _ a => (((arrGetF st.heap a).getD []).any fun x => match x with | .exc _ _ _ => true | _ => false) | _ => false
+  let hasExc : Bool := frozen && wDeep st.heap (fun x => match x with | .exc _ _ _ => true | _ => false) 20 v
+  if m = "shuffle!" && !args.isEmpty then wOom "shuffle! with arguments" st else
   if m = "force_encoding" && (frozen || (match v with | .str _ => true | _ => false)) && args.any (fun a => a.className != "String") then wOom "force_encoding of a frozen String with a value that is not a String" st else
   if (kl v || hasExc || pv != .nil) && frozen && (m.endsWith "!" || ["<<", "[]=", "store", "push", "append", "pop", "shift", "unshift", "prepend", "insert", "concat", "clear", "replace", "delete", "delete_at", "delete_if", "keep_if", "fill", "update", "merge!", "setbyte", "force_encoding", "default=", "default_proc=", "rehash", "compare_by_identity"].contains m) then wOom s!"{m} of a frozen instance of a subclass" st else
   if args.any kl && (match v with | .int _ | .float _ => true | .ref "Array" _ => ["+", "concat", "zip", "product", "-", "&", "|", "<=>", "replace", "transpose", "fill", "first", "last", "*", "[]", "at"].contains m | _ => false) then wOom s!"{m} given an instance of a subclass" st else

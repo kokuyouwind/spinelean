@@ -166,7 +166,10 @@ module Enumerable
     __w_stop("minmax with a block") if b
     __w_alike("minmax").minmax
   end
-  def to_set = __w_all.to_set
+  def to_set(*a, &b)
+    __w_stop("to_set with arguments") if b || !a.empty?
+    __w_all.to_set
+  end
   def tally(*a) = __w_all.tally(*a)
   def compact = __w_all.compact
   # 配列1つを渡すブロックが lambda のとき、CRuby は引数の形によって分けたり分けなかったりする
