@@ -1252,7 +1252,8 @@ module SpinelAst
                       names: @growth_source.b.match?(/\bname\b|encod|US.ASCII/i), plus: unary_plus?(root),
                       core: core_method_names(root),
                       large: @growth_source.b.match?(/(?:\d{2,}_000|\d{5,})\s*(?:\)|\.(?:times|upto|step))/n),
-                      busy: @growth_source.b.match?(/\d_?\d{3}\.(?:times|upto|step)|\b(?:upto|downto|step)\([^)]*\d_?\d{3}|Array\.new\(\d{3}/n))
+                      busy: @growth_source.b.match?(/\d_?\d{3}\.(?:times|upto|step)|\b(?:upto|downto|step)\([^)]*\d_?\d{3}|Array\.new\(\d{3}/n),
+                      ends: @growth_source.b.match?(/[.:](?:begin|end|first|last|min|max|minmax)\b/n))
   end
 
   # 組み込みの値かクラスの値への呼び出しで、組み込みのメソッドの代わりに動きうる定義の名前
@@ -1909,6 +1910,8 @@ module SpinelAst
     names |= @class_ivars
     init = names.map { { t: "const_set", name: _1, value: { t: "array", elems: [{ t: "nil" }] } } }
     init << conv_call("%ascii_utf8") if ascii_utf8?
+    # CRuby では `[].join`・`nil.to_s` などの空の String は US-ASCII
+    init << conv_call("%ascii_any") if @growth_source.include?("append_as_bytes") && @growth_source.b.match?(/\bjoin\b|to_s|inspect|to_sym|\bname\b.*<<|String\(/n)
     init << { t: "const_set", name: "ARGV", value: { t: "array", elems: [] } } if @uses_argv
     init << { t: "const_set", name: "STDIN", value: { t: "array", elems: [] } } if @uses_stdin
     init << { t: "const_set", name: "ENV", value: { t: "hash", elems: [{ t: "nil" }] } } if @uses_env

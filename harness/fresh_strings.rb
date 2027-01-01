@@ -67,7 +67,8 @@ module FreshStrings
   # names: 名前（`C.name`・`:a.name`）か encoding の変換があるか。Spinel でも、ASCII だけの String が US-ASCII のことがある
   # core: 組み込みの値かクラスの値への呼び出しで動きうる定義の名前。large: 何万回も回る繰り返しがありうる。
   # busy: 千回ほど回る繰り返しがありうる（同一性と凍結を調べないなら、全部は包まない）
-  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false, plus: false, core: user_methods, large: false, busy: false)
+  # ends: Range の端の String を取り出しうる（端は値になると同一性がなくなる）
+  def mark(program, user_methods, sets: false, literals: nil, foreign: method(:added?), names: false, plus: false, core: user_methods, large: false, busy: false, ends: true)
     @names = names
     @made_conv = plus ? "%made_plus" : "%made"
     @literals = literals
@@ -90,6 +91,7 @@ module FreshStrings
     @same = sets || asks?(own, SAME_ASKS)
     @asks = @same || asks?(own)
     # 大きい繰り返しのあるプログラムでは、ヒープが長くなりすぎる
+    @ends = ends
     @wide = !large && (@asks || (!busy && mutates?(own)))
     @core = core
     @flow = StringFlow.new(program, mutators: MUTATORS, asks: ASKS, fresh: FRESH_CALLS, added: method(:added?), asking: @asks, wide: @wide) { |r, scope| array_recv?(r, scope) }
@@ -441,7 +443,9 @@ module FreshStrings
     when "array" then n.merge(elems: n[:elems].map { wrap(_1) })
     # 値を読むだけの場所の String は、いまの中身にする
     when "case" then @wide && !@added ? n.merge(subject: text(n[:subject])) : n
-    when "range" then @wide && !@added && n[:lo].is_a?(Hash) ? n.merge(lo: text(n[:lo]), hi: text(n[:hi])) : n
+    # 書き換えできる String の `s % nil` は、意味論が中身を読まない
+    when "binop" then @wide && !@added && n[:op] == "%" && %w[nil true false].include?(n[:rhs][:t]) ? n.merge(lhs: text(n[:lhs])) : n
+    when "range" then @wide && !@added && !@ends && n[:lo].is_a?(Hash) ? n.merge(lo: text(n[:lo]), hi: text(n[:hi])) : n
     # Hash のリテラルの要素は [既定値, キー, 値, キー, 値, ...]。値だけを包む
     when "hash" then n.merge(elems: n[:elems].each_with_index.map { |e, i| i >= 2 && i.even? ? wrap(e) : e })
     when "send"

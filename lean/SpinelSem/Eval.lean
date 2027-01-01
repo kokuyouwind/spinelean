@@ -18833,6 +18833,9 @@ def asciiUtf8 (mode : IntMode) (h : Heap) : Bool :=
   | .cruby => false
   | .spinel => h.any (fun o => match o with | .const "%ascii_utf8" _ => true | _ => false)
 
+/-- 計算した ASCII だけの文字列が、CRuby で US-ASCII のことがあるプログラムか（`harness/ast.rb` が置く印）。 -/
+def anyAscii (h : Heap) : Bool := h.any (fun o => match o with | .const "%ascii_any" _ => true | _ => false)
+
 /-- 書き換えできる String（番地 `a`、中身 `s`）を書き換えるメソッド（`strOwnNames`）。読む前の引数 `raw` は `[]=` の値に使う。引数 `ws` は中身を読んである
 （`concat(s, s)` は書き換える前の中身を足す。CRuby と同じ）。書き換えのない値 `.str` への呼び出しは `evalSend` が対象外にする。 -/
 def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) (mode : IntMode := .cruby) : Outcome Value :=
@@ -18928,7 +18931,11 @@ def strOwnO (a : Nat) (s : String) (f : String) (raw ws : List Value) (st : St) 
     | .ok t => (.ok (raw.getLast?.getD .nil), st.setHeap a (.strBuf t))
     | .error e => (.error e, st)
   | "append_as_bytes", ws => match strBytesJoin ws with
-    | .ok t => strSetO a (s ++ t) st
+    -- CRuby の `3.to_s` などは US-ASCII で、ASCII でないバイトを足すと壊れた String になる
+    | .ok t =>
+      if mode = .cruby ∧ isAscii s = true ∧ isAscii t = false ∧ (s ≠ "" ∨ anyAscii st.heap = true) then
+        (.error (.outOfModel "String#append_as_bytes of non-ASCII bytes to an ASCII-only String (UTF-8 or US-ASCII)"), st)
+      else strSetO a (s ++ t) st
     | .error e => byteMutO (asciiUtf8 mode st.heap) a .utf8 (strBytes s) f ws e st mode
   -- 意味論の文字列はいつも正しい UTF-8 なので、`encode!`（引数なしか `"UTF-8"`）・`scrub!` は書き換えずに自分を返す
   | "encode!", [] | "encode!", [.str "UTF-8"] | "scrub!", [] | "scrub!", [_] => (.ok (.ref "String" a), st)
@@ -19996,7 +20003,7 @@ def strMade (mode : IntMode) (g : String) (x : Value) (s : String) : StrMade :=
     else if ["inspect", "[]", "slice"].contains g ∨ strFreshNames.contains g then .fresh else .unknown
   | .bool _ => if g = "to_s" ∨ g = "inspect" then kind "value" else .unknown
   | .nil => if g = "to_s" then kind "value" else if g = "inspect" then .fresh else .unknown
-  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format", "slice!", "partition", "rpartition"].contains g then .fresh else .unknown
+  | .str _ => if strFreshNames.contains g ∨ ["inspect", "[]", "slice", "%", "format", "slice!"].contains g then .fresh else .unknown
   | .obj "Class" _ => if g = "name" then kind "name" else if g = "to_s" ∨ g = "inspect" then .fresh else .unknown
   | .obj "Encoding" _ => if g = "name" then .unsure else .unknown
   | .obj "MatchData" _ =>
@@ -20022,6 +20029,11 @@ def strMadeO (m : StrMade) (s : String) (st : St) : Outcome Value :=
   | .unsure => unsureO s st
   | .unknown => (.ok (.str s), st)
 
+/-- `x.partition(p)`・`x.rpartition(p)` の値の要素 `xs` のうち、いつも新しい String になる位置か。p が String で見つかったときの真ん中は、
+p そのもの。見つからなければ `[x の写し, "", ""]`（`rpartition` は逆の並び）で、どれも新しい。 -/
+def partFresh (g : String) (x : Value) (xs : List Value) (i : Nat) : Bool :=
+  i ≠ 1 || (x ≠ .str "" && xs = (if g = "partition" then [x, .str "", .str ""] else [.str "", .str "", x]))
+
 /-- 配列 `xs` の String の要素を、それぞれ `strMade` の性質の String にする。 -/
 def madeElems (mode : IntMode) (g : String) (x : Value) : List Value → St → Outcome (List Value)
   | [], st => (.ok [], st)
@@ -20030,7 +20042,7 @@ def madeElems (mode : IntMode) (g : String) (x : Value) : List Value → St → 
   | v :: r, st => bindO (madeElems mode g x r st) fun vs st1 => (.ok (v :: vs), st1)
 
 /-- いつも新しい配列を返し、要素の String の性質が `strMade` で決まるメソッド。 -/
-def madeArrNames : List String := ["keys", "captures", "to_a", "values_at", "names", "partition", "rpartition"]
+def madeArrNames : List String := ["keys", "captures", "to_a", "values_at", "names"]
 
 /-- `nil.%conv("%made", g, x, v)`: 組み込みのメソッド `x.g(...)` の値 `v` を、その性質の String（`madeArrNames` なら要素も）にする。 -/
 def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value :=
@@ -20038,6 +20050,15 @@ def madeO (mode : IntMode) (g : String) (x v : Value) (st : St) : Outcome Value 
   match v with
   | .str s => strMadeO (strMade mode g x s) s st
   | .ref "Array" a =>
+    if g = "partition" ∨ g = "rpartition" then
+      match arrGetF st.heap a with
+      | some xs =>
+        let made := xs.zipIdx.foldl (fun (acc : List Value × List HeapObj) (y, i) => match y with
+          | .str s => if partFresh g x xs i then (acc.1 ++ [.ref "String" (st.heap.length + acc.2.length)], acc.2 ++ [.strBuf s]) else (acc.1 ++ [y], acc.2)
+          | _ => (acc.1 ++ [y], acc.2)) ([], [])
+        (.ok v, { st with heap := st.heap.set a (.arr made.1) ++ made.2 })
+      | none => (.ok v, st)
+    else
     match (if madeArrNames.contains g then arrGetF st.heap a else none), isFrozenAt st.heap a with
     | some xs, false => bindO (madeElems mode g x xs st) fun ys st1 => (.ok v, st1.setHeap a (.arr ys))
     | _, _ => (.ok v, st)
@@ -20138,6 +20159,7 @@ def nilIdentO (mode : IntMode) (f : String) (vs : List Value) (st : St) : Outcom
     | v => frozenQO v st
   | "%conv", [.str "%msg", v] => excTextO v st
   | "%conv", [.str "%ascii_utf8"] => (.ok .nil, { st with heap := st.heap ++ [.const "%ascii_utf8" .nil] })
+  | "%conv", [.str "%ascii_any"] => (.ok .nil, { st with heap := st.heap ++ [.const "%ascii_any" .nil] })
   | "%conv", .str "%headless" :: hi :: vs => liftE st (headlessStepE hi vs)
   | "%conv", [.str "%throw", .ref "Array" a, t, v] =>
     match arrGet st.heap a with
