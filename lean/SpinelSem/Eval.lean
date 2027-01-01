@@ -19057,11 +19057,15 @@ def World.converts (w : World) : Bool := w.classes.any fun k => k.meths.any fun 
 
 /-- 組み込みの値のメソッド: これまでの意味論の `v.m(args)` をそのまま呼ぶ。 -/
 def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) (st : St) : WStep :=
-  -- `sub`・`gsub` のブロックの値を文字列にし、`sum` のブロックの値が足せるかを確かめる（`next` で返す値には、読む側が印を付ける）
+  -- `sub`・`gsub` のブロックの値を文字列にし、`sum` のブロックの値が足せるかを確かめる。元のブロックを呼ぶブロックで包むので、
+  -- `next`・`break`・`return` は元のまま動く
   let op : Option String := if ["sub", "gsub", "sub!", "gsub!"].contains m then some "tos" else if m = "sum" && args.all (fun a => match a with | .int _ | .float _ => true | _ => false) then some "sumv" else none
   let (pv, st) := match op, pv with
     | some o, .ref "Proc" a => (match st.heap[a]? with
-      | some (.proc lam ps body env) => (match allocO "Proc" (.proc lam ps (.call "%world" [.sym o, body]) env) st with
+      -- 引数の形は元のブロックと同じにする（値をいくつ渡すかが、それで変わるため）
+      | some (.proc lam ps _ env) =>
+        let xs : Expr := match procRest? ps with | some r => .var r | none => .arr (ps.map .var)
+        (match allocO "Proc" (.proc lam ps (wCallE "blkval" [.sym o, .var "%p", xs]) (("%p", pv) :: env.filter (·.1 == "%s"))) st with
         | (.ok p, st') => (p, st') | _ => (pv, st))
       | _ => (pv, st))
     | _, _ => (pv, st)
@@ -19616,8 +19620,9 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     | "excfin", [x] => match x, wExcMsg x st with
       | .exc c _ r, .str s => wOk (.exc c s r) st
       | _, _ => wOk x st
-    -- `sub`・`gsub` のブロックが `next` で返す値。文字列にしても変わらないものだけを通す
-    | "subv", [x] => if (match x with | .int _ | .float _ | .nil | .bool _ | .str _ | .ref "String" _ | .sym _ => true | _ => false) then wOk x st else wOom "a value other than a String given to next in the block of sub or gsub" st
+    | "blkval", [.sym op, p, .ref "Array" a] => match arrGetF st.heap a with
+      | some xs => wEval (p :: xs) (wCallE op [.call procCallName (wVs (xs.length + 1))]) st
+      | none => wOom "the values given to a block" st
     -- `sum` のブロックの値。数でない値は、CRuby では足す途中で失敗する
     | "sumv", [x] => if (match x with | .ref "String" a => !(w.klass.any (·.1 == a)) | .int _ | .float _ | .nil | .bool _ | .str _ | .sym _ | .obj "Rational" _ | .obj "Complex" _ => true | _ => false) then wOk x st
       else wOom "sum of a value that is not a number" st
