@@ -18241,15 +18241,6 @@ def wAsksToAry (w : World) (pv x : Value) (st : St) : Bool :=
     | _ => false) &&
   (match x with | .ref _ _ => ["to_ary", "method_missing"].any fun n => (match wFind w n (w.mroOf x) with | .meth _ _ => true | _ => false) | _ => false)
 
-/-- `*xs` とキーワードを、キーワードを受け取らない lambda に渡していて、引数の数が合わないかもしれないか。このときの CRuby の例外の文は、
-数えた引数の数が1つ少ない。 -/
-def wSplatKw (p kw : Value) (args : List Value) (st : St) : Bool :=
-  match p with
-  | .ref "Proc" a => !(wKwArgs kw st).isEmpty && (match st.heap[a]? with
-    | some (.proc true ps _ env) => !(env.any (·.1 == "%pkw")) && (ps == ["*%xs"] || args.length + 1 > ps.length)
-    | _ => false)
-  | _ => false
-
 /-- 空の `**h` を付けて、配列1つを渡す呼び出しか。CRuby は、必須の引数だけのブロックのほかは、この配列を分けない（付けなければ分ける）。 -/
 def wKeptArray (p kw : Value) (args : List Value) (st : St) : Bool :=
   match p, kw, args with
@@ -19318,6 +19309,24 @@ def wPadBlock (ps : WParams) (lam kwd : Bool) (xs : List Value) (st : St) : Exce
 def wYield1 (w : World) (pv x : Value) (st : St) : WStep :=
   if wAsksToAry w pv x st then wOom "a block that may call to_ary" st else wEval [pv, x] (.call procCallName [wV 0, wV 1]) st
 
+/-- 本体の最初の代入から、lambda の仮引数の形（`barrange` に渡す文字列）を読む。 -/
+def wSpecOf : Expr → Option WParams
+  | .seq e _ => wSpecOf e
+  | .assign _ (.call _ (_ :: _ :: .str p :: _)) => some (wParams p)
+  | _ => none
+
+/-- `*xs` を付けて呼ぶ lambda の、引数の数が合わないか。このときの CRuby の例外の文は、数えた引数の数が1つずれることがある。 -/
+def wSplatMisfit (p kw : Value) (args : List Value) (st : St) : Bool :=
+  match p with
+  | .ref "Proc" a => (match st.heap[a]? with
+    | some (.proc true ps body env) =>
+      let n := args.length + (if env.any (·.1 == "%pkw") then 0 else (wKwArgs kw st).length)
+      if ps != ["*%xs"] then n != ps.length else match wSpecOf body with
+        | some q => n < q.req + q.post || (!q.rest && n > q.req + q.post + q.opt)
+        | none => true
+    | _ => false)
+  | _ => false
+
 /-- `%world(op, ...)`。 -/
 def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
   match op, st.heap[0]? with
@@ -19328,7 +19337,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     match op, args with
     | "send", v :: .sym m :: flag :: kw :: pv :: rest => wSend ms w v m flag kw pv rest st
     | "sendv", [v, .sym m, flag, kw, pv, .ref "Array" a] => match arrGetF st.heap a with
-      | some rest => if wSplatKw v kw rest st then wOom "a splat and keywords given to a lambda" st else wSend ms w v m flag kw pv rest st
+      | some rest => if wSplatMisfit v kw rest st then wOom "a splat of a wrong number of arguments given to a lambda" st else wSend ms w v m flag kw pv rest st
       | none => wOom "splat" st
     | "core", v :: .sym m :: kw :: pv :: rest => wCore ms w "Kernel" v m rest kw pv st
     | "super", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at')], kw, pv, .ref "Array" a] => match arrGetF st.heap a with
@@ -19369,7 +19378,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       match op, rest.take n, rest.drop n with
       | "send", v :: .sym m :: flag :: args, [kw, pv] => wSend ms w v m flag kw pv args st
       | "sendv", [v, .sym m, flag, .ref "Array" a], [kw, pv] => match arrGetF st.heap a with
-        | some args => if wSplatKw v kw args st then wOom "a splat and keywords given to a lambda" st else wSend ms w v m flag kw pv args st
+        | some args => if wSplatMisfit v kw args st then wOom "a splat of a wrong number of arguments given to a lambda" st else wSend ms w v m flag kw pv args st
         | none => wOom "splat" st
       | "super", [v, me, xs], [kw, pv] => wEval [v, me, kw, pv, xs] (wCallE "super" (wVs 5)) st
       | _, _, _ => wOom "late" st
