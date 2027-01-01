@@ -1,4 +1,5 @@
 # String でない区切りの join（docs/decisions/2027-01-01-object-show-order-keys.md）
+# spinel-bug: reports/2027-01-01-join-separator-not-string.md
 def line(xs, sep)
   xs.join(sep)
 rescue TypeError => e
