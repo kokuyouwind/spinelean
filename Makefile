@@ -120,6 +120,7 @@ check-diff: unpack-check
 check-diff: value-key-check
 check-diff: value-ops-check
 check-diff: warm-check
+check-diff: world-check
 .PHONY: check-static
 check-static: arg-error-tables
 check-static: ast-threads-check
@@ -994,6 +995,11 @@ method-table-check:
 .PHONY: visibility-check
 visibility-check:
 	$(CRUBY) harness/visibility_check.rb
+
+# クラスの表を使う読み方（harness/world_reader.rb）の、テストプログラム集とランダムなプログラムでの差分テスト（docs/decisions/2027-01-01-class-world-reader.md）
+.PHONY: world-check
+world-check: $(LEAN_DEP)
+	$(CRUBY) harness/world_check.rb
 
 # クラスが自分で定義する new・allocate の書き換え（harness/source_rewrite_own_new.rb）の前後が同じに動くかの、ランダムな差分テスト（docs/decisions/2026-12-24-own-new.md）
 .PHONY: own-new-check

@@ -18058,6 +18058,10 @@ def wEnumNames : List String := (coreClassPublic "Array").getD [] |>.filter
 
 def wCmpNames : List String := ["<", "<=", ">", ">=", "==", "between?", "clamp"]
 
+/-- トップレベルの `self` とクラスだけが持つ名前。`coreObjectPrivate` にもあるが、ほかの値は持たない。 -/
+def wMainOnly (v : Value) (m : String) : Bool :=
+  ["private", "public", "include", "using", "define_method"].contains m && (classValOf? v).isNone && v != .ref "Object" 1
+
 /-- 組み込みのクラス `k` が自分で持つ名前か。 -/
 def wCoreOwn (k m : String) : Bool :=
   if m = "%" then ["Integer", "Float", "String", "Range", "Rational"].contains k else
@@ -18229,6 +18233,23 @@ def wProcWith (p kw blk me : Value) (st : St) : Option (Value × Bool × St) :=
       some (.ref "Proc" st.heap.length, has, { st with heap := st.heap ++ [.proc lam ps body env] })
     | _ => none
   | _ => none
+
+/-- `*xs` とキーワードを、キーワードを受け取らない lambda に渡していて、引数の数が合わないかもしれないか。このときの CRuby の例外の文は、
+数えた引数の数が1つ少ない。 -/
+def wSplatKw (p kw : Value) (args : List Value) (st : St) : Bool :=
+  match p with
+  | .ref "Proc" a => !(wKwArgs kw st).isEmpty && (match st.heap[a]? with
+    | some (.proc true ps _ env) => !(env.any (·.1 == "%pkw")) && (ps == ["*%xs"] || args.length + 1 > ps.length)
+    | _ => false)
+  | _ => false
+
+/-- 空の `**h` を付けて、配列1つを渡す呼び出しか。CRuby は、必須の引数だけのブロックのほかは、この配列を分けない（付けなければ分ける）。 -/
+def wKeptArray (p kw : Value) (args : List Value) (st : St) : Bool :=
+  match p, kw, args with
+  | .ref "Proc" a, .ref "Hash" _, [.ref "Array" _] => (wKwArgs kw st).isEmpty && (match st.heap[a]? with
+    | some (.proc false ps _ env) => ps == ["*%xs"] || env.any (·.1 == "%pblk")
+    | _ => false)
+  | _, _, _ => false
 
 /-- 見つけたメソッドを呼ぶ。 -/
 def wInvoke (ms : Methods) (d : WMeth) (left : Nat) (recv : Value) (kw : Value) (args : List Value) (pv : Value) (st : St) : WStep :=
@@ -18447,11 +18468,15 @@ def wNewClass (w : World) (st : St) (id : String) (isMod : Bool) (sup : Option S
 def World.root (w : World) (c : String) : String :=
   ((w.mro c).find? fun k => !(k.startsWith "%") && k != "Kernel" && k != "Comparable" && k != "Enumerable").getD "BasicObject"
 
+/-- 数の列（ArithmeticSequence）の Enumerator か。 -/
+def wAseq (v : Value) (st : St) : Bool := match v with | .ref "Enumerator" a => (aseqParts st.heap a).isSome | _ => false
+
 /-- メソッドが見つからないときの失敗。 -/
 def wMissing (w : World) (v : Value) (m : String) (flag : Value) (args : List Value) (kw pv : Value) (st : St) : WStep :=
   match wFind w "method_missing" (w.mroOf v) with
   | .meth _ _ => wEval ([v, .sym m, kw, pv] ++ args) (wCallE "send" (wV 0 :: .sym "method_missing" :: .bool true :: wV 2 :: wV 3 :: wV 1 :: ((wVs (args.length + 4)).drop 4))) (wSetWorld st { w with vcall := match flag with | .sym s => s | _ => "" })
   | _ =>
+    if wAseq v st then wOom s!"{m} of an ArithmeticSequence" st else
     if flag = .sym "v" then wRaiseOn w v "NameError" s!"undefined local variable or method '{m}' for {wRecv w v}" st
     else wRaiseOn w v "NoMethodError" s!"undefined method '{m}' for {wRecv w v}" st
 
@@ -18510,7 +18535,9 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
       wOk v (wRemark w (wSetWorld st w))
   | "exception", _ => if !(w.mro c).contains "Exception" then none else 
     -- プログラムが定義した `new` は通らない
-    some (wEval ([v, kw, pv] ++ args) (wCallE "core" (wV 0 :: .sym "new" :: wV 1 :: wV 2 :: (wVs (args.length + 3)).drop 3)) st)
+    -- キーワードは、ふつうの Hash として位置の引数の最後に渡す
+    let args := args ++ wKwArgs kw st
+    some (wEval ([v, .nil, pv] ++ args) (wCallE "core" (wV 0 :: .sym "new" :: wV 1 :: wV 2 :: (wVs (args.length + 3)).drop 3)) st)
   | "inherited", _ | "included", _ | "extended", _ | "prepended", _ | "method_added", _ | "method_removed", _ | "method_undefined", _ | "const_added", _ =>
       let n := (args ++ wKwArgs kw st).length
       some (if n = 1 then wOk .nil st else wRaise "ArgumentError" s!"wrong number of arguments (given {n}, expected 1)" st)
@@ -18549,16 +18576,16 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
     | .meth d _ => wOk (.bool (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?")) st
     | .builtin _ =>
       let priv := coreObjectPrivate.contains n
+      if wMainOnly .nil n && !(w.mro c).contains "Module" then wOk (.bool false) st else
       wOk (.bool (if m = "private_method_defined?" then priv else if m = "protected_method_defined?" then false else !priv)) st
     | .missing => wOk (.bool false) st
     | .unsure => wOom s!"{m} of {n}" st
   | "method_defined?", [x, inh] | "public_method_defined?", [x, inh] | "private_method_defined?", [x, inh] | "protected_method_defined?", [x, inh] =>
     if inh.truthy then some (wEval [v, x] (wSendE (wV 0) m [wV 1]) st) else
-    (wName? st x).map fun n => match wFind w n (w.mro c) with
-      | .meth d rest => wOk (.bool (rest.length ≥ ((w.mro c).dropWhile (· != c)).length - 1 && (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?"))) st
-      | .builtin o => if o = c then wOom s!"{m} of a built-in class" st else wOk (.bool false) st
-      | .missing => wOk (.bool false) st
-      | .unsure => wOom s!"{m} of {n}" st
+    -- `false` を渡すと、`prepend` したモジュールも上のクラスも見ない
+    (wName? st x).map fun n => match k.meths.find? (·.name == n) with
+      | some d => wOk (.bool ((match d.kind with | .undef => false | _ => true) && (if m = "method_defined?" then d.vis != "private" else m == d.vis ++ "_method_defined?"))) st
+      | none => if c.startsWith "%" then wOk (.bool false) st else wOom s!"{m} of a built-in class" st
   | "include", _ :: _ | "prepend", _ :: _ => some <|
     match args.mapM cls? with
     | none => wRaise "TypeError" s!"wrong argument type {wTypeName w (((args.filter fun a => (cls? a).isNone).head?).getD .nil)} (expected Module)" st
@@ -18589,6 +18616,7 @@ def wModCall (ms : Methods) (w : World) (v : Value) (c : String) (m : String) (a
     | some ns => match ns.mapM fun n => k.meths.find? (·.name == n) with
       | none => wOom "module_function of a method that is not in the module" st
       | some ds => wOk retArgs.1 (wSetWorld retArgs.2 (ds.foldl (fun w d => (w.addMeth c { d with vis := "private" }).addMeth (wSing c) { d with owner := wSing c, vis := "public" }) w))
+  | "private_class_method", [] | "public_class_method", [] => some (wOk v st)
   | "private_class_method", _ => some (vis (wSing c) "private")
   | "public_class_method", _ => some (vis (wSing c) "public")
   | "private_constant", _ => some (wOom "private_constant" st)
@@ -18744,9 +18772,6 @@ def wIvName (n : String) : Bool := match n.toList with
   | '@' :: cs => wWordChars cs
   | _ => false
 
-/-- 数の列（ArithmeticSequence）の Enumerator か。 -/
-def wAseq (v : Value) (st : St) : Bool := match v with | .ref "Enumerator" a => (aseqParts st.heap a).isSome | _ => false
-
 /-- どのオブジェクトにも呼べる、Kernel・BasicObject の仕組みのメソッド。知らない名前は none。 -/
 def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Value) (kw pv : Value) (st : St) : Option WStep :=
   let user := match v with | .ref c a => (c.startsWith "%w:" || c = "Object") && (fieldsGetF st.heap a).isSome | _ => false
@@ -18782,6 +18807,7 @@ def wObjCall (ms : Methods) (w : World) (v : Value) (m : String) (args : List Va
       | .meth d _ => if all || d.vis == "public" then wOk (.bool true) st else ask
       | .builtin _ =>
         if w.root (w.realClass v) = "Complex" && (wCoreOwn "Numeric" g || wCmpNames.contains g) then wOom s!"Complex#respond_to? of {g}" st else
+        if wMainOnly v g then ask else
         if classValOf? v = some "Kernel" && coreObjectPrivate.contains g then wOom s!"Kernel.respond_to? of {g}" st else
         if (match classValOf? v with | some c => (if g = "new" then ["Integer", "Float", "Symbol", "NilClass", "TrueClass", "FalseClass", "Rational", "Complex", "Method", "UnboundMethod"] else if g = "allocate" then ["Rational", "Complex", "Module"] else []).contains (w.root c) | none => false) then wOk (.bool false) st else
         let priv := ((classValOf? v).isSome && ["module_function", "refine", "append_features", "prepend_features", "extend_object"].contains g) || (coreObjectPrivate.contains g && !((coreTable (w.root (w.realClass v))).getD []).contains g) || ((classValOf? v).isSome && coreClassPrivate.contains g)
@@ -18940,6 +18966,7 @@ def wKernel (w : World) (v : Value) (m : String) (args : List Value) (kw pv : Va
   | "puts", _ :: _ :: _ => if args.any (fun a => match a with | .ref "Array" b => ((arrGetF st.heap b).getD []).isEmpty | _ => false) then some (wOom "puts of an empty Array and others" st)
       else some (wEval args ((each "outs").foldr (fun e r => .seq (.puts [e]) r) .nil) st)
   | "puts", _ => some (wEval args (.puts (each "outs")) st)
+  | "print", _ :: _ :: _ => some (wEval args ((each "tos").foldr (fun e r => .seq (.printOut [e]) r) .nil) st)
   | "print", _ => some (wEval args (.printOut (each "tos")) st)
   | "p", [] => some (wOk .nil st)
   | "p", [_] => some (wEval args (.seq (.puts [wSendE (wV 0) "inspect" []]) (wV 0)) st)
@@ -18973,7 +19000,9 @@ def wKernel (w : World) (v : Value) (m : String) (args : List Value) (kw pv : Va
     if args.any fun a => match a with
         | .exc _ _ _ => true
         | .ref c n => c.startsWith "%" || w.klass.any (·.1 == n) || ["to_ary", "to_a", "to_str", "to_s", "to_i", "to_int", "to_f"].any fun k => (match wFind w k (w.mroOf a) with | .meth _ _ => true | _ => false)
-        | _ => false then none else some (wEval args (.send .nil "%conv" [.str m, wV 0]) st)
+        | _ => false then none
+    else if m = "String" && args.any (fun a => match a with | .ref c _ => c != "String" | _ => false) then some (wEval args (wSendE (wV 0) "to_s" []) st)
+    else some (wEval args (.send .nil "%conv" [.str m, wV 0]) st)
   | "catch", _ | "throw", _ => none
   | "at_exit", _ => none
   | _, _ => let _ := v; none
@@ -18991,6 +19020,18 @@ def wYields (v : Value) (m : String) : Option Nat :=
 /-- 暗黙の変換に使う名前。これを定義したクラスのオブジェクトを組み込みのメソッドに渡したら、対象外にする。 -/
 def wConvNames : List String := ["to_str", "to_ary", "to_hash", "to_int", "to_proc", "coerce", "to_path", "to_sym", "to_a", "to_i", "to_f", "to_r", "to_c", "begin", "exception", "method_missing", "respond_to_missing?", "respond_to?"]
 def wDeepNames : List String := ["flatten", "flatten!", "join", "to_h", "zip", "sum", "transpose", "product", "flat_map", "collect_concat", "assoc", "rassoc", "concat"]
+/-- 値か、その中の配列と Hash のどこかに、`f` が成り立つものがあるか。深すぎれば、あるとみなす。 -/
+def wDeep (h : List HeapObj) (f : Value → Bool) : Nat → Value → Bool
+  | 0, _ => true
+  | n + 1, v => f v || match v with
+    | .ref _ a => ((arrGetF h a).getD []).any (wDeep h f n) || (((hashGet h a).map (·.1)).getD []).any fun e => wDeep h f n e.1 || wDeep h f n e.2
+    | _ => false
+
+/-- 組み込みの値のクラスを継承して、`m` を自分で定義したクラスがあるか。 -/
+def World.coreSub (w : World) (m : String) : Bool :=
+  w.classes.any fun k => ["Array", "String", "Hash", "Set"].contains (w.root k.id) && k.id.startsWith "%" &&
+    (match wFind w m (w.mro k.id) with | .meth _ _ => true | _ => false)
+
 def World.converts (w : World) : Bool := w.classes.any fun k => k.meths.any fun d => ["to_str", "to_ary", "to_hash", "to_int", "coerce", "method_missing", "respond_to_missing?", "respond_to?"].contains d.name
 
 /-- 組み込みの値のメソッド: これまでの意味論の `v.m(args)` をそのまま呼ぶ。 -/
@@ -19014,13 +19055,23 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let sub (a : Value) : Bool := match a with | .ref "String" n => w.klass.any (·.1 == n) | _ => false
   if (["[]=", "store"].contains m && v.className = "Hash" && args.head?.any sub) then wOom "an instance of a subclass of String as a key" st else
   let kl (a : Value) : Bool := match a with | .ref _ n => w.klass.any (·.1 == n) | _ => false
+  if ["-@", "dedup"].contains m && sub v then wOom s!"{m} of an instance of a subclass of String" st else
+  -- 組み込みのメソッドは、継承したクラスが定義し直した比べ方・見せ方を見ない
+  if ["sort", "sort!", "max", "min", "minmax", "sort_by", "sort_by!", "min_by", "max_by", "minmax_by", "<=>"].contains m && w.coreSub "<=>" then wOom s!"{m} beside a subclass of a built-in class that has its own <=>" st else
+  if ["include?", "member?", "index", "find_index", "rindex", "count", "delete", "==", "!=", "uniq", "uniq!", "-", "&", "|", "eql?", "difference", "intersection", "union", "intersect?", "assoc", "rassoc", "key", "value?", "has_value?", "tally", "group_by", "to_h",
+      "[]=", "store", "add", "<<", "hash"].contains m && (v.className != "Array" || !["[]=", "<<"].contains m) && v.className != "String" && ["==", "eql?", "hash"].any w.coreSub then wOom s!"{m} beside a subclass of a built-in class that has its own equality" st else
+  if ["inspect", "to_s", "join", "%", "fetch", "fetch_values"].contains m && ["inspect", "to_s"].any w.coreSub && (v :: args).any (wDeep st.heap kl 20) then wOom s!"{m} of instances of a subclass that have their own inspect" st else
   let own (a : Value) (n : String) : Bool := match wFind w n (w.mroOf a) with | .meth _ _ => true | _ => false
   let frozen : Bool := match v with | .ref _ a => (match st.heap[a]? with | some (.frozen _ _) => true | _ => false) | _ => false
   -- 例外の文面に、組み込みのクラスでなく、継承したクラスの名前が入る形
   let hasExc : Bool := match v with | .ref _ a => (((arrGetF st.heap a).getD []).any fun x => match x with | .exc _ _ _ => true | _ => false) | _ => false
   if (kl v || hasExc || pv != .nil) && frozen && (m.endsWith "!" || ["<<", "[]=", "store", "push", "append", "pop", "shift", "unshift", "prepend", "insert", "concat", "clear", "replace", "delete", "delete_at", "delete_if", "keep_if", "fill", "update", "merge!", "setbyte", "force_encoding", "default=", "default_proc=", "rehash", "compare_by_identity"].contains m) then wOom s!"{m} of a frozen instance of a subclass" st else
   if args.any kl && (match v with | .int _ | .float _ => true | .ref "Array" _ => ["+", "concat", "zip", "product", "-", "&", "|", "<=>", "replace", "transpose", "fill", "first", "last", "*", "[]", "at"].contains m | _ => false) then wOom s!"{m} given an instance of a subclass" st else
-  if ["==", "!=", "==="].contains m && v.className = "String" && args.any (own · "to_str") then wOom "== of a String and an object that has to_str" st else
+  if ["==", "!=", "==="].contains m && ["Array", "Hash"].contains v.className && args.any (fun a => a.className != v.className && ["to_ary", "to_hash", "respond_to_missing?", "respond_to?"].any (own a ·)) then wOom s!"== of {v.className} and an object that may have a conversion" st else
+  if ["sort", "sort!", "max", "min", "minmax"].contains m && (match v with | .ref "Array" a => ((arrGetF st.heap a).getD []).any fun x => (classValOf? x).isSome | _ => false) then wOom s!"{m} of classes" st else
+  if ["==", "!="].contains m && (match v with | .int _ | .float _ => true | _ => false) && args.length = 1 && args.any (own · "==") then
+    wEval vs (let eq : Expr := wSendE (wV 1) "==" [wV 0]; if m = "==" then .notOp (.notOp eq) else .notOp eq) st else
+  if ["==", "!=", "==="].contains m && v.className = "String" && args.any (fun a => ["to_str", "respond_to_missing?", "respond_to?"].any (own a ·)) then wOom "== of a String and an object that has to_str" st else
   if ["permutation", "combination", "repeated_permutation", "repeated_combination", "product"].contains m && m != "product" && args.length > 1 then wOom s!"{m} with more arguments" st else
   let procForm : Option (Bool × Nat × Bool × Bool) := match pv with
     | .ref "Proc" a => (match st.heap[a]? with | some (.proc lam ps _ env) => some (lam, ps.length, (procRest? ps).isSome, env.any (·.1 == "%s")) | _ => none)
@@ -19030,24 +19081,26 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   -- 引数の数を確かめる Proc に、Hash の組を1つの値で渡すか2つに分けて渡すかは、メソッドによる
   if v.className = "Hash" && procForm.any (fun f => f.1 && (f.2.1 > 1 || f.2.2.1) && !f.2.2.2) then wOom s!"Hash#{m} with a lambda of several parameters" st else
   let elems : List Value := match v with | .ref "Array" a => (arrGetF st.heap a).getD [] | _ => []
+  let vals : List Value := match v with | .ref "Hash" a => ((((hashGet st.heap a).map (·.1)).getD []).map fun e => [e.1, e.2]).flatten | _ => []
   if ["max", "min", "minmax", "sort", "sort!", "tally", "to_h", "group_by", "max_by", "min_by", "sort_by"].contains m && elems.any sub then wOom s!"{m} of instances of a subclass of String" st else
   -- 自分の `to_s` を持つ例外が、組み込みの中から文字列にされる形
   let excOwn (c : String) : Bool := ["to_s", "inspect", "message", "detailed_message"].any fun n => match wFind w n (w.mro c) with | .meth _ _ => true | _ => false
   if ["join", "inspect", "to_s", "%"].contains m && (match v with | .ref _ _ | .str _ => true | _ => false) && (args ++ elems).any (fun a => match a with | .exc c _ _ => excOwn c | _ => false)
       || (["join", "inspect", "to_s"].contains m && (match v with | .ref c _ => c != "String" && c != "Proc" && (c != "Array" || elems.any fun a => match a with | .ref c _ => c != "String" | _ => false) | _ => false)
         && w.classes.any (fun k => (w.mro k.id).contains "Exception" && excOwn k.id)) then wOom s!"{m} of exceptions that have their own to_s" st else
+  if ["fetch", "fetch_values"].contains m && args.any (wDeep st.heap (fun a => match a with | .exc c _ _ => excOwn c | _ => false) 20) then wOom s!"{m} of exceptions that have their own to_s" st else
   if pv != .nil && ["sub", "gsub", "sub!", "gsub!"].contains m && w.classes.any (fun k => (w.mro k.id).contains "Exception" && excOwn k.id) then wOom s!"{m} with a block beside an exception that has its own to_s" st else
   if m = "inspect" && v.className.startsWith "Enumerator" && w.classes.any (fun k => (w.mro k.id).contains "Exception") then wOom "inspect of an Enumerator beside an exception class" st else
   let sort1 (a : Value) : Nat := match a with | .int _ | .float _ => 1 | .str _ | .ref "String" _ => 2 | .ref "Array" _ => 3 | .sym _ => 4 | _ => 0
   -- 配列リテラルの max・min は、比べられないときの文の向きが変わる
   if ["max", "min"].contains m && args.isEmpty && elems.length > 1 && (elems.any fun a => sort1 a = 0 || sort1 a != sort1 (elems.headD .nil)) then wOom s!"{m} of values that may not be comparable" st else
   if args.any (own · "to_str") && ["include?", "member?", "index", "find_index", "rindex", "count", "delete", "assoc", "rassoc", "key", "value?", "has_value?", "-", "&", "|", "uniq"].contains m then wOom s!"{m} given an object that has to_str" st else
-  if procForm.any (fun f => !f.1 && (f.2.1 > 1 || f.2.2.1)) && (elems.any (own · "to_ary") || ((match v with | .ref c _ => c != "Array" && c != "Hash" && c != "Proc" && c != "String" | _ => false) && w.classes.any fun k => k.meths.any (·.name == "to_ary"))) then wOom "a block that may call to_ary" st else
+  if procForm.any (fun f => !f.1 && (f.2.1 > 1 || f.2.2.1)) && ((elems ++ vals).any (fun a => own a "to_ary" || own a "method_missing") || ((match v with | .ref c _ => c != "Array" && c != "Hash" && c != "Proc" && c != "String" | _ => false) && w.classes.any fun k => k.meths.any fun d => d.name == "to_ary" || (d.name == "method_missing" && w.own d))) then wOom "a block that may call to_ary" st else
   if ["upcase", "downcase", "capitalize", "swapcase", "upcase!", "downcase!", "capitalize!", "swapcase!"].contains m && !args.isEmpty then wOom s!"{m} with options" st else
   -- `keyword_init: true` の Struct は、自分の `inspect` を持つ
   if ["inspect", "to_s", "join"].contains m && (match v with | .ref c _ => c != "String" && c != "Proc" && (c != "Array" || elems.any fun a => (classValOf? a).isSome || (match a with | .ref c _ => c != "String" | _ => false)) | _ => false)
       && w.ivars.any (fun e => e.2.any (· == ("@__w_keyword", .bool true))) then wOom s!"{m} beside a Struct made with keyword_init" st else
-  if m = "slice_after" || ["digits", "chr", "each_line", "each_byte", "each_char", "lines"].contains m && args.length > 1 || ["rfind", "each_entry", "to_set"].contains m && !args.isEmpty then wOom s!"{m} with arguments" st else
+  if m = "slice_after" || ["digits", "chr", "each_line", "each_byte", "each_char", "lines"].contains m && args.length > 1 || ["rfind", "each_entry", "to_set", "each_with_index"].contains m && !args.isEmpty then wOom s!"{m} with arguments" st else
   if m = "sum" && args.any (fun a => match a with | .ref "Set" _ => true | _ => false) then wOom "sum of Sets" st else
   let eqCls (a : Value) : Bool := (classValOf? a).isSome && own a "=="
   if args.any eqCls || (["include?", "member?", "index", "find_index", "rindex", "count", "delete", "==", "!=", "uniq", "-", "&", "|", "eql?", "difference", "intersection", "union", "intersect?", "assoc", "rassoc"].contains m && elems.any eqCls) then wOom s!"{m} may call == of a class" st else
@@ -19079,7 +19132,7 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
         | some (p, _, st) => wEval (p :: args) (.call procCallName (wVs n)) st
         | none => wOom "a block passed to a Proc" st)
     else if ["arity", "parameters", "curry", "inspect", "to_s", "lambda?", "==", "eql?", "ruby2_keywords", "source_location"].contains m && (match st.heap[(match v with | .ref _ a => a | _ => 0)]? with
-        | some (HeapObj.proc lam ps _ env) => m != "lambda?" && (env.any (·.1 == "%pkw") || (procRest? ps).isSome || (m != "arity" && m != "parameters") || (!lam && m == "parameters")) | _ => true) then wOom s!"Proc#{m}" st
+        | some (HeapObj.proc lam ps _ env) => m != "lambda?" && (env.any (fun e => e.1 == "%pkw" || e.1 == "%pblk") || (procRest? ps).isSome || (m != "arity" && m != "parameters") || (!lam && m == "parameters")) | _ => true) then wOom s!"Proc#{m}" st
     else wEval vs (.send (wV 0) m rest) st
   | _ =>
     if m = "inspect" && args.isEmpty then wEval vs (wCallE "strip" [.send .nil "%conv" [.str "%inspect_out", wV 0]]) st else
@@ -19150,6 +19203,7 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
       | .exc c msg r => ((wExcCall w v c m (if m = "initialize" then args' else args) st).or (if ["name", "receiver", "key", "errno", "result", "reason", "exit_value", "status", "success?", "args"].contains m && args.isEmpty then
             some (wEval [.exc (w.root c) msg r] (.send (wV 0) m []) st) else general)).getD (wOom s!"{c}#{m}" st)
       | _ =>
+        if wKeptArray v kw args st then wOom "an array given to a block with an empty **" st else
         if v.className = "Proc" && !(wKwArgs kw st).isEmpty && ["call", "()", "yield", "===", "[]"].contains m then
           match wProcWith v kw pv .nil st with
           | some (p, has, st) => wEval (p :: (if has then args else args')) (.call procCallName (wVs ((if has then args else args').length + 1))) st
@@ -19241,7 +19295,7 @@ def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Valu
 
 def wPadBlock (ps : WParams) (lam kwd : Bool) (xs : List Value) (st : St) : Except Error (List Value × St) :=
   let xs := match xs with
-    | [.ref "Array" a] => if !lam && !kwd && (ps.req + ps.post + ps.opt > 1 || (ps.rest && ps.req + ps.post + ps.opt > 0)) then (arrGetF st.heap a).getD xs else xs
+    | [.ref "Array" a] => if !lam && !kwd && (ps.opt > 1 || (ps.req + ps.post > 0 && (ps.rest || ps.req + ps.post + ps.opt > 1))) then (arrGetF st.heap a).getD xs else xs
     | _ => xs
   if lam then wArrange ps xs st else
   let need := ps.req + ps.post
@@ -19253,7 +19307,7 @@ def wYield1 (w : World) (pv x : Value) (st : St) : WStep :=
   let many : Bool := match pv with
     | .ref "Proc" a => (match st.heap[a]? with | some (.proc lam ps _ _) => !lam && (ps.length > 1 || (procRest? ps).isSome) | _ => false)
     | _ => false
-  if many && (match x with | .ref _ _ => (match wFind w "to_ary" (w.mroOf x) with | .meth _ _ => true | _ => false) | _ => false) then
+  if many && (match x with | .ref _ _ => ["to_ary", "method_missing"].any fun n => (match wFind w n (w.mroOf x) with | .meth _ _ => true | _ => false) | _ => false) then
     wOom "a block that may call to_ary" st
   else wEval [pv, x] (.call procCallName [wV 0, wV 1]) st
 
@@ -19267,7 +19321,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
     match op, args with
     | "send", v :: .sym m :: flag :: kw :: pv :: rest => wSend ms w v m flag kw pv rest st
     | "sendv", [v, .sym m, flag, kw, pv, .ref "Array" a] => match arrGetF st.heap a with
-      | some rest => wSend ms w v m flag kw pv rest st
+      | some rest => if wSplatKw v kw rest st then wOom "a splat and keywords given to a lambda" st else wSend ms w v m flag kw pv rest st
       | none => wOom "splat" st
     | "core", v :: .sym m :: kw :: pv :: rest => wCore ms w "Kernel" v m rest kw pv st
     | "super", [v, .obj "%me" [(_, .str _), (_, .sym m), (_, .int left), (_, .str at')], kw, pv, .ref "Array" a] => match arrGetF st.heap a with
@@ -19308,7 +19362,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
       match op, rest.take n, rest.drop n with
       | "send", v :: .sym m :: flag :: args, [kw, pv] => wSend ms w v m flag kw pv args st
       | "sendv", [v, .sym m, flag, .ref "Array" a], [kw, pv] => match arrGetF st.heap a with
-        | some args => wSend ms w v m flag kw pv args st
+        | some args => if wSplatKw v kw args st then wOom "a splat and keywords given to a lambda" st else wSend ms w v m flag kw pv args st
         | none => wOom "splat" st
       | "super", [v, me, xs], [kw, pv] => wEval [v, me, kw, pv, xs] (wCallE "super" (wVs 5)) st
       | _, _, _ => wOom "late" st

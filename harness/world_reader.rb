@@ -897,7 +897,7 @@ module WorldReader
         es = []
         es << match(p.constant, v) if p.constant
         keys = p.elements.grep(Prism::AssocNode).map { |a| a.key.unescaped }
-        es << assign(t, w("deconstruct_keys", v, p.rest.is_a?(Prism::AssocSplatNode) ? nil_ : arr(keys.map { |k| sym(k) })))
+        es << assign(t, w("deconstruct_keys", v, p.rest || keys.empty? ? nil_ : arr(keys.map { |k| sym(k) })))
         es << raw(var(t), "empty?") if p.elements.empty? && p.rest.nil?
         p.elements.each do |a|
           k = sym(a.key.unescaped)

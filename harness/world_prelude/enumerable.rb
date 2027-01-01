@@ -129,9 +129,10 @@ module Enumerable
     r.minmax(&b)
   end
   def to_set = __w_all.to_set
-  def tally = __w_all.tally
+  def tally(*a) = __w_all.tally(*a)
   def compact = __w_all.compact
-  def zip(*a, &b) = (return __w_all.zip(*a, &b) unless b && a.all?(Array); i = -1; each { |*x| i += 1; b.call([(x.length < 2 ? x[0] : x), *a.map { |y| y[i] }]); nil }; nil)
+  # 配列1つを渡すブロックが lambda のとき、CRuby は引数の形によって分けたり分けなかったりする
+  def zip(*a, &b) = (__w_stop("zip with a lambda") if b&.lambda?; return __w_all.zip(*a, &b) unless b && a.all?(Array); i = -1; each { |*x| i += 1; b.call([(x.length < 2 ? x[0] : x), *a.map { |y| y[i] }]); nil }; nil)
   def drop(n) = __w_all.drop(n)
   def chunk_while(&b)
     raise ArgumentError, "wrong number of arguments (given 0, expected 1)" unless b
