@@ -365,6 +365,13 @@ def rePreComment : List Char → Bool → Option (Option (List Char) × Bool)
   | c :: r, u => rePreComment r (u || 128 ≤ c.toNat)
   | [], u => some (none, u)
 
+/-- コメントの中に、ASCII でないバイトの書き方（`\M-a`・`\xE3`・`\343`）がありうるか。CRuby は作るときには読み飛ばし、ASCII でない
+文字列と照合するときに ArgumentError にする。 -/
+def reByteEsc : List Char → Bool
+  | '\\' :: c :: r => "Mx23".toList.contains c || reByteEsc r
+  | _ :: r => reByteEsc r
+  | [] => false
+
 /-- 正規表現の全体の、バイトや番号で書いた文字を文字に直し、コメントを消す（CRuby の `unescape_nonascii0`。ここで見つかる誤りは、
 ほかの誤りより先に RegexpError になる）。`st` の先頭がいまの状態で、残りは `(?x:` の外側。返すのは直した並びと、UTF-8 の正規表現に
 決まるか（ASCII でない文字か `\p` がある）。 -/
@@ -397,7 +404,8 @@ def rePre : Nat → List RePre → List Char → List Char → Bool → Except R
       let inner := !sts.isEmpty
       if c == '#' && st.ext && st.cls == 0 then
         let skipped := r.takeWhile (· != '\n')
-        rePre fuel (st :: sts) (r.drop (skipped.length + 1)) acc (u || skipped.any (fun c => 128 ≤ c.toNat))
+        if reByteEsc skipped then .error .unsupported
+        else rePre fuel (st :: sts) (r.drop (skipped.length + 1)) acc (u || skipped.any (fun c => 128 ≤ c.toNat))
       else if c == '[' then rePre fuel ({ st with cls := st.cls + 1 } :: sts) r (c :: acc) u
       else if c == ']' then rePre fuel ({ st with cls := st.cls - 1 } :: sts) r (c :: acc) u
       else if c == ')' && st.cls == 0 && inner then
@@ -409,7 +417,7 @@ def rePre : Nat → List RePre → List Char → List Char → Bool → Except R
           match rePreComment r2 false with
           | none => .error (.bad "invalid multibyte character")
           | some (none, v) => rePre fuel (st :: sts) r (c :: acc) (u || v)
-          | some (some r3, v) => rePre fuel (st :: sts) r3 acc (u || v)
+          | some (some r3, v) => if reByteEsc (r2.take (r2.length - r3.length)) then .error .unsupported else rePre fuel (st :: sts) r3 acc (u || v)
         | '?' :: d :: r2 =>
           let st := { st with parens := st.parens + 1 }
           match rePreFlags st.ext false none (d :: r2) with
@@ -440,6 +448,17 @@ def reFoldSeqs : List (List Char) := UnicodeData.foldMulti.map (fun (_, m) => uc
 def reFoldsMulti (cs : List Char) : Bool :=
   let f := cs.flatMap ucFold
   f.length != cs.length || ((f.length != 1) && reFoldSeqs.any (fun q => (List.range f.length).any (fun i => q.isPrefixOf (f.drop i))))
+
+/-- 2文字以上に畳み込まれる文字の畳み込みが、となりの文字と合わせて別の並びも作るか。`/ſß/i` は `ſ` と `ß` の頭の `s` で `ss` にもなるが、
+Onigmo は `ß` を分けないので、`"ßs"` に当たるかが `/sss/i` と違う。 -/
+def reFoldsAcross (cs : List Char) : Bool :=
+  let fs := cs.map ucFold
+  let f := fs.flatten
+  (List.range fs.length).any (fun k =>
+    let b := ((fs.take k).map List.length).sum
+    let l := (fs[k]?.getD []).length
+    1 < l && reFoldSeqs.any (fun q => (List.range f.length).any (fun i =>
+      q.isPrefixOf (f.drop i) && i < b + l && b < i + q.length && !(b ≤ i && i + q.length ≤ b + l))))
 
 /-- 畳み込んだ並び f に、文字の並び s の頭から1文字ずつ畳み込んで合わせる。ちょうど合った終わりの位置。 -/
 def reFoldRun (f : List Char) : List Char → Nat → Option Nat
@@ -678,6 +697,20 @@ def ReItem.asciiOnly : ReItem → Bool
   | .and a b => a.asciiOnly || b.asciiOnly
   | _ => false
 
+/-- 2つ以上の文字に当たるとわかる項目か。 -/
+def ReItem.several : ReItem → Bool
+  | .digit _ | .word _ | .space _ | .hex _ => true
+  | .ctype (.prop p) true => match (UnicodeCtypeData.propRanges.lookup p).getD [] with
+    | [] => false
+    | [(lo, hi)] => lo < hi
+    | _ => true
+  | .ctype _ _ => true
+  | .or a b => a.several || b.several
+  | _ => false
+
+/-- いろいろな種類の、ASCII でない文字。 -/
+def reSampleChars : List Char := "éèÉÈßαβжШあいアイ漢字한글٣٤".toList ++ [0x85, 0xa0, 0x3000, 0x1f600, 0x1f601].map Char.ofNat
+
 /-- 2文字以上に畳み込まれる文字のうち項目に当たるものの、畳み込んだ並び（短いものから）。 -/
 def reClsSeqs (items : List ReItem) : List (List Char) :=
   let qs := ((UnicodeData.foldMulti.filter (fun (n, _) => items.any (·.hit (Char.ofNat n)))).map (fun (_, m) => ucChars m)).eraseDups
@@ -692,7 +725,7 @@ def reClassFold (e : ReEnv) (neg : Bool) (items : List ReItem) : Except ReErr (C
   | some (some c) => .ok (.inl c)
   | some none => .ok (.inr node)
   | none =>
-    if all.plain then .ok (.inr node)
+    if all.plain || all.several || 2 ≤ (reSampleChars.filter all.hit).length then .ok (.inr node)
     else
       -- `&&` などで1文字だけになる文字クラスも、CRuby はただの文字に直す。ASCII でない文字が入りうるなら、1文字かを決めない
       match (List.range 128).filter (fun n => all.hit (Char.ofNat n)), all.asciiOnly with
@@ -1420,33 +1453,64 @@ def ReNode.repFolds (ic : Bool) : ReNode → Bool
   | _ => false
 
 mutual
-/-- 最短の長さを数えるときに、ない組（ng 個より後）への後方参照に当たるか。くり返しは、中を確かめる前に最短の長さを数える
-ので、後読みの誤りより先に知らせる。 -/
-def ReNode.badRef (ng : Nat) : ReNode → Bool
-  | .bref g => ng < g
-  | .group _ a | .opt _ _ a | .atomic a | .condBad _ a => a.badRef ng
-  | .cond _ a b => a.badRef ng || b.badRef ng
-  | .cat as | .alt as => reBadRefs ng as
-  | .rep a m _ _ => 0 < m && a.badRef ng
+/-- 最短の長さを数えるときに見る後方参照の番号。 -/
+def ReNode.minRefs : ReNode → List Nat
+  | .bref g => [g]
+  | .group _ a | .opt _ _ a | .atomic a | .condBad _ a => a.minRefs
+  | .cond _ a b => a.minRefs ++ b.minRefs
+  | .cat as | .alt as => reMinRefs as
+  | .rep a m _ _ => if 0 < m then a.minRefs else []
+  | _ => []
+termination_by structural n => n
+
+def reMinRefs : List ReNode → List Nat
+  | [] => []
+  | a :: as => a.minRefs ++ reMinRefs as
+termination_by structural as => as
+end
+
+/-- 番号の組から後方参照をたどって、ない組に当たるか。くり返しは、中を確かめる前に最短の長さを数えるので、後読みの誤りより先に知らせる。 -/
+def reBadRef (fe : ReFin) : Nat → List Nat → List Nat → Bool
+  | 0, _, _ | _, _, [] => false
+  | fuel + 1, seen, g :: gs =>
+    if fe.ng < g then true
+    else if seen.contains g then reBadRef fe fuel seen gs
+    else reBadRef fe fuel (g :: seen) (((reFindGroup g fe.fuel fe.ic fe.ml [fe.root]).map (·.1.minRefs)).getD [] ++ gs)
+
+mutual
+/-- 当たるには必ず g 番目の組への後方参照を通る木か。組 g の中身がこうなら、組 g は1度も当たらない。 -/
+def ReNode.needsRef (g : Nat) : ReNode → Bool
+  | .bref h => g == h
+  | .group _ a | .opt _ _ a | .atomic a | .ahead false a => a.needsRef g
+  | .cat as => reAnyNeeds g as
+  | .alt as => reAllNeed g as
+  | .rep a m _ _ => 0 < m && a.needsRef g
   | _ => false
 termination_by structural n => n
 
-def reBadRefs (ng : Nat) : List ReNode → Bool
+def reAnyNeeds (g : Nat) : List ReNode → Bool
   | [] => false
-  | a :: as => a.badRef ng || reBadRefs ng as
+  | a :: as => a.needsRef g || reAnyNeeds g as
+termination_by structural as => as
+
+def reAllNeed (g : Nat) : List ReNode → Bool
+  | [] => true
+  | a :: as => a.needsRef g && reAllNeed g as
 termination_by structural as => as
 end
 
 mutual
-/-- 前から順に、後方参照の番号と後読みを確かめ、後読み・`\K`・空に当たりうる繰り返しを照合できる形にする。`st` は囲んでいる組。 -/
+/-- 前から順に、後方参照の番号と後読みを確かめ、後読み・`\K`・空に当たりうる繰り返しを照合できる形にする。`st` は囲んでいる組のうち、自分の中への
+後方参照を読まないもの（`reFinish` の `group`）。 -/
 def reFinish (fe : ReFin) (st : List Nat) : ReNode → Except ReErr ReNode
   | .bref g =>
     if fe.ng < g then .error reBadBackref
-    -- 自分の中への後方参照は、くり返しの前の回の位置を見る。まだ扱わない
     else if st.contains g then .error .unsupported else .ok (.bref g)
   | .brefs gs => if gs.any st.contains then .error .unsupported else .ok (.brefs gs)
   | .keep _ => .ok (.keep (fe.ng + 1))
-  | .group (some g) a => (reFinish fe (g :: st) a).map (.group (some g))
+  -- 自分の中への後方参照は、くり返しの前の回や、後戻りで捨てた回に組が閉じた位置を見るので読まない。必ずその後方参照を通る組だけは、
+  -- 1度も閉じないので、後方参照はいつも当たらない
+  | .group (some g) a => (reFinish fe (if a.needsRef g then st else g :: st) a).map (.group (some g))
   | .group none a => (reFinish fe st a).map (.group none)
   | .ahead b a => (reFinish fe st a).map (.ahead b)
   | .behind b _ a => do
@@ -1454,7 +1518,8 @@ def reFinish (fe : ReFin) (st : List Nat) : ReNode → Except ReErr ReNode
     reBehind fe.fixed b (← reFinish fe st a)
   | .opt i m a => (reFinish fe st a).map (.opt i m)
   | .atomic a => (reFinish fe st a).map .atomic
-  | .rep a m mx g => if mx != some 0 && a.badRef fe.ng then .error reBadBackref else (reFinish fe st a).map (reFinRep · m mx g)
+  | .rep a m mx g => if mx != some 0 && reBadRef fe (16 * fe.fuel) [] a.minRefs then .error reBadBackref else
+    (reFinish fe st a).map (reFinRep · m mx g)
   | .cond g a b => if fe.ng < g then .error reBadBackref else if st.contains g then .error .unsupported else do .ok (.cond g (← reFinish fe st a) (← reFinish fe st b))
   | .condBad 0 _ => .error (.bad "numbered backref/call is not allowed. (use name)")
   | .condBad g a => if fe.ng < g then .error reBadBackref else (reFinish fe st a).map (.condBad g)
@@ -1749,21 +1814,70 @@ def reFoldKeepsSize (c : Char) : Bool := c.toNat < 128 || ((ucFold c).map Char.u
 def ReProg.okOn (p : ReProg) (s : List Char) : Bool :=
   s.all (·.toNat < 128) || (!p.asciiOnly && (!p.foldsCase || s.all reFoldKeepsSize))
 
-/-- 読めても、CRuby が書いてあるとおりに照合しない木か（どちらも CRuby の誤りと見られる）。
+/-- g 番目の組が空の並びに当たりうるか。 -/
+def ReNode.emptyGroup (n : ReNode) (g : Nat) : Bool := n.has (fun n => match n with
+  | .group (some h) a => g == h && a.nullable && !a.needsRef h
+  | _ => false)
+
+mutual
+/-- 空の並びに当たった後方参照の後、1文字も読まずに `^`・`$`・`\Z`・`\b`・`\B` に着きうるか。`root` は全体の木、`st` は囲んでいる組、
+`on` は空の後方参照の直後か。返すのは、着きうるかと、読み終えたところが直後か。 -/
+def ReNode.staleAnchor (root : ReNode) (st : List Nat) (on : Bool) : ReNode → Bool × Bool
+  | .bol | .eol | .eosNl | .wordB _ => (on, on)
+  | .bos | .eos | .gpos _ | .keep _ | .condBad .. | .call .. => (false, on)
+  | .ch _ | .any | .cls .. | .clsF .. | .run _ | .grapheme => (false, false)
+  -- 自分の中への後方参照は当たらない（`reFinish` の `group`）
+  | .bref g => (false, !st.contains g && root.emptyGroup g)
+  | .brefs gs => (false, gs.any root.emptyGroup)
+  | .group (some g) a => ReNode.staleAnchor root (g :: st) on a
+  | .group none a | .opt _ _ a | .atomic a => ReNode.staleAnchor root st on a
+  | .ahead _ a => ((ReNode.staleAnchor root st on a).1, on)
+  | .behind _ _ a | .behindC _ a =>
+    let (bad, out) := ReNode.staleAnchor root st false a
+    (bad, on || out)
+  | .rep a m mx _ =>
+    let (bad, out) := ReNode.staleAnchor root st on a
+    let again := if mx == some 1 then false else (ReNode.staleAnchor root st (on || out) a).1
+    (bad || again, out || (m == 0 && on))
+  | .cond _ a b =>
+    let (x, p) := ReNode.staleAnchor root st on a
+    let (y, q) := ReNode.staleAnchor root st on b
+    (x || y, p || q)
+  | .cat as => reStaleCat root st on as
+  | .alt as => reStaleAlt root st on as
+termination_by structural n => n
+
+def reStaleCat (root : ReNode) (st : List Nat) (on : Bool) : List ReNode → Bool × Bool
+  | [] => (false, on)
+  | a :: as =>
+    let (x, p) := ReNode.staleAnchor root st on a
+    let (y, q) := reStaleCat root st p as
+    (x || y, q)
+termination_by structural as => as
+
+def reStaleAlt (root : ReNode) (st : List Nat) (on : Bool) : List ReNode → Bool × Bool
+  | [] => (false, false)
+  | a :: as =>
+    let (x, p) := ReNode.staleAnchor root st on a
+    let (y, q) := reStaleAlt root st on as
+    (x || y, p || q)
+termination_by structural as => as
+end
+
+/-- 読めても、CRuby が書いてあるとおりに照合しない木か（どれも CRuby の誤りと見られる）。
 * `\1` が空の並びに当たった直後の `^`・`$`・`\Z`・`\b`・`\B` は、1つ前の文字の代わりにいまの文字を見る（`/(k?)\1^./` が `"ak\n"` の
   `"k"` の後に当たる）。
-* 繰り返しの中の `\G` は、照合を速くするための記録と混ざって当たる所が変わる（`/(?:(?:A\b)*\Gb?){2}/`）。 -/
+* 繰り返しの中の `\G` は、照合を速くするための記録と混ざって当たる所が変わる（`/(?:(?:A\b)*\Gb?){2}/`）。
+* 空に当たりうる2回以上の繰り返しの中の `\X*?` は、後の回が先の回の分まで伸びない（`/(\X*?){2}c/` の組が `.*?` のときと違う）。
+* `reFoldsAcross` -/
 def ReNode.misread (n : ReNode) : Bool :=
-  let emptyGroup (g : Nat) : Bool := n.has (fun n => match n with
-    | .group (some h) a => g == h && a.nullable
-    | _ => false)
-  let emptyRef := n.has (fun n => match n with
-    | .bref g => emptyGroup g
-    | .brefs gs => gs.any emptyGroup
-    | _ => false)
-  (emptyRef && n.has (fun n => match n with | .bol | .eol | .eosNl | .wordB _ => true | _ => false)) ||
+  (ReNode.staleAnchor n [] false n).1 ||
     n.has (fun n => match n with
-      | .rep a _ mx _ => mx != some 1 && a.has (fun n => match n with | .gpos _ => true | _ => false)
+      | .run cs => reFoldsAcross cs
+      | .rep a m mx _ => (mx != some 1 && a.has (fun n => match n with | .gpos _ => true | _ => false)) ||
+        (1 < m && a.nullable && a.has (fun n => match n with
+          | .rep b _ _ false => b.has (fun n => match n with | .grapheme => true | _ => false)
+          | _ => false))
       | _ => false)
 
 /-- 中身とオプションから読む。読めなければその理由。 -/

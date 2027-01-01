@@ -7,7 +7,8 @@
 # `s[re]`・`slice`・`rindex`・`partition`・`rpartition`・limit つきの `split`・`gsub`/`sub` のブロックと Hash
 # （docs/decisions/2026-12-13-regexp-more.md）と、Regexp・MatchData のメソッドを呼ぶプログラムを作って、
 # CRuby と意味論（CRuby モード）、Spinel と意味論（Spinel モード）を比べる。
-# 意味論が決めない形（繰り返しの1回が空に当たるもの）を作らないよう、繰り返す部分はいつも1文字以上に当たる形にする。
+# 意味論が決めない形（繰り返しの1回が空に当たるもの）を作らないよう、繰り返す部分はいつも1文字以上に当たる形にする。それでもできた
+# 対象外のものは、除いて数だけを示す。
 # --cruby-only では CRuby と意味論だけを比べ、Spinel が CRuby と違う形（下書きは「Spinel バグ報告の下書き」の reports/）も足す。
 #
 #   harness/regexp_check.rb [--seed N] [--count N] [--cruby-only]
@@ -160,7 +161,7 @@ cases = Array.new(count) do |i|
                       "  p #{s}.rindex(#{re}, #{pos})\n  p [$~, $`]" : "")
     else "  p #{s}.split(#{pick.(["\",\"", "\"a\"", "\"\"", "\"ab\""])}, #{lim})\n  p #{s}.split(#{re}) { |x| p x }"
     end
-  "def c#{i}\n#{body}\nend\nc#{i}\n"
+  "def c#{i}\n#{body}\nend\nputs \"case #{i}\"\nc#{i}\n"
 end
 
 build = File.join(ROOT, "build", "regexp_check")
@@ -176,14 +177,25 @@ compare = lambda do |label, expected, actual|
   puts "regexp-check: #{label} が違う（#{i.inspect} 行目: 期待 #{e[i].inspect}、実際 #{a[i].inspect}）\n  期待: #{expected.show[-300..] || expected.show}\n  実際: #{actual.show[-300..] || actual.show}"
 end
 
-prog = cases.join
 path = File.join(build, cruby_only ? "cruby_only.rb" : "all.rb")
-File.write(path, prog)
-json = JSON.generate(SpinelAst.program(prog, path))
+# 意味論が読まない正規表現（空の並びに当たる後方参照の直後の `$` など、CRuby が書いてあるとおりに照合しないもの）の呼び出しは、除いてやり直す
+cut = 0
+json = loop do
+  prog = cases.join
+  File.write(path, prog)
+  json = JSON.generate(SpinelAst.program(prog, path))
+  stopped = run_lean(json, "cruby", timeout: 300)
+  break json unless stopped.exc == "LeanOutOfModel"
+
+  at = stopped.stdout[/.*^case (\d+)$/m, 1]
+  cases.reject! { _1.start_with?("def c#{at}\n") } or break json
+  cut += 1
+  abort "regexp-check: 意味論の対象外が多すぎる（#{cut} 個）" if cut * 10 > count
+end
 c = run_cruby(path, timeout: 60)
 abort "regexp-check: CRuby の実行が失敗した: #{c.show[0, 300]}" unless c.status.zero?
 compare.call("意味論(cruby) と CRuby", c, run_lean(json, "cruby", timeout: 300))
 compare.call("意味論(spinel) と Spinel", run_spinel(path, build, timeout: 300), run_lean(json, "spinel", timeout: 300)) unless cruby_only
 
 abort "regexp-check: 失敗" unless ok
-puts "regexp-check: ok（#{count} 個の呼び出しで CRuby と意味論(cruby)#{cruby_only ? "" : "、Spinel と意味論(spinel)"} が一致）"
+puts "regexp-check: ok（#{count - cut} 個の呼び出しで CRuby と意味論(cruby)#{cruby_only ? "" : "、Spinel と意味論(spinel)"} が一致。対象外 #{cut}）"
