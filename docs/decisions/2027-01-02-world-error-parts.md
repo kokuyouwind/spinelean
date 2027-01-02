@@ -23,7 +23,8 @@ Kernel の値に呼んだ `private` などは Module のメソッドとして動
 ## Method と UnboundMethod
 
 `bind_call`・`super_method`・`original_name` を足し、組み込みのメソッドを取り出したもの（`[].method(:push)`）の `call` と `&` を動かす。
-`super_method` は、見つけたクラスの上から、別名にする前の名前で探す。可視性だけを変えた行、prepend したクラスの別名、モジュールの UnboundMethod は止める。
+`super_method` は、見つけたクラスの上から探す。可視性だけを変えた行とモジュールの UnboundMethod は止める。別名も止める。CRuby 4.0.4 では、
+`class B < A; alias f f; end` の `B.new.method(:f).super_method` が、先に `B.new.f` を呼んでいなければ A のメソッド、呼んでいれば nil になるため。
 
 ## 前からあった違う値
 
@@ -38,6 +39,6 @@ Kernel の値に呼んだ `private` などは Module のメソッドとして動
 
 ## 確かめたこと
 
-- `harness/world_check.rb` に、トップレベルの `include` など、例外の中身、Method の値を足した。種を7つ変えて2,100本で違い0
+- `harness/world_check.rb` に、トップレベルの `include` など、例外の中身、Method の値を足した。最後の版で、種を9つ変えて4,500本で違い0
 - 前から一致していた Spinel のテスト1,496本の結果は変わらない
 - `tests/class_world/error_parts.rb`

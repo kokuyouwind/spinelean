@@ -18232,12 +18232,13 @@ def wAt (mro rest : List String) : String := ((mro.drop (mro.length - rest.lengt
 /-- `super` が続きを探す並びの長さ。alias や可視性の写しは、元の定義のクラスの上から続ける。 -/
 def wLeft (w : World) (v : Value) (d : WMeth) (rest : List String) : Nat :=
   let mro := w.mroOf v
-  if wAt mro rest == d.owner then rest.length else
-  -- 同じモジュールが並びに2度あれば、見つけたところより後ろのほう
-  match rest.dropWhile (· != d.owner), mro.dropWhile (· != d.owner) with
-  | _ :: up, _ => up.length
-  | [], _ :: up => up.length
-  | [], [] => rest.length
+  let o := wAt mro rest
+  if o == d.owner then rest.length else
+  -- 可視性の写しの本体は、写しより後ろから探したもの（同じモジュールが並びに2度あれば、後ろのほう）
+  let from' := if (w.get o).meths.any (fun r => r.name == d.name && r.kind == .above) then rest else mro
+  match from'.dropWhile (· != d.owner) with
+  | _ :: up => up.length
+  | [] => rest.length
 
 def wPlural (n : Nat) (s : String) : String := if n = 1 then s else s ++ "s"
 
@@ -19040,19 +19041,19 @@ def wMethodCall (ms : Methods) (w : World) (r : Value) (o n : String) (m : Strin
         (wCallE "send" (wV 0 :: .sym "call" :: .bool true :: wV 1 :: wV 2 :: (wVs (rest.length + 3)).drop 3)) st
       else wRaise "TypeError" s!"bind argument must be an instance of {o}" st)
   | "original_name", [] => d?.map fun d => wOk (.sym d.orig) st
-  -- 見つけたクラスの上から、元の名前（別名なら、別名にする前の名前）で探す
+  -- 見つけたクラスの上から探す
   | "super_method", [] => if unbound && (w.get o).isMod then none else d?.bind fun d => match d.kind with
     | .above | .core _ _ => none
     | _ =>
       -- 可視性だけを変えた行からは、本体のあるクラスの上を探す（ここでは止める）
       if (w.get o).meths.any (fun d => d.name == n && d.kind == .above) then none else
-      -- prepend したモジュールやモジュールのメソッドにつけた別名は、始まりの場所が変わる
-      if d.orig != d.name && ((w.get d.owner).isMod || !(w.get o).pres.isEmpty) then none else
+      -- 別名の `super_method` は、CRuby では、前にそのメソッドを呼んだかどうか（メソッドのキャッシュ）で変わる
+      if d.orig != d.name || d.owner != o then none else
       let mro := if unbound then w.mro o else w.mroOf r
       match mro.filter (· == o) with
-      | [_] => some (match wFind w d.orig ((mro.dropWhile (· != o)).drop 1) with
-        | .meth _ rest => wOk (.obj "%Method" [("@r", r), ("@o", .str (wAt mro rest)), ("@n", .sym d.orig)]) (wSetWorld st { w with taken := d.orig :: w.taken })
-        | .builtin b => wOk (.obj "%Method" [("@r", r), ("@o", .str b), ("@n", .sym d.orig)]) st
+      | [_] => some (match wFind w n ((mro.dropWhile (· != o)).drop 1) with
+        | .meth _ rest => wOk (.obj "%Method" [("@r", r), ("@o", .str (wAt mro rest)), ("@n", .sym n)]) (wSetWorld st { w with taken := n :: w.taken })
+        | .builtin b => wOk (.obj "%Method" [("@r", r), ("@o", .str b), ("@n", .sym n)]) st
         | .missing => if ["method_missing", "respond_to_missing?"].any (fun k => match wFind w k mro with | .meth _ _ => true | _ => false) then wOom "super_method beside method_missing" st else wOk .nil st
         | .unsure => wOom s!"super_method of {n}" st)
       | _ => none
