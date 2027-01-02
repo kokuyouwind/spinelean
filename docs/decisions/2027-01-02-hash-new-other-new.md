@@ -6,5 +6,8 @@
   引数の数の確認を飛ばしていた
 - 直し: `Hash.new` を置き換えうる `new` だけを数える（`own_hash_new?`）。名前のわかるクラスの `new` は、Hash・Object・BasicObject・Class・Module のもので
   なければ数えない。モジュールのメソッドの `new`（`Hash.extend(M)` で入る）、トップレベルの `new`、場所のわからない `new` は、これまでどおり数える
-- 検査: `tests/programs/hash_new_lambda_arity_other_new.rb` と、上の種91。Spinel は引数の数を確かめない（前に見つけたバグと同じもの）
+  `Hash` という名前を別のクラスが持ちうるファイル（`Hash = Other`、`const_set`、自作の `class Hash`）では、どの `new` も数える。別名は `M::Other = Hash` や
+  多重代入も見る（レビューの指摘）
+- 検査: `tests/programs/hash_new_lambda_arity_other_new.rb`・`tests/programs/hash_new_other_hash_constant.rb`・
+  `tests/class_world/hash_new_through_alias.rb` と、上の種91。Spinel は引数の数を確かめない（前に見つけたバグと同じもの）
 - 範囲: 読めるプログラムは増えない。意味論と定理は変えていない

@@ -244,7 +244,7 @@ class Range__sr_v
         yield @a unless @x
       elsif d == __sr_less(@a, @a + s)
         v = @a
-        c = d
+        c = __sr_less(v, @b)
         while c == d || (c == 0 && !@x)
           yield v
           break if c == 0

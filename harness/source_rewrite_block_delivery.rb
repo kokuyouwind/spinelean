@@ -21,7 +21,11 @@ module SourceRewrite
     end
 
     # `P = Proc` の P のように、組み込みのクラスを指しうる定数か
-    def names_a_class?(name) = @src.include?("const_set") || @nodes.grep(Prism::ConstantWriteNode).any? { _1.name == name } || @nodes.grep(Prism::ConstantPathWriteNode).any? { _1.target.name == name }
+    def names_a_class?(name)
+      @src.include?("const_set") ||
+        @nodes.of(Prism::ConstantWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode, Prism::ConstantOperatorWriteNode, Prism::ConstantTargetNode, Prism::ConstantPathTargetNode).any? { _1.name == name } ||
+        @nodes.of(Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode).any? { _1.target.name == name }
+    end
 
     # `define_method(:arity) { … }`・`alias arity size` など、文面にある名前での定義
     def renames?(name)

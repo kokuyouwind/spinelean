@@ -105,8 +105,10 @@ module SourceRewrite
 
     def core_hash?(r) = r.is_a?(Prism::ConstantReadNode) && r.name == :Hash
 
-    # ファイルが定義した new が Hash.new を置き換えうるか。ほかのクラスの new は数えない
-    def own_hash_new? = @nodes.grep(Prism::DefNode).any? { |d| d.name == :new && !elsewhere?(d) }
+    # ファイルが定義した new が、ここの Hash.new を置き換えうるか。ほかのクラスの new は、Hash という名前がほかのクラスを指しうるときだけ数える
+    def own_hash_new?
+      @nodes.grep(Prism::DefNode).any? { |d| d.name == :new && (!elsewhere?(d) || names_a_class?(:Hash) || @nodes.grep(Prism::ClassNode).any? { _1.name == :Hash }) }
+    end
 
     def elsewhere?(d)
       own = d.receiver.is_a?(Prism::SelfNode)
@@ -120,7 +122,7 @@ module SourceRewrite
       # モジュールの new は、Hash に混ぜられる
       return own && body.is_a?(Prism::ModuleNode) unless body.is_a?(Prism::ClassNode) && (c = body.constant_path).is_a?(Prism::ConstantReadNode)
 
-      !%i[Hash Object BasicObject Class Module].include?(c.name) && @nodes.grep(Prism::ConstantWriteNode).none? { _1.name == c.name }
+      !%i[Hash Object BasicObject Class Module].include?(c.name) && !names_a_class?(c.name)
     end
 
     def default_proc(n)
