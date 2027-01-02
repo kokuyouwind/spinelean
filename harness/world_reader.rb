@@ -124,8 +124,7 @@ module WorldReader
       @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
       @calls = calls
       @parameters = @root.slice.include?("parameters")
-      # 一覧の使い方を見分けるのに使う、Symbol・String・配列などのメソッドを、ファイルが変えうるか
-      @core_changed = @defs.intersect?(ANY_ORDER + SAME_ORDER + PURE + %i[<=> === eql? hash]) && @root.slice.match?(/\b(?:class|module)\s+(?:::)?(?:Symbol|String|Array|Object|Integer|NilClass|BasicObject|Kernel|Enumerable|Comparable|Regexp|Range)\b(?!::)|\brefine\b|\b(?:Symbol|String|Array|Object|Integer|NilClass|Kernel|Enumerable|Comparable|Regexp|Range)\b(?=[\s\S]*(?:class|module)_(?:eval|exec))|(?:class|module)_(?:eval|exec)(?=[\s\S]*\b(?:Symbol|String|Array|Object|Integer|NilClass|Kernel|Enumerable|Comparable|Regexp|Range)\b)|\b(?:Symbol|String|Array|Object|Kernel|Enumerable|Comparable)\.(?:define_method|alias_method|send|public_send|__send__|prepend|include|undef_method|remove_method)\b/)
+      @core_changed = core_changed?
       # 照合の結果（`$~` など）は、最後に調べた要素で決まる
       @match_read = @root.slice.match?(/\$[~&`'+1-9]|last_match/)
       @lead = lead
@@ -663,7 +662,7 @@ module WorldReader
     def in_body? = @scopes.reverse_each.find { |s| s.kind != :block }.kind != :method
 
     # CRuby が内部のハッシュ表の順に並べる一覧（意味論の wTableLists と同じ）。意味論は、要素が2つ以上なら止める。並び順によらない
-    # 使い方には、名前の前に `%any:` の印をつける
+    # 呼び出しは、`send` でなく `sendany` にする
     TABLE_LISTS = %i[constants instance_methods public_instance_methods private_instance_methods protected_instance_methods singleton_methods
                      methods public_methods private_methods protected_methods].freeze
     # 並び順によらない使い方
@@ -671,65 +670,118 @@ module WorldReader
     # 並び順を変えずに、並びを返すもの
     SAME_ORDER = %i[- & | + grep grep_v select filter reject map collect to_a uniq].freeze
 
-    # ブロックの中で、要素とリテラルだけに呼んでよいもの。値だけを返し、ほかに何も残さない
-    PURE = %i[to_s to_sym inspect name start_with? end_with? == != ! size length =~ match? empty? nil? + delete_prefix delete_suffix upcase downcase capitalize chomp].freeze
+    # 例外も出さず、外に何も残さない計算: 受け手の型、メソッド、引数の型の並び、答えの型。:any は型を問わない
+    PURE = [[:sym, %i[to_s name], [], :str], [:sym, %i[to_sym upcase downcase capitalize], [], :sym], [:str, %i[to_s upcase downcase capitalize chomp], [], :str], [:str, %i[to_sym], [], :sym],
+            [:sym, %i[inspect], [], :str], [:str, %i[inspect], [], :str], [:sym, %i[size length], [], :int], [:str, %i[size length], [], :int], [:sym, %i[empty?], [], :any], [:str, %i[empty?], [], :any],
+            [:str, %i[+ delete_prefix delete_suffix], [:str], :str], [:sym, %i[start_with? end_with?], [:str], :any], [:str, %i[start_with? end_with?], [:str], :any],
+            [:sym, %i[start_with? =~ match?], [:regexp], :any], [:str, %i[start_with? =~ match?], [:regexp], :any], [:int, %i[to_s inspect], [], :str],
+            [:any, %i[! nil?], [], :any], [:any, %i[== !=], [:any], :any]].freeze
+    PURE_NAMES = (PURE.flat_map { |x| x[1] } + ANY_ORDER + SAME_ORDER + %i[<=> === eql? hash]).uniq.freeze
+
+    # 一覧の使い方を見分けるのに使う、Symbol・String・配列などのメソッドを、ファイルが変えうるか。組み込みのクラスの別名や、名前を計算する
+    # 定義があるので、組み込みのクラスの名前がファイルのどこかに出るかで見る（`Object.new`・`Object.instance_methods` は除く）
+    def core_changed?
+      computed = false
+      walk(@root) do |n|
+        next unless n.is_a?(Prism::CallNode) && n.location.start_line != @lead_line
+        first = n.arguments&.arguments&.first
+        computed = true if %i[define_method alias_method attr_reader attr_accessor attr].include?(n.name) && !first.is_a?(Prism::SymbolNode) && !first.is_a?(Prism::StringNode)
+      end
+      return false unless computed || @defs.intersect?(PURE_NAMES)
+
+      text = @root.slice.gsub(/\bObject\.(?:new\b|\w*instance_methods\b)/, "")
+      text.match?(/\b(?:Symbol|String|Array|Object|BasicObject|Integer|NilClass|TrueClass|FalseClass|Kernel|Enumerable|Comparable|Regexp|refine)\b|\.class\b[\s\S]*(?:class|module)_(?:eval|exec)/)
+    end
 
     # 一覧の並び順が結果に出ない使い方をしている受け手と引数に、印をつける（外側の呼び出しから順に見る）
     def mark_order(n)
       marks = (@sorted ||= {}.compare_by_identity)
-      return if @core_changed
+      return if @core_changed || !(ANY_ORDER.include?(n.name) || SAME_ORDER.include?(n.name))
 
       args = n.arguments&.arguments || []
-      free = (ANY_ORDER.include?(n.name) || (SAME_ORDER.include?(n.name) && marks.key?(n))) && any_order_args?(n, args)
-      inner = lambda do |x|
-        x = x.body.body[0] while x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode) && x.body.body.length == 1
-        marks[x] = true
-      end
-      inner.(n.receiver) if free && n.receiver
-      args.each(&inner) if !@defs.include?(n.name) && (%i[- &].include?(n.name) || (%i[| +].include?(n.name) && free))
+      free = (ANY_ORDER.include?(n.name) || marks.key?(n)) && any_order_args?(n, args)
+      marks[bare(n.receiver)] = true if free && n.receiver
+      args.each { |a| marks[bare(a)] = true } if !@defs.include?(n.name) && (%i[- &].include?(n.name) || (%i[| +].include?(n.name) && free))
     end
 
-    # 渡したものが、要素を受け取った順を外に残さないか
+    def bare(x)
+      x = x.body.body[0] while x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode) && x.body.body.length == 1
+      x
+    end
+
+    # 一覧から作った並びの、要素の型。わからなければ nil
+    def element(x)
+      x = bare(x)
+      return x.elements.map { |e| pure(e, [], nil) }.uniq.then { |ts| ts.length == 1 ? ts[0] : nil } if x.is_a?(Prism::ArrayNode)
+      return unless x.is_a?(Prism::CallNode)
+      return :sym if listing(x)
+      return if x.receiver.nil?
+
+      of = element(x.receiver)
+      case x.name
+      when :-, :&, :grep, :grep_v, :select, :filter, :reject, :to_a, :uniq, :sort then x.block && %i[grep grep_v uniq sort].include?(x.name) ? nil : of
+      when :|, :+ then x.arguments&.arguments&.length == 1 && element(x.arguments.arguments[0]) == of ? of : nil
+      when :map, :collect then of && block_type(x.block, of)
+      end
+    end
+
+    # 名前の一覧を返す呼び出し（`send(:methods)` も）の、一覧の名前
+    def listing(n)
+      return n.name if TABLE_LISTS.include?(n.name)
+      first = n.arguments&.arguments&.first
+      first.unescaped.to_sym if %i[send public_send __send__].include?(n.name) && (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && TABLE_LISTS.include?(first.unescaped.to_sym)
+    end
+
+    # 渡したものが、要素を受け取った順を結果に出さないか
     def any_order_args?(n, args)
-      # 比べ方を渡すと、同じと答えた要素の順が残る
-      return false if n.block && %i[sort min max].include?(n.name)
-      return false if %i[grep grep_v any? all? none?].include?(n.name) && !args.all? { |a| !@match_read && literal_pattern?(a) }
+      # 比べ方を渡すと、同じと答えた要素の順が残る。型の違う要素は、どれとどれを比べたかが例外の文に出る
+      return n.block.nil? && !element(n.receiver || n).nil? && element(n.receiver) != :any if %i[sort min max].include?(n.name)
+      return !@match_read && n.block.nil? && args.all? { |a| [Prism::RegularExpressionNode, Prism::SymbolNode, Prism::StringNode].include?(a.class) } if %i[grep grep_v].include?(n.name)
+      return false if %i[any? all? none?].include?(n.name) && args.any?
 
-      case n.block
-      when nil then true
-      when Prism::BlockArgumentNode then n.block.expression.is_a?(Prism::SymbolNode) && PURE.include?(n.block.expression.unescaped.to_sym)
-      else
-        ps = n.block.parameters
-        names = case ps
-                when nil then []
-                when Prism::BlockParametersNode
-                  q = ps.parameters
-                  return false if q.nil? || ps.locals.any? || q.requireds.length != 1 || !q.requireds[0].is_a?(Prism::RequiredParameterNode) || q.slice != q.requireds[0].slice
-                  [q.requireds[0].name]
-                when Prism::NumberedParametersNode then %i[_1]
-                else []
-                end
-        n.block.body.is_a?(Prism::StatementsNode) && pure?(n.block.body, names)
-      end
+      n.block.nil? || (n.name != :uniq && !n.receiver.nil? && !block_type(n.block, element(n.receiver)).nil?)
     end
 
-    def literal_pattern?(x) = [Prism::RegularExpressionNode, Prism::SymbolNode, Prism::StringNode, Prism::NilNode].any? { |c| x.is_a?(c) }
+    # 要素の型が `of` のときの、ブロックの値の型。例外を出しうるか、ほかのものに触れるなら nil
+    def block_type(block, of)
+      return if of.nil?
+      return block.expression.is_a?(Prism::SymbolNode) ? pure_call(of, block.expression.unescaped.to_sym, []) : nil if block.is_a?(Prism::BlockArgumentNode)
+      return unless block.is_a?(Prism::BlockNode) && block.body.is_a?(Prism::StatementsNode)
 
-    def pure?(x, names)
+      ps = block.parameters
+      names = [:_1]
+      if ps.is_a?(Prism::BlockParametersNode)
+        q = ps.parameters
+        return if q.nil? || ps.locals.any? || q.requireds.length != 1 || !q.requireds[0].is_a?(Prism::RequiredParameterNode) || q.slice != q.requireds[0].slice
+        names = [q.requireds[0].name]
+      end
+      pure(block.body, names, of)
+    end
+
+    def pure_call(recv, name, args)
+      PURE.find { |r, ns, as, _| (r == recv || r == :any) && ns.include?(name) && as.length == args.length && as.zip(args).all? { |a, b| b && (a == :any || a == b) } }&.last if recv
+    end
+
+    def pure(x, names, of)
       case x
-      when Prism::StatementsNode then x.body.length == 1 && pure?(x.body[0], names)
-      when Prism::ParenthesesNode then !x.body.nil? && pure?(x.body, names)
-      when Prism::LocalVariableReadNode then x.depth.zero? && names.include?(x.name)
-      when Prism::ItLocalVariableReadNode then true
-      when Prism::SymbolNode, Prism::StringNode, Prism::IntegerNode, Prism::NilNode, Prism::TrueNode, Prism::FalseNode then true
-      when Prism::RegularExpressionNode then !@match_read
-      when Prism::ArrayNode then x.elements.all? { |e| pure?(e, names) }
-      when Prism::AndNode, Prism::OrNode then pure?(x.left, names) && pure?(x.right, names)
-      when Prism::InterpolatedStringNode then x.parts.all? { |q| q.is_a?(Prism::StringNode) || (q.is_a?(Prism::EmbeddedStatementsNode) && q.statements && pure?(q.statements, names)) }
+      when Prism::StatementsNode then x.body.length == 1 ? pure(x.body[0], names, of) : nil
+      when Prism::ParenthesesNode then x.body && pure(x.body, names, of)
+      when Prism::LocalVariableReadNode then x.depth.zero? && names.include?(x.name) ? of : nil
+      when Prism::ItLocalVariableReadNode then of
+      when Prism::SymbolNode then :sym
+      when Prism::StringNode then :str
+      when Prism::IntegerNode then :int
+      when Prism::NilNode, Prism::TrueNode, Prism::FalseNode then :any
+      when Prism::RegularExpressionNode then @match_read ? nil : :regexp
+      when Prism::AndNode, Prism::OrNode
+        l, r = pure(x.left, names, of), pure(x.right, names, of)
+        l && r && (l == r ? l : :any)
+      when Prism::InterpolatedStringNode then x.parts.all? { |q| q.is_a?(Prism::StringNode) || (q.is_a?(Prism::EmbeddedStatementsNode) && q.statements && pure(q.statements, names, of)) } ? :str : nil
       when Prism::CallNode
-        !x.receiver.nil? && x.block.nil? && (PURE.include?(x.name) || (x.name == :include? && x.receiver.is_a?(Prism::ArrayNode))) &&
-          pure?(x.receiver, names) && (x.arguments&.arguments || []).all? { |a| pure?(a, names) }
-      else false
+        return if x.receiver.nil? || x.block
+        args = (x.arguments&.arguments || []).map { |a| pure(a, names, of) }
+        return args.length == 1 && args[0] && x.receiver.elements.all? { |e| pure(e, names, of) } ? :any : nil if x.name == :include? && x.receiver.is_a?(Prism::ArrayNode)
+        pure_call(pure(x.receiver, names, of), x.name, args)
       end
     end
 
@@ -766,18 +818,14 @@ module WorldReader
       f = if n.variable_call? then sym("v") else flag(n.receiver) end
       recv = n.receiver ? expr(n.receiver) : self_
       name = :getutc if fresh_time_utc?(n)
-      any = @sorted&.key?(n)
-      name = :"%any:#{name}" if TABLE_LISTS.include?(name) && any
       return safe(n, recv, f) if n.safe_navigation?
       if n.attribute_write?
         t = tmp
         return seq(assign(t, recv), attribute_write(n, t, f))
       end
       args, sp, kw = arguments(n.arguments)
-      listed = n.arguments&.arguments&.first
-      if any && %i[send public_send __send__].include?(name) && !@defs.include?(name) && !sp && (listed.is_a?(Prism::SymbolNode) || listed.is_a?(Prism::StringNode)) && TABLE_LISTS.include?(listed.unescaped.to_sym)
-        args = [sym("%any:#{listed.unescaped}"), *args.drop(1)]
-      end
+      # 並び順によらない使い方の一覧
+      return w("sendany", recv, sym(name), f, nil_, nil_, *args) if @sorted&.key?(n) && listing(n) && !sp && kw == nil_ && n.block.nil?
       call(recv, name, args, sp, kw, block_of(n.block, name), f)
     end
 

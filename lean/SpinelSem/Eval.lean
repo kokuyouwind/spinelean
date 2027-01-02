@@ -19714,10 +19714,8 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
   | .inl (.ok (.ref "Array" a), st') => if ((arrGetF st'.heap a).getD []).length < 2 then r else wOom "the order of a list of names" st
   | _ => r
 
-/-- `v.m(args)`。名前の前の `%any:` は、並び順によらない使い方だと読む側が確かめた印。`flag` は、private を呼べるか（`:v` は引数もかっこもない名前だけの呼び出し）。 -/
-def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Value) (args : List Value) (st : St) : WStep :=
-  let anyOrder := m.startsWith "%any:"
-  let m := if anyOrder then (m.drop 5).toString else m
+/-- `v.m(args)`。`anyOrder` は、名前の一覧の並び順によらない使い方だと、読む側が確かめた呼び出し。`flag` は、private を呼べるか（`:v` は引数もかっこもない名前だけの呼び出し）。 -/
+def wSendWith (anyOrder : Bool) (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Value) (args : List Value) (st : St) : WStep :=
   let wCore := if anyOrder then wCoreAny else wCore
   -- 表の中のクラスの名前の印と同じ文字を、プログラムがつないで作った文字列
   if ["p", "inspect", "raise", "fail", "exception", "new"].contains m && (v :: args).any (fun x => match x with
@@ -19748,6 +19746,8 @@ def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Valu
     let known := ((coreTable (w.root (w.realClass v))).getD []).contains m || ((classValOf? v).isSome && ((coreOtherPublic "Class").getD []).contains m)
     if !flag.truthy && !known && classValOf? v != some "Kernel" && ((coreObjectPrivate.contains m && !coreObjectPublic.contains m) || ((classValOf? v).isSome && coreClassPrivate.contains m && !["private", "public", "protected"].contains m)
         || ((classValOf? v).isSome && ["private", "public", "protected"].contains m) || (m = "module_function" && (classValOf? v).any fun c => (w.get c).isMod)) then bad "private"
+    else if let some n := (if anyOrder && ["send", "__send__", "public_send"].contains m then (args.head?.bind (wName? st)).filter wTableLists.contains else none) then
+      wEval (v :: kw :: pv :: args.drop 1) (wCallE "sendany" (wV 0 :: .sym n :: .bool (m != "public_send") :: wV 1 :: wV 2 :: (wVs (args.length + 2)).drop 3)) st
     else wCore ms w o v m args kw pv st
   | .unsure => wOom s!"{m} may be the built-in method or the one in the file" st
   | .missing =>
@@ -19765,6 +19765,9 @@ def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Valu
           | .obj "%Method" _ => wCore ms w "Method" v m args kw pv st
           | _ => wMissing w v m flag args kw pv st)
       else wPrim w v m args pv st
+
+def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Value) (args : List Value) (st : St) : WStep :=
+  wSendWith false ms w v m flag kw pv args st
 
 def wPadBlock (ps : WParams) (lam kwd : Bool) (xs : List Value) (st : St) : Except Error (List Value × St) :=
   let xs := match xs with
@@ -19806,6 +19809,7 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
   | _, some (.world w) =>
     match op, args with
     | "send", v :: .sym m :: flag :: kw :: pv :: rest => wSend ms w v m flag kw pv rest st
+    | "sendany", v :: .sym m :: flag :: kw :: pv :: rest => wSendWith true ms w v m flag kw pv rest st
     | "sendv", [v, .sym m, flag, kw, pv, .ref "Array" a] => match arrGetF st.heap a with
       | some rest => if wSplatMisfit v kw rest st then wOom "a splat of a wrong number of arguments given to a lambda" st else wSend ms w v m flag kw pv rest st
       | none => wOom "splat" st
@@ -19969,12 +19973,12 @@ def wStep (ms : Methods) (op : String) (args : List Value) (st : St) : WStep :=
               | s => if k.sup.map classVal = some s then wOk o st else wRaise "TypeError" s!"superclass mismatch for class {n}" st
         | none =>
           if core || (c = "Object" && coreConstNames.contains n) then wOom s!"opening the built-in {n}" st else
-          if (w.frozenClass c).isSome then wFrozenClass w c st else
           match sup, classValOf? sup with
           | .sym "%none", _ | _, some _ =>
             let s? := classValOf? sup
             if s?.any fun s => (w.get s).isMod then wRaise "TypeError" "superclass must be an instance of Class (given an instance of Module)" st else
             if s? = some "Class" then wRaise "TypeError" "can't make subclass of Class" st else
+            if (w.frozenClass c).isSome then wFrozenClass w c st else
             let (w, st) := wNewClass w st key isMod s?
             let st := wMark st (.const key (classVal key))
             if isMod then wOk (classVal key) st else wHook w st (classVal (s?.getD "Object")) "inherited" [classVal key] (classVal key)
