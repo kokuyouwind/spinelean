@@ -25,9 +25,9 @@ class WorldCase
       p yield
     rescue NameError, KeyError, FrozenError, ArgumentError, TypeError => e
       p e.class
-      p e.name, (e.receiver.class rescue $!.message) if e.is_a?(NameError)
+      p e.name, (e.receiver.class rescue [$!.class, $!.message]) if e.is_a?(NameError)
       p e.args, e.args.equal?(e.args) if e.is_a?(NoMethodError)
-      p((e.key rescue $!.message), (e.receiver rescue $!.message)) if e.is_a?(KeyError)
+      p((e.key rescue [$!.class, $!.message]), (e.receiver rescue [$!.class, $!.message])) if e.is_a?(KeyError)
       puts e.message
     end
   RUBY
@@ -74,7 +74,9 @@ class WorldCase
     k = pick(@classes)
     n = name
     args = pick(["", "(1)", "(1, a: 2)", "(*[1, 2])", "(**{})", "(nil) { 1 }"])
-    case rand(18)
+    case rand(19)
+    when 18 then pick(['e = KeyError.new("m", receiver: 5, key: 6); e.send(:initialize, "new"); raise e', 'e = NameError.new("m", :n, receiver: 5); e.send(:initialize); raise e',
+                       "#{o}.instance_eval { #{pick(["os[0]", "os[1]"])}.#{n} }"])
     when 0 then "#{pick([o, k, "nil", "3", '"s"', "[1]", *@mods])}.zork#{args}"
     when 1 then "#{o}.#{n}#{args}"
     when 2 then "#{o}.public_send(:#{n}#{args == "" ? "" : ", #{args[/\((.*)\)/, 1]}"})".sub(", )", ")")

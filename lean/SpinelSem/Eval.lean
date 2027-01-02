@@ -18989,15 +18989,17 @@ def wExcSame? (v x : Value) : Option Bool :=
 def wMissRoots : List String := ["NameError", "NoMethodError", "KeyError", "FrozenError"]
 
 /-- `NameError.new(文, 名前, receiver: r)`・`NoMethodError.new(文, 名前, 引数の配列, receiver: r)`・`KeyError.new(文, receiver: r, key: k)`・
-`FrozenError.new(文, receiver: r)` の `initialize`。渡したものは、メッセージと同じ番地の欄に置く。 -/
+`FrozenError.new(文, receiver: r)` の `initialize`。渡したものは、メッセージと同じ番地の欄に置く。
+もう一度呼ぶと、渡さなかった `receiver` と `key` だけは前のものが残る。 -/
 def wExcInit (v : Value) (a : Nat) (root : String) (args : List Value) (kw : Value) (st : St) : WStep :=
   let named := root = "NameError" || root = "NoMethodError"
   let kws : List (Value × Value) := match kw with | .ref "Hash" h => ((hashGet st.heap h).map (·.1)).getD [] | _ => []
   if kws.any fun (k, _) => !(k = .sym "receiver" || (root = "KeyError" && k = .sym "key")) then wOom s!"{root}.new with other keywords" st else
   let opts := kws.map fun (k, x) => ((if k = .sym "key" then "@%key" else "@%recv"), x)
-  let put (fs : List (String × Value)) : WStep := wOk v (st.setHeap a (.fields (fs ++ opts ++ ((fieldsGet st.heap a).getD []).filter fun p => !["@%msg", "@%name", "@%args", "@%key", "@%recv"].contains p.1)))
+  let put (fs : List (String × Value)) : WStep := wOk v (st.setHeap a (.fields (fs ++ opts ++ ((fieldsGet st.heap a).getD []).filter fun p => !(["@%msg", "@%name", "@%args"].contains p.1 || opts.any (·.1 == p.1)))))
   match args with
-  | [] => put []
+  -- 前の `initialize` が文面を決めていれば、なしに戻す
+  | [] => put (if (((fieldsGet st.heap a).getD []).any (·.1 == "@%msg")) then [("@%msg", .nil)] else [])
   | [m] => put [("@%msg", m)]
   | [m, n] => if named then put [("@%msg", m), ("@%name", n)] else wOom s!"{root}.new with 2 arguments" st
   | [m, n, xs] => if root = "NoMethodError" then put [("@%msg", m), ("@%name", n), ("@%args", xs)] else wOom s!"{root}.new with 3 arguments" st
@@ -19085,7 +19087,8 @@ def wExcCall (w : World) (v : Value) (c : String) (m : String) (args : List Valu
   | .exc _ _ (.sym "%frozen"), _, _ | .exc _ _ (.obj "%miss" ((_, .bool true) :: _)), _, _ => if ["message", "to_s", "inspect", "full_message", "detailed_message"].contains m then some (wOom "a message that shows a value or a place" st) else none
   -- `Exception#initialize` の値は例外そのもの
   | .exc _ _ (.ref "%wexc" a), "initialize", _ => if w.root c = "UncaughtThrowError" then none else match args with
-    | [] => some (wOk v st)
+    | [] => let fs := (fieldsGet st.heap a).getD []
+      some (if fs.any (·.1 == "@%msg") then wOk v (st.setHeap a (.fields (("@%msg", .nil) :: fs.filter (·.1 != "@%msg")))) else wOk v st)
     | [x] => some (wOk v (st.setHeap a (.fields (("@%msg", x) :: ((fieldsGet st.heap a).getD []).filter (·.1 != "@%msg")))))
     | _ => if isExcClass (w.root c) && !["KeyError", "NameError", "NoMethodError", "FrozenError", "StopIteration", "SystemExit", "UncaughtThrowError", "NoMatchingPatternKeyError", "LocalJumpError", "SyntaxError", "LoadError"].contains (w.root c) then some (wRaise "ArgumentError" s!"wrong number of arguments (given {args.length}, expected 0..1)" st) else none
   | _, "message", [] => some (wEval [v] (wCallE "strip" [wSendE (wV 0) "to_s" []]) st)
@@ -19359,11 +19362,11 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
   let args' := args ++ wKwArgs kw st
   let user := match v with | .ref c a => (c.startsWith "%w:" || c = "Object") && (fieldsGetF st.heap a).isSome | _ => false
   let general : Option WStep := (wObjCall ms w v m args kw pv st).or (if coreObjectPrivate.contains m then wKernel w v m args' kw pv st else none)
-  -- トップレベルの `include`・`private` などは、Object の `include`・`private`
+  -- トップレベルの `include`・`private` などは、Object の `include`・`private`（プログラムが定義した `Object.include` は通らない）
   if v == .ref "Object" 1 && ["private", "public", "include", "define_method"].contains m then
     if (m = "private" || m = "public") && args.isEmpty && w.cur != "Object" then wOom s!"{m} of main outside of the top level" st
     else
-      let go := wCallE "send" (wV 0 :: .sym m :: .bool true :: wV 1 :: wV 2 :: (wVs (args.length + 3)).drop 3)
+      let go := wCallE "coreof" (.str "Module" :: wV 0 :: .sym m :: wV 1 :: wV 2 :: (wVs (args.length + 3)).drop 3)
       -- トップレベルの `define_method` は、既定の可視性によらず public にする
       if m = "define_method" then wEval ([classVal "Object", kw, pv] ++ args) (.ensure go (wCallE "setvis" [.str (w.vis ++ "|" ++ w.cur)])) (wSetWorld st { w with cur := "" })
       else wEval ([classVal "Object", kw, pv] ++ args) go st
@@ -19463,8 +19466,9 @@ def wSend (ms : Methods) (w : World) (v : Value) (m : String) (flag kw pv : Valu
   match found with
   | .meth d rest => if hides d.owner then wOom s!"{m} may be the class function of the built-in class" st else
     if d.vis = "private" && !flag.truthy then bad "private"
+    -- 可視性だけを変えた行は、そのクラスのものとして調べる。別名は、元の定義のクラス
     else if d.vis = "protected" && !flag.truthy && !(match List.lookup selfKey st.env with
-      | some s => w.isA s (wAt (w.mroOf v) rest) | none => false) then bad "protected"
+      | some s => w.isA s (let o := wAt (w.mroOf v) rest; if (w.get o).meths.any (fun d => d.name == m && d.kind == .above) then o else d.owner) | none => false) then bad "protected"
     else wInvoke ms d (wLeft w v d rest) v kw args pv st
   | .builtin o =>
     let known := ((coreTable (w.root (w.realClass v))).getD []).contains m || ((classValOf? v).isSome && ((coreOtherPublic "Class").getD []).contains m)

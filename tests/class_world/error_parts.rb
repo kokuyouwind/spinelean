@@ -42,3 +42,28 @@ report { shape.method(:area).super_method.owner }
 report { shape.method(:size_of).original_name }
 report { Base.instance_method(:area).bind_call(shape, 7) }
 report { [1, 2].map(&3.method(:+)) }
+
+# もう一度 initialize すると、渡さなかった receiver と key は残り、文面は変わる
+again = KeyError.new("old", receiver: 5, key: 6)
+again.send(:initialize, "new")
+report { raise again }
+
+# 別名を protected にしたメソッドは、元の定義のクラスのものとして調べる
+class Base
+  def run(other) = other.hidden_area(2)
+end
+
+class Shape
+  alias hidden_area area
+  protected :hidden_area
+end
+report { Base.new.run(shape) }
+
+# トップレベルの include は、プログラムが定義した Object.include を通らない
+module Farewell
+  def bye = "bye"
+end
+
+def Object.include(*) = puts("not called")
+include Farewell
+report { 3.bye }
