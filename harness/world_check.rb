@@ -30,12 +30,20 @@ class WorldCase
       p((e.key rescue [$!.class, $!.message]), (e.receiver rescue [$!.class, $!.message])) if e.is_a?(KeyError)
       puts e.message
     end
+
+    def made
+      p yield
+    rescue => e
+      puts "\#{e.class}: \#{e.message}"
+    end
   RUBY
   NAMES = %i[f g h].freeze
 
   def initialize(rng) = @rng = rng
 
   def source
+    return outside_values if rand(15) == 0
+
     @mods = %w[M N].first(1 + rand(2))
     @classes = []
     parts = [HEAD]
@@ -56,6 +64,7 @@ class WorldCase
     parts += Array.new(3) { "err { #{failing} }" }
     parts << enumerable if rand(2) == 0
     parts << block_values if rand(4) == 0
+    parts << made_values if rand(2) == 0
     parts.join("\n")
   end
 
@@ -144,6 +153,59 @@ class WorldCase
       def show(x) = x.instance_of?(Array) ? x.map { |y| show(y) } : [Integer, Float, NilClass, Symbol, String, Hash].include?(x.class) ? x : x.class
       try { show(#{call}#{passed}) }
     RUBY
+  end
+
+  # 外から来る値（ENV・RUBY_ENGINE）。同一性や Time と一緒には読まないので、プログラムを分ける
+  def outside_values
+    key = -> { pick(%w["SPW_A" "SPW_B" "SPW_NONE" :SPW_A nil]) }
+    object = rand(2) == 0
+    envs = ["ENV[#{key.()}]", "ENV[#{key.()}] == \"1\" ? 1 : 2", "ENV[#{key.()}].to_s + \"b\"", "(ENV[#{key.()}] || 3)"]
+    engine = ['RUBY_ENGINE == "ruby"', '"jruby" != RUBY_ENGINE', 'RUBY_ENGINE == "spinel" ? 1 : 2', 'RUBY_VERSION >= "3.0"', 'RUBY_ENGINE.size']
+    envs += ["ENV.fetch(#{key.()}, 2)", "ENV.fetch(#{key.()})", "ENV.fetch(#{key.()}) { |k| [k] }", "ENV.key?(#{key.()})", "ENV.delete(#{key.()})", "ENV[#{key.()}] = #{pick(['"x"', "nil", "3"])}", "ENV.to_h.class", "ENV.include?(#{key.()})",
+             "ENV.dup", "ENV.clone", "ENV.freeze", "ENV.values_at(#{key.()}, #{key.()})", "ENV.select { |k, v| k.start_with?(\"SPW\") }.to_a", "ENV.class", "ENV.zork", "ENV.to_s"] if object
+    <<~RUBY
+      def made
+        p yield
+      rescue KeyError => e
+        p e.class, e.message, e.key
+      rescue => e
+        puts "\#{e.class}: \#{e.message}"
+      end
+      class K; def initialize = @v = ENV["SPW_A"]; def v = @v; end
+      #{'ENV["SPW_A"] = "1"' if object}
+      #{Array.new(8) { "made { #{pick(pick([envs, envs, engine]))} }" }.join("\n")}
+      made { K.new.v }
+    RUBY
+  end
+
+  # 組み込みのクラスの `new`（既定値のブロックを持つ Hash など）・数の変換・例外のクラス
+  def made_values
+    "#{pick(["", "class Hash; def zork = [:hash_zork, size]; end", "class SubHash < Hash; def initialize(*a, **k, &b) = (super; self[:own] = 1); end"])}\n" +
+      Array.new(8) { "made { #{made_value} }" }.join("\n")
+  end
+
+  def made_value
+    key = pick(%w[:a 1 "s" nil 2.5 [1]])
+    block = pick(["{ |h, k| h[k] = [k] }", "{ |h, k| k.to_s }", "{ |_, k| k }", "{ 7 }", "{ |*a| a.size }", "{ |h| h.size }", "{ |h, k| h.size < 3 ? (h[[h.size]] = 1; h[k.to_s]) : k }", "(&->(h, k) { [k] })"])
+    hash = pick(["Hash.new #{block}", "Hash.new#{block}", "Hash.new(3)", "Hash.new", "Hash.new(4, capacity: 2)", "Hash.new(capacity: 9) #{block.start_with?("(") ? "{ 1 }" : block}", "Hash.new(1) { 2 }", "Hash.new(1, 2)", "Hash.new(zork: 1)", "{ 1 => 2 }.merge(Hash.new { 5 })", "{ 1 => 2 }.tap { |h| h.default_proc = proc #{block.start_with?("(") ? "{ 1 }" : block} }"]).sub("Hash.new{", "Hash.new {")
+    num = -> { pick(%w[1 0 -3 2.5 1r 3/2r 0.0]) }
+    bad = pick(["NotImplementedError", "LoadError", "ScriptError", "SecurityError", "RegexpError"])
+    case rand(14)
+    when 0..3
+      steps = Array.new(1 + rand(3)) { pick(["h[#{key}]", "h[#{key}] = 5", "h.fetch(#{key}, 0)", "h.key?(#{key})", "h.default", "h.default(#{key})", "h.default_proc.class", "h.default = 8", "h.default_proc = nil", "h.delete(#{key})", "h[#{key}] ||= 6"]) }
+      view = pick(["h", "h.size", "h.dup[#{key}]", "h.merge({ z: 1 })[#{key}]", "h.select { true }[#{key}]", "h.reject { false }.default_proc", "h.to_a", "h.transform_values(&:to_s)[#{key}]", "h.freeze[#{key}]", "h.compact[#{key}]", "h == { 1 => 2 }", "h.sort_by { |k, v| k.to_s }.to_h[#{key}]", "h.invert[#{key}]", "h.clear[#{key}]", "h.to_h[#{key}]", "h.filter_map { |k, v| k }", "h.replace({ q: 1 })[#{key}]", "h.min_by { |k, v| k.to_s }", "h.group_by { |k, v| v.class }[#{key}]", "h.partition { true }"])
+      "h = #{hash}; #{steps.join("; ")}; #{view}"
+    when 4 then "String.new(#{pick(["", '"ab"', "capacity: 5", '"ab", capacity: 5', "nil", "3", '"a", "b"', '"a", zork: 1', ":a"])})"
+    when 5 then "Array.new(#{pick(["", "2", "2, :x", "-1", '"a"', "nil", ":b", "1, 2, 3", "[1, 2]", "2**70", "2**62", "2**60, 1", "-2**63 - 1"])})#{pick(["", " { |i| i * 2 }"])}"
+    when 6 then "Regexp.new(#{pick(['"a.b"', '"(a"', '"["', '"a", true', '"a", 3', "/x/i", '"a", nil', '"[b-a]"'])})#{pick(["", '.match("xa")', ".source", ".options", " == /a/"])}"
+    when 7 then "#{pick(%w[Complex Rational])}(#{num.()}#{pick(["", ", #{num.()}"])})"
+    when 8 then "#{pick(%w[Integer Float])}(#{pick(['"12"', '"z"', '"1_0"', '" 3 "', "4.7", "nil", '""', ":a", '"0x1f"'])}#{pick(["", ", exception: false", ", exception: true"])})"
+    when 9 then "t = Time.at(#{rand(10**9)}#{pick(["", ", #{rand(10**6)}"])}); #{pick(["t.to_i", "t.to_f", "t.usec", "(t + 5) > t", "t <=> Time.at(3)", "t == t + 0", "t.getutc", "t.class", "t.is_a?(Comparable)", "Time.ancestors", "[t.getutc]", "t - Time.at(1)", "t.zork"])}"
+    when 10 then "Time.#{pick(%w[utc gm])}(#{1970 + rand(99)}, #{1 + rand(12)}, #{1 + rand(28)}).#{pick(%w[to_s inspect to_i wday yday month year to_a])}"
+    when 11 then "begin; raise #{bad}#{pick(["", ', "m"', ".new(3)"])}; rescue #{pick([bad, "ScriptError", "StandardError", "Exception"])} => e; [e.class, e.message, e.class.superclass, e.is_a?(StandardError), e.inspect]; rescue Exception => e; [:out, e.class]; end"
+    when 12 then "b = BasicObject.new; #{pick(["b.zork", "b.inspect", "b == b", "b != 3", "!b", "Object === b", "BasicObject === b", "[b].size", "[b, 1].count { |x| Object === x }", "b.class", "b.instance_eval { 3 }", "[1, b].include?(1)"])}"
+    else "h = #{pick(%w[SubHash Hash])}.new#{pick(["", "(2)", "(capacity: 3)", " { |_, k| k }"])}; [h[:own], h[:zz], h.class]"
+    end
   end
 
   private

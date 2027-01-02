@@ -278,13 +278,15 @@ class PrChecks
     "source_rewrite_visibility.rb" => %w[class-stop-check definition-rest-check hook-body-check stop-condition-check thread-file-stop-check visibility-check],
     "string_encoding.rb" => %w[object-identity-check string-encoding-check],
     "string_flow.rb" => %w[object-identity-check str-sym-check string-identity-check],
+    "world_outside.rb" => %w[world-check],
     "world_prelude/data.rb" => %w[world-check],
     "world_prelude/enumerable.rb" => %w[world-check],
+    "world_prelude/env.rb" => %w[world-check],
     "world_prelude/forwardable.rb" => %w[world-check],
     "world_prelude/struct.rb" => %w[world-check],
     "world_reader.rb" => %w[world-check]
   }.freeze
-  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|class_world|core_methods|exception_identity|exception_names|fresh_strings|nested_eq|repeated_procs|required_files|string_encoding|string_flow|world_reader|library_sources/\w+|world_prelude/\w+)\.rb\z}
+  READER = %r{\Aharness/(?:ast|ast_(?!threads_check)\w+|source_rewrite(?!_check|_input_prelude)\w*|class_world|core_methods|exception_identity|exception_names|fresh_strings|nested_eq|repeated_procs|required_files|string_encoding|string_flow|world_outside|world_reader|library_sources/\w+|world_prelude/\w+)\.rb\z}
   # どの検査にも響く入口。変えただけでは選ばない（changed-programs がいつも見る）
   ENTRIES = %w[harness/ast.rb harness/core_methods.rb harness/source_rewrite.rb].freeze
 
