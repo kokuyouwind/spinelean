@@ -2,6 +2,7 @@
 
 require "prism"
 require_relative "repeated_procs"
+require_relative "world_outside"
 
 # クラスの仕組みを意味論の中の表（lean/SpinelSem/Eval.lean の「クラスの表」）で動かすための読み方（試作。
 # docs/decisions/2027-01-01-class-world.md）。
@@ -31,8 +32,11 @@ module WorldReader
     lead << "struct" if src.match?(/\bStruct\b/)
     lead << "data" if src.match?(/\bData\b/)
     lead << "forwardable" if src.match?(/\bForwardable\b/)
+    lead << "errors" if ERRORS.any? { |n, _| src.match?(/\b#{n}\b/) } || src.match?(/\bRegexp\b/)
+    outside = WorldOutside.new(src)
+    lead |= outside.preludes
     unless lead.empty?
-      pre = lead.map { |n| File.read(File.join(__dir__, "world_prelude", "#{n}.rb")) }.join
+      pre = lead.map { |n| prelude(n, src) }.join
       magic = src[/\A(?:#.*\n)*/].lines.grep(/frozen_string_literal/).join
       at = magic.lines.length + 1
       src = magic + pre.lines.map(&:chomp).reject { |l| l.strip.empty? || l.strip.start_with?("#") }.join(";") + ";\n" + src.sub(/^__END__$.*/m, "")
@@ -45,13 +49,39 @@ module WorldReader
     rescue SyntaxError
       raise Unsupported, "a syntax error"
     end
-    Reader.new(result, mutable, at, file).program
+    Reader.new(result, mutable, at, file, lead, outside).program
+  end
+
+  # 意味論の例外の表にないクラス。中身のないクラスとして作る（終わりかたが違う SystemExit・SignalException は入れない）
+  ERRORS = { "RegexpError" => "StandardError", "FiberError" => "StandardError", "ScriptError" => "Exception", "NotImplementedError" => "ScriptError",
+             "LoadError" => "ScriptError", "SyntaxError" => "ScriptError", "SecurityError" => "Exception", "NoMemoryError" => "Exception",
+             "SystemStackError" => "Exception" }.freeze
+
+  # 先頭に足す定義の文面
+  def self.prelude(name, src)
+    if name == "errors"
+      used = ERRORS.keys.select { |n| src.match?(/\b#{n}\b/) || (n == "RegexpError" && src.match?(/\bRegexp\b/)) }
+      used |= used.map { |n| ERRORS[n] } & ERRORS.keys
+      return ERRORS.select { |n, _| used.include?(n) }.map { |n, up| "class #{n} < #{up}; #{"attr_reader :path; " if %w[LoadError SyntaxError].include?(n)}end\n" }.join
+    end
+    if name == "ruby"
+      return WorldOutside::RUBY.each_with_index.select { |n, _| src.match?(/\b#{n}\b/) }.map { |n, i|
+        v = "(__w_ruby[#{i}] || __w_stop(\"#{n} without the name of the Ruby\"))"
+        "#{n} = #{n == :RUBY_PATCHLEVEL ? "#{v}.to_i" : "\"\#{#{v}}\".freeze"}\n"
+      }.join
+    end
+    text = File.read(File.join(__dir__, "world_prelude", "#{name}.rb"))
+    return text unless name == "env"
+
+    # いまの読み方が使う ENV のクラスの中身を、ENV の特異メソッドにする
+    library = File.read(File.join(__dir__, "library_sources", "env.rb"))
+    library.lines.grep_v(/__sr_library/).join.sub("class Env__sr\n", "ENV = Object.new\nclass << ENV\n").gsub("__sr_out_of_model", "__w_stop").gsub("__sr_", "__w_").gsub('+"#{', '"#{') + text
   end
 
   class Reader
     Scope = Struct.new(:kind, :names, :captures, :params, :blockish)
 
-    def initialize(result, mutable, lead, file)
+    def initialize(result, mutable, lead, file, preludes, outside)
       @file = file
       @root = result.value
       @repeated = RepeatedProcs.find(@root).names
@@ -78,7 +108,7 @@ module WorldReader
       if lead && redefines_core?
         raise Unsupported, "a method of a built-in class that the prelude calls"
       end
-      if lead && members.intersect?(RESERVED_MEMBERS)
+      if preludes.intersect?(%w[struct data]) && members.intersect?(RESERVED_MEMBERS)
         raise Unsupported, "a member named like a method the prelude uses"
       end
       @string_sub = false
@@ -87,6 +117,9 @@ module WorldReader
       if calls.include?(:+@) && result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "false" }
         raise Unsupported, "+@ beside frozen_string_literal: false"
       end
+      @env = outside.env
+      @ruby = outside.ruby
+      outside_constants(calls)
       @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
       @calls = calls
       @lead = lead
@@ -96,6 +129,34 @@ module WorldReader
       @tmp = 0
       @errs = []
       @dropped = {}.compare_by_identity
+    end
+
+    # 起動するときに外から渡す値の定数を、ファイルが作り直していないか
+    def outside_constants(calls)
+      names = [(:ENV if @env), *(WorldOutside::RUBY if @ruby)].compact
+      raise Unsupported, "a constant from outside that the file may assign" if names.any? && (names.any? { |n| shadowed?(n) } || calls.include?(:remove_const))
+    end
+
+    # `RUBY_ENGINE` の値。渡されていなければ止める
+    def ruby_value(name)
+      t = tmp
+      ite(w("isnil", assign(t, raw({ t: "const", name: "$%ruby" }, "[]", int(WorldOutside::RUBY.index(name))))), w("oom", str("#{name} without the name of the Ruby")), var(t))
+    end
+
+    # 名前を文字列で書いた ENV の読み書き（WorldOutside の simple）
+    def env_call(n)
+      key, v = n.arguments.arguments
+      env = { t: "const", name: "ENV" }
+      k = str(key.unescaped)
+      case n.name
+      when :[] then raw(env, "[]", k)
+      when :[]= then seq(raw(env, "[]=", k, str(v.unescaped)), expr(v))
+      when :delete then raw(env, "delete", k)
+      when :fetch
+        t = tmp
+        seq(assign(t, expr(v)), ite(raw(env, "key?", k), raw(env, "[]", k), var(t)))
+      else raw(env, "key?", k)
+      end
     end
 
     def walk(n, &f)
@@ -194,9 +255,14 @@ module WorldReader
         main = [watched(seq(*main))] if @defs.intersect?(%i[message detailed_message full_message]) || (@defs.include?(:to_s) && @root.slice.match?(/Error|Exception/))
         seq(*es, *main)
       end
-      start = [assign("self", w("init"))] + %w[%cref %me %kw %blk].map { |x| assign(x, nil_) }
+      start = []
+      # 外から渡す値は、SpinelAst.with_input と ProgramInput.ruby_json が最初の式の中で替える
+      start << { t: "const_set", name: "ENV", value: { t: "hash", elems: [nil_] } } if @env
+      start << { t: "const_set", name: "$%ruby", value: { t: "array", elems: [] } } if @ruby
+      # クラスの表はヒープの 0 番地に置くので、表を作るほうが先
+      start = [seq(assign("self", w("init")), *start)] + %w[%cref %me %kw %blk].map { |x| assign(x, nil_) }
       start << w("cset", object_class, sym("ARGV"), arr([])) if @argv
-      start << { t: "const_set", name: "$%catch", value: arr([]) } if @calls.include?(:catch) || @calls.include?(:throw)
+      start << { t: "const_set", name: "$%catch", value: arr([]) } if @root.slice.match?(/\b(?:catch|throw)\b/)
       @bodies + (start + (body[:t] == "seq" ? flat(body) : [body])).map { |e| { t: "expr", e: e } }
     end
 
@@ -597,6 +663,7 @@ module WorldReader
       # 配列では、引数が多くてもブロックがなければ Enumerator になり、ほかの値では例外になる
       no("#{name} with more arguments") if %i[find detect].include?(name) && n.arguments && n.arguments.arguments.length > 1 && n.block.nil? && n.location.start_line != @lead_line
       no("#{name} of an array literal beside <=>") if %i[max min minmax].include?(name) && literal_array?(n.receiver) && @defs.include?(:<=>) && n.location.start_line != @lead_line
+      return env_call(n) if @env == :simple && constant?(n.receiver) && n.receiver.name == :ENV
       if n.receiver.is_a?(Prism::ConstantReadNode)
         e = module_call(n)
         return e if e
@@ -613,6 +680,7 @@ module WorldReader
       end
       f = if n.variable_call? then sym("v") else flag(n.receiver) end
       recv = n.receiver ? expr(n.receiver) : self_
+      name = :getutc if fresh_time_utc?(n)
       return safe(n, recv, f) if n.safe_navigation?
       if n.attribute_write?
         t = tmp
@@ -620,6 +688,13 @@ module WorldReader
       end
       args, sp, kw = arguments(n.arguments)
       call(recv, name, args, sp, kw, block_of(n.block, name), f)
+    end
+
+    # `Time.at(0).utc`。受け手はほかから見えないので、書き換えるかわりに UTC の写しを作る
+    def fresh_time_utc?(n)
+      r = n.receiver
+      %i[utc gmtime].include?(n.name) && n.arguments.nil? && n.block.nil? && r.is_a?(Prism::CallNode) && r.name == :at && r.receiver.is_a?(Prism::ConstantReadNode) &&
+        r.receiver.name == :Time && !shadowed?(:Time) && !@defs.intersect?(%i[utc gmtime getutc at])
     end
 
     # 代入の式の値は、メソッドの戻り値ではなく右辺の値
@@ -647,6 +722,8 @@ module WorldReader
       end
       return if @defs.include?(n.name) && !%i[raise warn printf].include?(n.name)
       case n.name
+      when :__w_env then return { t: "const", name: "ENV" }
+      when :__w_ruby then return { t: "const", name: "$%ruby" }
       when :__w_stop then return w("oom", *plain_args(n.arguments))
       when /\A(?:ffi_|native_)/, :attributes then no("Spinel's own #{n.name}") if n.receiver.nil?
       when :lambda, :proc
@@ -695,14 +772,15 @@ module WorldReader
     end
 
     CORE = Object.constants.to_h { |c| [c, true] }.freeze
-    def core?(name) = name == :DATA ? no("DATA") : bool(CORE.key?(name) && !%i[Struct Data Forwardable Prism JSON Set__x WorldReader Open3 Reader].include?(name))
+    def core?(name) = name == :DATA ? no("DATA") : bool(CORE.key?(name) && !(@env && name == :ENV) && !(@ruby && WorldOutside::RUBY.include?(name)) && !ERRORS.key?(name.to_s) && !%i[Struct Data Forwardable Prism JSON Set__x WorldReader Open3 Reader].include?(name))
 
     FLOATS = { INFINITY: ["1", "400"], EPSILON: ["2220446049250313", "-31"], MAX: ["17976931348623157", "292"], MIN: ["22250738585072014", "-324"] }.freeze
     def path(n)
       if n.parent.is_a?(Prism::ConstantReadNode)
-        no("a #{n.parent.name} of the file") if %i[Math Float].include?(n.parent.name) && shadowed?(n.parent.name, n.name)
+        no("a #{n.parent.name} of the file") if %i[Math Float Regexp].include?(n.parent.name) && shadowed?(n.parent.name, n.name)
         return { t: "float", m: FLOATS[n.name][0], e: FLOATS[n.name][1] } if n.parent.name == :Float && FLOATS.key?(n.name)
         return { t: "binop", op: "/", lhs: { t: "float", m: "0", e: "-1" }, rhs: { t: "float", m: "0", e: "-1" } } if n.parent.name == :Float && n.name == :NAN
+        return int({ IGNORECASE: 1, EXTENDED: 2, MULTILINE: 4 }[n.name]) if n.parent.name == :Regexp && %i[IGNORECASE EXTENDED MULTILINE].include?(n.name)
         return { t: "float", m: "3141592653589793", e: "-15" } if n.parent.name == :Math && n.name == :PI
         return { t: "float", m: "2718281828459045", e: "-15" } if n.parent.name == :Math && n.name == :E
       end
@@ -800,8 +878,9 @@ module WorldReader
       when Prism::GlobalVariableWriteNode then gset(n.name, expr(n.value))
       when Prism::SourceFileNode then started
       when Prism::SourceLineNode then started && int(n.location.start_line - @lead.to_i)
-      when Prism::ConstantReadNode then w("const", hidden("%cref"), sym(n.name), core?(n.name))
-      when Prism::ConstantPathNode then path(n)
+      when Prism::ConstantReadNode, Prism::ConstantPathNode
+        return ruby_value(n.name) if @ruby == :simple && WorldOutside::RUBY.include?(n.name)
+        n.is_a?(Prism::ConstantPathNode) ? path(n) : w("const", hidden("%cref"), sym(n.name), core?(n.name))
       when Prism::ConstantWriteNode then w("cset", w("crefcls", hidden("%cref")), sym(n.name), expr(n.value))
       when Prism::ConstantPathWriteNode then w("cset", n.target.parent ? expr(n.target.parent) : object_class, sym(n.target.name), expr(n.value))
       when Prism::MultiWriteNode
