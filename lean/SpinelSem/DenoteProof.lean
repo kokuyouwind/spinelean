@@ -5547,7 +5547,7 @@ theorem denote_cvar (x : String) : denote call (.cvar x) c st = cvarO st x := rf
 theorem denote_cassign (x : String) (e : Expr) :
     denote call (.cassign x e) c st = bindO (denote call e c st) (fun v st' => cassignO st' x v) := rfl
 theorem denote_procLit (lam : Bool) (ps cs : List String) (body : Expr) :
-    denote call (.procLit lam ps cs body) c st = procLitO lam ps cs body st := rfl
+    denote call (.procLit lam ps cs body) c st = procLitO lam ps (procCaps c.mode cs) body st := rfl
 theorem denote_callProc (f : String) (args : List Expr) (pe : Expr) :
     denote call (.callProc f args pe) c st =
       bindO (denoteArgs call args c st) (fun vs st1 =>

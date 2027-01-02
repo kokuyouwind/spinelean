@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "prism"
+require_relative "repeated_procs"
 
 # クラスの仕組みを意味論の中の表（lean/SpinelSem/Eval.lean の「クラスの表」）で動かすための読み方（試作。
 # docs/decisions/2027-01-01-class-world.md）。
@@ -53,6 +54,7 @@ module WorldReader
     def initialize(result, mutable, lead, file)
       @file = file
       @root = result.value
+      @repeated = RepeatedProcs.find(@root).names
       @lead_line = lead
       frozen = result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "true" }
       calls = []
@@ -513,7 +515,7 @@ module WorldReader
         ps, pre = block_params(node, lam)
         seq(*pre, body_of(node.body))
       end
-      { t: "proc", lambda: lam, params: ps, captures: scope.captures.keys, body: body }
+      { t: "proc", lambda: lam, params: ps, captures: scope.captures.keys + [@repeated[node]].compact, body: body }
     end
 
     def block_params(node, lam)

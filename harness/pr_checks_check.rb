@@ -31,6 +31,8 @@ expect("表の検査が実在する", (table.values.flatten.uniq - GROUPS.values
 expect("表は名前の順", table.keys == table.keys.sort)
 gone = table.keys.reject { File.exist?(File.join(PrChecks::ROOT, "harness", _1)) }
 expect("表のファイルが実在する#{gone.inspect unless gone.empty?}", gone.empty?)
+unread = table.keys.reject { "harness/#{_1}".match?(PrChecks::READER) }
+expect("表のファイルは読む側のファイル#{unread.inspect unless unread.empty?}", unread.empty?)
 expect("入口を変えただけでは、足さない", names(*PrChecks::ENTRIES).sort == always.sort)
 expect("書き換えのファイルなら、表の検査", missing(names("harness/source_rewrite_fibers.rb"), table["source_rewrite_fibers.rb"]).empty?)
 expect("表にない書き換えなら、表の検査を全部", missing(names("harness/source_rewrite_not_in_table.rb"), table.values.flatten.uniq).empty?)

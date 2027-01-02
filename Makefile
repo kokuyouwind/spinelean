@@ -209,6 +209,7 @@ check-multi: own-protocol-check
 check-multi: pack-check
 check-multi: plain-form-check
 check-multi: proc-check
+check-multi: proc-equality-check
 check-multi: random-use-check
 check-multi: random-value-check
 check-multi: range-value-check
@@ -1118,6 +1119,12 @@ class-value-check: $(LEAN_DEP)
 .PHONY: exception-range-check
 exception-range-check: $(LEAN_DEP)
 	$(CRUBY) harness/exception_range_check.rb
+
+# 同じ proc { } を2回動かして作った Proc の == と、clamp の端の比べ方の、CRuby と意味論のランダムな差分テスト
+# （docs/decisions/2027-01-02-loop-proc-equality.md）
+.PHONY: proc-equality-check
+proc-equality-check: $(LEAN_DEP)
+	$(CRUBY) harness/proc_equality_check.rb
 
 # クラスや名前を実行時に決める呼び出しの書き換え（harness/source_rewrite_kinds.rb・source_rewrite_class_texts.rb・source_rewrite_list_values.rb など）で、値と例外が変わらないかの、ランダムな差分テスト（docs/decisions/2026-12-27-reflection-calls.md）
 .PHONY: reflection-call-check
