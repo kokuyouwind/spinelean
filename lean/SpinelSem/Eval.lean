@@ -19507,7 +19507,7 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
             | [.int k, x], .nil => size k (fun _ => wOk v (st.setHeap a (.arr (List.replicate k.toNat x))))
             | [.int k], .ref "Proc" _ | [.int k, _], .ref "Proc" _ => size k (fun _ => wEval [v, .int k, pv] (.seq (.sendBlock (.range (.int 0) (wV 1) true) "each" [] ["%x"] ["%x"]
                 -- `rb_ary_initialize` は、値を `i` 番目に置いてから長さを `i + 1` にする。ブロックが配列を変えていても同じ
-                (.seq (.send (wV 0) "[]=" [.var "%x", .call procCallName [wV 2, .var "%x"]]) (.send (wV 0) "slice!" [.binop .add (.var "%x") (.int 1), .int (2 ^ 30)]))) (wV 0)) (st.setHeap a (.arr [])))
+                (.seq (.send (wV 0) "[]=" [.var "%x", .call procCallName [wV 2, .var "%x"]]) (.send (wV 0) "slice!" [.binop .add (.var "%x") (.int 1), .int (2 ^ 30)]))) (wV 0)) st)
             | _ :: _ :: _ :: _, _ => wRaise "ArgumentError" s!"wrong number of arguments (given {args.length}, expected 0..2)" st
             | x :: _, _ => match if wOwnConv w x then none else wNoInt? x with
               | some s => wRaise "TypeError" s st

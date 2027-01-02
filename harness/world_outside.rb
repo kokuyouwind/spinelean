@@ -31,6 +31,8 @@ class WorldOutside
     @nodes = nodes
     @code = without_comments(source, result)
     envs, rubies = [[:ENV], RUBY].map { |names| nodes.select { |n| constant?(n) && names.include?(n.name) } }
+    # BasicObject のクラスの中では、修飾のない定数がトップレベルのものとは限らないので、いつも定数の探し方で読む
+    @scoped = @code.match?(/\bBasicObject\b|\bconst_missing\b/)
     @env = (envs.any? || written?([:ENV])) && (simple_env?(envs) ? :simple : :object) || nil
     @ruby = (rubies.any? || written?(RUBY)) && (simple_ruby?(rubies) ? :simple : :object) || nil
     check(envs)
@@ -65,7 +67,7 @@ class WorldOutside
   def literal?(n) = n.is_a?(Prism::StringNode) && n.unescaped.valid_encoding? && !n.unescaped.match?(/[\0=]|\A\z/)
 
   def simple_env?(envs)
-    !written?([:ENV]) && envs.all? do |n|
+    !@scoped && !written?([:ENV]) && envs.all? do |n|
       c = @parent[n]
       next false unless c.is_a?(Prism::CallNode) && c.receiver.equal?(n) && c.block.nil? && !c.safe_navigation?
 
@@ -81,7 +83,7 @@ class WorldOutside
   end
 
   def simple_ruby?(rubies)
-    return false if written?(RUBY) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== != ===].include?(n.name) && @code.match?(ENCODED) }
+    return false if @scoped || written?(RUBY) || @nodes.any? { |n| n.is_a?(Prism::DefNode) && %i[== != ===].include?(n.name) && @code.match?(ENCODED) }
 
     rubies.all? do |n|
       c = @parent[n]
