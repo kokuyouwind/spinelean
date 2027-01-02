@@ -1728,5 +1728,24 @@ REWRITE_FOUND = <<~'RUBY'.split(/^#---\n/).freeze
   p(m1 { |*x| x })
   p x
   p(m1 { |(a, (b, c)), d = 10, e = a, *r| [a, b, c, d, e, r] })
+  #---
+  module M
+    def g = 2
+  end
+  class P; end
+  class C < P
+    def g = 5
+    puts "x"
+    remove_method :g
+  end
+  begin
+    p C.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  class C
+    include M
+  end
+  p C.new.g
 RUBY
 abort "rewrite_found.rb: `#---` の行の字下げがそろっていない" if REWRITE_FOUND.any? { _1.match?(/^\s*#---$/) }
