@@ -5,7 +5,7 @@
 #   $CRUBY harness/world_check.rb [--seed N] [--count N] [--jobs N] [--every N]
 #
 # 1. テストプログラム集（tests/programs/）の N 本に1本を、この読み方で読んで CRuby と比べる（--every 1 で全部）。いまの読み方で動くものも、
-#    この読み方で動かす。途中で対象外になったものは、そこまでの出力を比べる
+#    この読み方で動かす。途中で対象外になったものは、そこまでの出力を比べる。tests/class_world/ のものは、全部を最後まで比べる
 # 2. クラスの仕組み（継承・include・prepend・extend・super・可視性・alias・undef・define_method・method_missing・定数・クラス変数・
 #    シングルトン・Struct・自作の each を持つ Enumerable）を、ランダムに組み合わせたプログラムを CRuby と比べる
 
@@ -19,6 +19,16 @@ class WorldCase
       p yield
     rescue NameError, ArgumentError, TypeError, FrozenError => e
       puts "\#{e.class}: \#{e.message}"
+    end
+
+    def err
+      p yield
+    rescue NameError, KeyError, FrozenError, ArgumentError, TypeError => e
+      p e.class
+      p e.name, (e.receiver.class rescue $!.message) if e.is_a?(NameError)
+      p e.args, e.args.equal?(e.args) if e.is_a?(NoMethodError)
+      p((e.key rescue $!.message), (e.receiver rescue $!.message)) if e.is_a?(KeyError)
+      puts e.message
     end
   RUBY
   NAMES = %i[f g h].freeze
@@ -38,12 +48,51 @@ class WorldCase
     parts << "S = Struct.new(:f, :v)#{pick(["", " do\n  def g(x = 1) = [:s, v, x]\n  def f = [super]\nend"])}"
     parts << pick(["", "class #{pick(@classes)}\n#{body("R")}\nend"])
     parts << "os = [#{@classes.map { |c| "#{c}.new" }.join(", ")}, S.new(1, 2)]"
-    parts << pick(["", "def (os[0]).#{pick(NAMES)}(x = 0) = [:single, x]", "os[0].extend(#{pick(@mods)})", "os[1].singleton_class.include(#{pick(@mods)})"])
+    # 特異メソッドを持つオブジェクトの例外は、文面に番地が入って止まるので、少なめにする
+    parts << pick(["", "", "", "", "def (os[0]).#{pick(NAMES)}(x = 0) = [:single, x]", "os[0].extend(#{pick(@mods)})", "os[1].singleton_class.include(#{pick(@mods)})"])
     parts += Array.new(8) { "try { #{call} }" }
     parts << "held = (os[0].method(:#{name}) rescue nil)\n#{pick(@classes)}.include(#{pick(@mods)})\ntry { held&.call(1) }" if rand(4) == 0
+    parts << top_level if rand(2) == 0
+    parts += Array.new(3) { "err { #{failing} }" }
     parts << enumerable if rand(2) == 0
     parts << block_values if rand(4) == 0
     parts.join("\n")
+  end
+
+  # トップレベルの `include`・`private`・`public`・`define_method`（Object に効く）
+  def top_level
+    n = name
+    made = pick(["def #{n}(x = 0) = [:top, x]", "private def #{n}(x = 0) = [:top, x]", "public def #{n}(x = 0) = [:top, x]", "define_method(:#{n}) { |x = 1| [:top, x] }",
+                 "public\ndef #{n}(x = 0) = [:top, x]\nprivate", "include #{pick(@mods)}", "p((include #{pick(@mods)}))"])
+    after = pick(["", "private :#{n}", "public :#{n}", "private(:#{n}, :#{n})"])
+    "#{made}\n#{"err { #{after} }\n" unless after.empty?}" + ["err { #{n} }", "err { 3.#{n}(2) }", "err { os[0].#{n} }", "try { #{pick(@classes)}::K }"].join("\n")
+  end
+
+  # 例外の `name`・`receiver`・`args`・`key` と、Method の `super_method`・`bind_call`・`original_name`
+  def failing
+    o = "os[#{rand(@classes.size + 1)}]"
+    k = pick(@classes)
+    n = name
+    args = pick(["", "(1)", "(1, a: 2)", "(*[1, 2])", "(**{})", "(nil) { 1 }"])
+    case rand(18)
+    when 0 then "#{pick([o, k, "nil", "3", '"s"', "[1]", *@mods])}.zork#{args}"
+    when 1 then "#{o}.#{n}#{args}"
+    when 2 then "#{o}.public_send(:#{n}#{args == "" ? "" : ", #{args[/\((.*)\)/, 1]}"})".sub(", )", ")")
+    when 3 then pick(%w[zork zork() self.zork])
+    when 4 then "#{pick([k, *@mods])}::ZORK"
+    when 5 then "#{k}.#{pick(["const_get(:zork)", "class_variable_get(:@@zork)", "class_variable_get(:zork)", "instance_method(:zork)", "send(:remove_method, :zork)", "send(:undef_method, :zork)", "send(:alias_method, :a, :zork)", "send(:public, :zork)"])}"
+    when 6 then "#{o}.#{pick(["instance_variable_get(:zork)", 'instance_variable_get("zork")', "method(:zork)", "public_method(:#{n})"])}"
+    when 7 then "raise #{pick(["NameError.new", 'NameError.new("m")', 'NameError.new("m", :n)', 'NameError.new("m", :n, receiver: 3)', 'NoMethodError.new("m", "n", [1], receiver: nil)', 'KeyError.new("m", receiver: 1, key: 2)', 'KeyError.new("m", key: nil)', 'NoMethodError, "m"', "KeyError"])}"
+    when 8 then "{ a: 1, \"b\" => 2 }.fetch(#{pick([":a", ":z", '"b"', '"z"', "nil", ":z, 3"])})"
+    when 9 then "S.new(1, 2)[#{pick([":f", ":z", '"z"', "0"])}]"
+    when 10, 11 then "#{o}.method(:#{n}).super_method#{pick(["&.call(4)", "&.owner", "&.name", "&.super_method&.owner", "&.unbind&.bind_call(#{o}, 1)"])}"
+    when 12 then "#{k}.instance_method(:#{n}).#{pick(["super_method&.owner", "super_method&.super_method&.owner", "bind_call(#{o}, 5)", "bind_call(#{o}#{args == "" ? "" : ", 1, a: 2"})", "original_name", "bind(#{o}).call"])}"
+    when 13 then "#{o}.method(:#{n}).#{pick(%w[original_name name owner])}"
+    when 14 then "[1, 2].map(&#{pick(["#{o}.method(:#{n})", "3.method(:+)", '"x".method(:*)', "[0].method(:push)", "{ 1 => 2 }.method(:fetch)"])})"
+    when 15 then "x = (#{o}.zork rescue $!); y = (#{o}.zork rescue $!); [x.equal?(x), x.equal?(y), x == x, x.equal?(3)]"
+    when 16 then "#{o}.instance_eval { #{pick(["zork", "zork()", "#{n}(1)", "@a.zork"])} }"
+    else "begin; #{o}.zork(8); rescue NameError => e; raise#{pick([" e", ""])}; end"
+    end
   end
 
   # `each` の途中の出力で、どこまで進んだかも比べる
@@ -158,7 +207,9 @@ OptionParser.new { |o| opts.each_key { |k| o.on("--#{k} N", Integer) { opts[k] =
 read = ->(source) { ClassWorld.program(source) || raise(SpinelAst::Unsupported, "world") }
 SemanticsCompare.run("world-check", opts, least: 4, read:) { |rng| WorldCase.new(rng).source }
 
-files = Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort.each_slice(opts[:every]).map { |fs| fs[opts[:seed] % fs.size] }
+# この読み方でだけ動くプログラム（tests/class_world/）は全部、最後まで同じになることを確かめる
+whole = Dir[File.join(ROOT, "tests", "class_world", "*.rb")].sort
+files = whole + Dir[File.join(ROOT, "tests", "programs", "*.rb")].sort.each_slice(opts[:every]).map { |fs| fs[opts[:seed] % fs.size] }
 found = Array.new(opts[:jobs]) do |j|
   r, w = IO.pipe
   pid = fork do
@@ -188,5 +239,7 @@ found.each { |f, kind, why| puts f, why if kind == :different }
 counts = found.map { _1[1] }.tally
 counts.default = 0
 abort "world-check: テストプログラム #{counts[:different]} 本で違う出力になりました" if counts[:different].positive?
+short = found.select { |f, kind, _| whole.include?(f) && kind != :same }.map { _1[0, 2] }
+abort "world-check: 最後まで動くはずのプログラムが動きません（#{short}）" if short.any?
 abort "world-check: 比べられたテストプログラムが少なすぎます（#{counts}）" if counts[:same] * 3 < files.size
 puts "world-check: テストプログラム #{files.size} 本のうち、全部同じ #{counts[:same]} 本、途中で対象外 #{counts[:out]} 本（そこまでの出力は同じ）、読めない #{counts[:unread]} 本、時間切れ #{counts[:late]} 本"

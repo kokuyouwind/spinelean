@@ -9,7 +9,7 @@ class Struct
     named = a.empty? || a[0].is_a?(Symbol) ? nil : a.shift
     a = __w_names(a)
     raise TypeError, "no implicit conversion of #{named.class} into String" unless named.nil? || named.is_a?(String)
-    raise NameError, "identifier #{named} needs to be constant" unless named.nil? || named.match?(/\A[A-Z]/)
+    raise NameError.new("identifier #{named} needs to be constant", named, receiver: self) unless named.nil? || named.match?(/\A[A-Z]/)
     c = Class.new(self)
     c.instance_variable_set(:@__w_members, a)
     c.instance_variable_set(:@__w_keyword, keyword_init && true)
@@ -73,7 +73,7 @@ class Struct
     @__w_values[n] = v
   end
   def __w_name(i)
-    return i.to_sym.then { |n| __w_values.key?(n) ? n : raise(NameError, "no member '#{n}' in struct") } if i.is_a?(Symbol) || i.is_a?(String)
+    return i.to_sym.then { |n| __w_values.key?(n) ? n : raise(NameError.new("no member '#{n}' in struct", i, receiver: self)) } if i.is_a?(Symbol) || i.is_a?(String)
     raise TypeError, "no implicit conversion from nil to integer" if i.nil?
     raise RangeError, "float #{i.nan? ? "NaN" : i > 0 ? "Inf" : "-Inf"} out of range of integer" if i.is_a?(Float) && !i.finite?
     i = i.to_i if i.is_a?(Float)
