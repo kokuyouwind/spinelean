@@ -16,7 +16,7 @@ Ice.freeze
 try { Ice.private_constant }
 try { Ice.include(Quiet) }
 try { Ice.include(Plain) }
-try { Ice.include(String) }
+try { Ice.include(Hash) }
 try { Ice.send(:undef_method, :none) }
 try { Ice.singleton_class.const_set(:Y, 1) }
 try { class << Ice; class Inner; end; end }
@@ -26,7 +26,7 @@ class Own; X = 2; prepend Hidden; end
 try { Own.constants }
 
 class Box; class Part; end; send("private_" + "constant", :Part); end
-try { class Box::Part < String; end }
+try { class Box::Part < Hash; end }
 try { Box.singleton_class.allocate }
 
 # send で呼ぶ一覧と parameters

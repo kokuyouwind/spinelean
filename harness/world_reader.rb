@@ -685,7 +685,11 @@ module WorldReader
       walk(@root) do |n|
         next unless n.is_a?(Prism::CallNode) && n.location.start_line != @lead_line
         first = n.arguments&.arguments&.first
-        computed = true if %i[define_method alias_method attr_reader attr_accessor attr].include?(n.name) && !first.is_a?(Prism::SymbolNode) && !first.is_a?(Prism::StringNode)
+        name = n.name
+        literal = first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)
+        # `send(:define_method, n)` と、名前を計算する `send`
+        name, literal = literal ? [first.unescaped.to_sym, false] : [:define_method, false] if %i[send public_send __send__ method].include?(name)
+        computed = true if !literal && %i[define_method alias_method attr_reader attr_accessor attr].include?(name)
       end
       return false unless computed || @defs.intersect?(PURE_NAMES)
 
@@ -701,13 +705,16 @@ module WorldReader
       args = n.arguments&.arguments || []
       free = (ANY_ORDER.include?(n.name) || marks.key?(n)) && any_order_args?(n, args)
       marks[bare(n.receiver)] = true if free && n.receiver
-      args.each { |a| marks[bare(a)] = true } if !@defs.include?(n.name) && (%i[- &].include?(n.name) || (%i[| +].include?(n.name) && free))
+      # 右辺は、受け手が配列だとわかるときだけ（自作の `-` は、右辺をそのまま返せる）
+      args.each { |a| marks[bare(a)] = true } if array?(n.receiver) && (%i[- &].include?(n.name) || (%i[| +].include?(n.name) && free))
     end
 
     def bare(x)
       x = x.body.body[0] while x.is_a?(Prism::ParenthesesNode) && x.body.is_a?(Prism::StatementsNode) && x.body.body.length == 1
       x
     end
+
+    def array?(x) = x && (bare(x).is_a?(Prism::ArrayNode) || !element(x).nil?)
 
     # 一覧から作った並びの、要素の型。わからなければ nil
     def element(x)

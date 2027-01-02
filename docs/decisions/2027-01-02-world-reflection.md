@@ -3,7 +3,8 @@
 クラスの表を使う読み方（[2027-01-01-class-world-reader.md](2027-01-01-class-world-reader.md)）で、
 [2027-01-02-world-outside.md](2027-01-02-world-outside.md) の後も途中で対象外に止まっていた Spinel のテスト 2,217 本から、次の題材を選んだ。
 最後まで動いて CRuby と同じになるテストが 72 本増えた。違う値は 0。前から一致していたテスト 1,803 本のうち、
-3 本（alias_captured_visibility_builtin_chain.rb・class_body_send_constants_at_point.rb・prune_unnamed_listing_symbol.rb）は、下の一覧の順の
+4 本（alias_captured_visibility_builtin_chain.rb・class_body_send_constants_at_point.rb・prune_unnamed_listing_symbol.rb・
+send_splat_class_method_past_literal_cap.rb）は、下の一覧の順の
 見張りで止まるように変わった。
 
 ## 答えるようにしたもの
