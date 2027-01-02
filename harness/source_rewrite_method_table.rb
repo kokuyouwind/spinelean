@@ -343,13 +343,20 @@ module SourceRewrite
     # 取り消した所で、もう `super` が m に届くか。届かない `super` は、NoMethodError の文が「メソッドがない」ものと違う。
     # prepend したモジュールと、後で混ぜるモジュールのものには届かない
     def reached?(r, m)
-      near = (spaces[r.space.name] || []).select { |c| before?(c, r.stmt) || c.equal?(r.space) }.flat_map do |c|
-        mixed = body_of(c).select { |s| s.is_a?(Prism::CallNode) && s.name == :include && s.receiver.nil? && before?(s, r.stmt) }.flat_map { |s| arguments(s) }
-        [*mixed, *(c.superclass if c.is_a?(Prism::ClassNode))].map(&:name)
-      end
-      Object.method_defined?(m) || near.uniq.flat_map { |k| [k, *ups(k)] }.any? do |k|
+      Object.method_defined?(m) || ups_by(r.stmt, r.space.name, %i[include]).any? do |k|
         spaces[k] ? spaces[k].flat_map { body_of(_1) }.any? { |s| before?(s, r.stmt) && !(s.is_a?(Prism::DefNode) && s.receiver) && defines?(s, m) } : Object.const_defined?(k) && Object.const_get(k).method_defined?(m)
       end
+    end
+
+    # 文 stmt までに name の上にあるクラスと、mixes で混ぜたモジュールの名前。その上のものには prepend したモジュールも入る
+    def ups_by(stmt, name, mixes, seen = [])
+      return [] if seen.include?(name)
+
+      near = (spaces[name] || []).select { |c| before?(c, stmt) }.flat_map do |c|
+        mixed = body_of(c).select { |s| s.is_a?(Prism::CallNode) && mixes.include?(s.name) && s.receiver.nil? && before?(s, stmt) }.flat_map { |s| arguments(s) }
+        [*mixed, *(c.superclass if c.is_a?(Prism::ClassNode))].map { |x| x.is_a?(Prism::ConstantReadNode) ? x.name : raise(GiveUp) }
+      end
+      near + near.flat_map { |k| ups_by(stmt, k, %i[include prepend], seen + [name]) }
     end
 
     # 同じクラスの m を取り消した、r より前の `undef` と `remove_method`

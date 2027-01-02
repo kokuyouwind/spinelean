@@ -95,10 +95,87 @@ end
 
 PASSES = [SourceRewrite::ListPass, SourceRewrite::ClassCallPass, SourceRewrite::MissingPass, SourceRewrite::UndefPass, SourceRewrite::PrependPass].freeze
 
+# 取り消した所で `super` が届くかどうかだけが違う remove_method（docs/decisions/2027-01-02-remove-before-include.md）
+FIXED = <<~'RUBY'.split("#---\n").freeze
+  module M
+    def g = 2
+  end
+  class P; end
+  class C < P
+    def g = 5
+    puts "x"
+    remove_method :g
+  end
+  begin
+    p C.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  class C
+    include M
+  end
+  p C.new.g
+  #---
+  class P
+  end
+  module M
+    def g = 1
+  end
+  class C < P
+    def g = 2
+  end
+  class C
+    remove_method :g
+  end
+  begin
+    C.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  class P
+    include M
+  end
+  p C.new.g
+  #---
+  class P
+  end
+  module M
+    def g = 1
+  end
+  class C < P
+    def g = 2
+  end
+  class C
+    remove_method :g
+  end
+  begin
+    C.new.g
+  rescue NoMethodError => e
+    puts e.message
+  end
+  class P
+    extend M
+  end
+  #---
+  module M
+    def g = 1
+  end
+  class P
+    prepend M
+  end
+  class C < P
+    def g = 2
+  end
+  class C
+    remove_method :g
+  end
+  p C.new.g
+RUBY
+
 rng = Random.new(opts[:seed])
 changed = Hash.new(0)
-opts[:count].times do |i|
-  source = MethodTableProgram.new(rng).source
+(FIXED.size + opts[:count]).times do |i|
+  source = FIXED[i] || MethodTableProgram.new(rng).source
   before, status = output(source)
   next unless status == 0
 
