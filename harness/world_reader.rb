@@ -123,6 +123,7 @@ module WorldReader
       outside_constants(calls)
       @mutable = mutable.nil? ? (!frozen && calls.intersect?(MUTATORS)) : (mutable && !frozen)
       @calls = calls
+      @private_constant = @root.slice.include?("private_constant")
       @lead = lead
       @err = nil
       @bodies = []
@@ -422,7 +423,7 @@ module WorldReader
       no("**nil or ...") if krest && !krest.is_a?(Prism::KeywordRestParameterNode)
       kws = !params.keywords.empty? || krest
       spec = [params.requireds.length, params.optionals.length, rest ? 1 : 0, params.posts.length, kws ? 1 : 0,
-              kreq.join(","), kopt.join(","), krest ? 1 : 0].join("|")
+              kreq.join(","), kopt.join(","), krest ? 1 : 0, *(shown_parameters(params) if @calls.include?(:parameters))].join("|")
       # 分解する引数の中の変数は、ほかの引数の既定値を評価した後に入る
       steps = pre.filter_map do |kind, p, _t|
         x = p.name.to_s if kind == :opt
@@ -442,6 +443,20 @@ module WorldReader
       steps << cassign("%pkw", nil_) if block && kws
       steps << cassign("%pblk", nil_) if block && params.block&.name
       [spec, names, steps]
+    end
+
+    # `Method#parameters` が返す、仮引数の種類と名前
+    def shown_parameters(params)
+      req = ->(p) { p.is_a?(Prism::RequiredParameterNode) ? "req:#{p.name}" : "req" }
+      xs = params.requireds.map(&req) + params.optionals.map { |p| "opt:#{p.name}" }
+      xs << "rest:#{params.rest.name || "*"}" if params.rest.is_a?(Prism::RestParameterNode)
+      xs.concat(params.posts.map(&req))
+      # 必須のキーワードが先に並ぶ
+      req_keys, opt_keys = params.keywords.partition { |k| k.is_a?(Prism::RequiredKeywordParameterNode) }
+      xs.concat(req_keys.map { |k| "keyreq:#{k.name}" } + opt_keys.map { |k| "key:#{k.name}" })
+      xs << "keyrest:#{params.keyword_rest.name || "**"}" if params.keyword_rest.is_a?(Prism::KeywordRestParameterNode)
+      xs << "block:#{params.block.name || "&"}" if params.block
+      xs.join(",")
     end
 
     # --- 代入の左辺 ---
@@ -644,15 +659,29 @@ module WorldReader
     def in_body? = @scopes.reverse_each.find { |s| s.kind != :block }.kind != :method
 
     # CRuby が内部のハッシュ表の順に並べる一覧。順は、プログラムからは決まらない
-    TABLE_LISTS = %i[constants instance_methods public_instance_methods private_instance_methods protected_instance_methods singleton_methods].freeze
+    TABLE_LISTS = %i[constants instance_methods public_instance_methods private_instance_methods protected_instance_methods singleton_methods
+                     methods public_methods private_methods protected_methods].freeze
     # 並び順によらない使い方
-    ANY_ORDER = %i[sort size length count include? empty? any? sort_by to_set min max].freeze
+    ANY_ORDER = %i[sort size length count include? member? empty? any? none? all? min max].freeze
+    # 並び順を変えずに、並びを返すもの
+    SAME_ORDER = %i[- & | + grep grep_v select filter reject map collect to_a uniq].freeze
+
+    # 一覧の並び順が結果に出ない使い方をしている受け手と引数に、印をつける（外側の呼び出しから順に見る）
+    def mark_order(n)
+      marks = (@sorted ||= {}.compare_by_identity)
+      plain = !n.block.is_a?(Prism::BlockNode) || !n.block.slice.match?(/\b(?:p|pp|puts|print|raise|break|next|return|yield)\b|<<|!\W|(?<![=!<>])=(?![=~>])/)
+      free = (ANY_ORDER.include?(n.name) || (SAME_ORDER.include?(n.name) && marks.key?(n))) && plain
+      marks[n.receiver] = true if free && n.receiver
+      args = n.arguments&.arguments || []
+      args.each { |a| marks[a] = true } if %i[- &].include?(n.name) || (%i[| +].include?(n.name) && free)
+      marks[n.receiver.body.body[0]] = true if free && n.receiver.is_a?(Prism::ParenthesesNode) && n.receiver.body.is_a?(Prism::StatementsNode) && n.receiver.body.body.length == 1
+    end
 
     def callnode(n)
       name = n.name
       r = n.receiver
-      (@sorted ||= {}.compare_by_identity)[r] = true if r.is_a?(Prism::CallNode) && TABLE_LISTS.include?(r.name) && ANY_ORDER.include?(name) && !n.block.is_a?(Prism::BlockNode)
-      return w("oneconst", callnode(n)) if TABLE_LISTS.include?(name) && !(@sorted ||= {}.compare_by_identity).key?(n).tap { @sorted[n] = true }
+      mark_order(n)
+      return w("oneconst", callnode(n)) if TABLE_LISTS.include?(name) && !@sorted.key?(n).tap { @sorted[n] = true }
       if n.receiver.nil?
         e = special(n)
         return e if e
@@ -792,6 +821,8 @@ module WorldReader
     def object_class = w("crefcls", nil_)
 
     def open_(cpath, is_mod, sup)
+      # `class K::X` は、X が private_constant なら NameError。`open` は、外から開いたかどうかを見分けない
+      no("opening a class by its path beside private_constant") if cpath.is_a?(Prism::ConstantPathNode) && @private_constant
       parent, name = case cpath
                      when Prism::ConstantReadNode then [w("crefcls", hidden("%cref")), cpath.name]
                      else [cpath.parent ? expr(cpath.parent) : object_class, cpath.name]
@@ -1195,6 +1226,10 @@ module WorldReader
       when Prism::InstanceVariableReadNode then w("ivdef", self_, sym(n.name))
       when Prism::ClassVariableReadNode then w("cvdef", cvclass, sym(n.name))
       when Prism::ConstantReadNode then w("constdef", hidden("%cref"), sym(n.name), core?(n.name))
+      when Prism::ConstantPathNode
+        return w("constqdef", object_class, sym(n.name), core?(n.name)) if n.parent.nil?
+        no("defined? of a constant of an expression") unless constant?(n.parent)
+        ite(defined(n.parent), w("constqdef", expr(n.parent), sym(n.name), core?(n.name)), nil_)
       when Prism::SuperNode, Prism::ForwardingSuperNode then w("supq", self_, hidden("%me"))
       when Prism::YieldNode then ite(hidden("%blk"), str("yield"), nil_)
       when Prism::SelfNode then str("self")

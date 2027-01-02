@@ -43,6 +43,7 @@ class WorldCase
 
   def source
     return outside_values if rand(15) == 0
+    return reflection if rand(5) == 0
 
     @mods = %w[M N].first(1 + rand(2))
     @classes = []
@@ -64,6 +65,7 @@ class WorldCase
     parts += Array.new(3) { "err { #{failing} }" }
     parts << enumerable if rand(2) == 0
     parts << block_values if rand(4) == 0
+    parts += Array.new(4) { "try { #{listing} }" } if rand(3) == 0
     parts << made_values if rand(2) == 0
     parts.join("\n")
   end
@@ -104,6 +106,81 @@ class WorldCase
     when 16 then "#{o}.instance_eval { #{pick(["zork", "zork()", "#{n}(1)", "@a.zork"])} }"
     else "begin; #{o}.zork(8); rescue NameError => e; raise#{pick([" e", ""])}; end"
     end
+  end
+
+  # メソッドの一覧とシングルトンクラス（並び順は決まらないので、並べ替えるか、含むかだけを見る）
+  def listing
+    o = "os[#{rand(@classes.size + 1)}]"
+    k = pick([*@classes, *@mods])
+    vis = pick(["", "public_", "private_", "protected_"])
+    case rand(8)
+    when 0 then "(#{o}.#{vis}methods - Object.instance_methods - Object.private_instance_methods).sort"
+    when 1 then "#{o}.#{vis}methods.include?(:#{name})"
+    when 2 then "#{o}.#{vis}methods(#{pick(%w[false true])}).select { |m| m.size == 1 }.sort"
+    when 3 then "(#{k}.#{vis}instance_methods - Object.instance_methods - Object.private_instance_methods).sort"
+    when 4 then "#{k}.#{vis}instance_methods(#{pick(%w[false true])}).include?(:#{name})"
+    when 5 then "#{pick(@classes)}.singleton_class.#{pick(["to_s", "inspect", "name", "instance_methods(false).sort", "instance_method(:#{name}).owner", "ancestors.first(3)"])}"
+    when 6 then "#{pick(@classes)}.#{pick(["singleton_methods(false).sort", "method(:#{name}).owner", "method(:new).owner", "constants.sort"])}"
+    else "#{o}.method(:#{pick(%w[to_s class frozen? == respond_to? send])}).owner"
+    end
+  end
+
+  # parameters・arity、private_constant、クラスの freeze、respond_to_missing? のあるオブジェクトの method、組み込みの instance_method
+  def reflection
+    params = lambda do |lam|
+      req = %w[a b].first(rand(3))
+      req << "(c, d)" if rand(6) == 0
+      rest = pick(["", "", "*r", "*"])
+      opt = pick(["", "", "o = 1", "o = 1, q = 2"])
+      post = opt.empty? && rest.empty? ? "" : pick(["", "", "z"])
+      key = pick(["", "", "k:", "j: 1", "k:, j: 1"])
+      (req + [opt, rest, post, key, pick(["", "", "**s"]), lam ? "" : pick(["", "&e"])]).reject(&:empty?).join(", ")
+    end
+    ask = pick(["parameters", "arity", "then { |m| [m.arity, m.parameters, m.name, m.owner] }", "unbind.parameters"])
+    calls = [
+      -> { "R1.new.method(:#{pick(%w[f g h v v= df al])}).#{ask}" }, -> { "R1.instance_method(:#{pick(%w[f g h v v= df al])}).#{pick(%w[parameters arity owner name])}" },
+      -> { "R1.new.#{pick(%w[f g h df])}(#{pick(["", "1", "1, 2", "1, k: 3"])})" },
+      -> { "#{pick(%w[PC PD])}::#{pick(%w[X Y Z W])}" }, -> { "#{pick(%w[PC PD])}.#{pick(["constants.sort", "const_get(:X)", "const_get(:Y)", "const_defined?(:X)", "x", "y", "constants(false).sort"])}" },
+      -> { "defined?(#{pick(%w[PC PD])}::#{pick(%w[X Y Z W])})" }, -> { "#{pick(%w[PC PD])}.#{pick(%w[private_constant public_constant])}#{pick(["", "(:X)", "(:Y)", '("X", :Y)', "(:W)"])}" },
+      -> { "#{pick(%w[FA FB FM])}.#{pick(["freeze", "frozen?", "class_eval { def zz = 1 }", "const_set(:Q, 1)", "define_method(:n) { 1 }", "attr_reader :n", "include(Comparable)", "send(:remove_method, :f)", "instance_variable_set(:@a, 1)", "class_variable_set(:@@a, 1)", "instance_variable_get(:@a)", "send(:alias_method, :n, :f)", "instance_methods(false)", "name"])}" },
+      -> { "#{pick(%w[FA FB])}.new.#{pick(["f", "frozen?", "tap { |x| x.instance_variable_set(:@q, 1) }.class", "dup.f"])}" }, -> { "def (#{pick(%w[FA FB FM])}).sing = 4" },
+      -> { "class #{pick(%w[FA FB])}; #{pick(["def f = 9", "N = 3", "@@n = 1", "@n = 2", "private :f", "undef f", "alias n f", "self"])}; end" }, -> { "class FC < #{pick(%w[FA FB])}; def g = [f]; end; FC.new.g" },
+      -> { "RM.new.method(:#{pick(%w[zork nope f to_s])}).#{pick(["call", "call(1, 2)", "arity", "owner", "name", "parameters", "receiver.class", "to_proc.call(3)"])}" }, -> { "RM.new.#{pick(["public_method(:zork).call", "respond_to?(:zork)", "respond_to?(:nope)", "zork(1)", "nope"])}" },
+      -> { "#{pick(["R1", "Object", "Kernel", "Comparable"])}.instance_method(:#{pick(%w[to_s class frozen? clamp f respond_to?])}).#{pick(%w[owner name class])}" },
+      -> { "#{pick(["R1.new", "RM.new"])}.then { |x| #{pick(["RM", "R1"])}.instance_method(:f).bind_call(x#{pick(["", ", 1"])}) }" }
+    ]
+    made = "{ |#{params.(true).gsub(/[*]{1,2}(?=,|\z)/) { |x| "#{x}u" }.sub(/\*u(.*)\*\*u/, '*u\1**w')}| [:df] }"
+    <<~RUBY
+      #{HEAD}
+      class R1
+        attr_accessor :v
+        def f(#{params.(false)}) = [:f]
+        def g(#{params.(false)}) = [:g]
+        #{pick(["private ", "protected ", ""])}def h(#{params.(false)}) = [:h]
+        alias al f
+        define_method(:df) #{made}
+      end
+      class PC
+        X = 1
+        Y = [2]
+        module Z; end
+        def self.x = X
+        def self.y = self::Y
+        private_constant :#{pick(%w[X Y Z])}#{pick(["", ", :X"])}
+        #{pick(["def self.const_missing(n) = [:cm, n]", "", "", ""])}
+      end
+      class PD < PC; #{pick(["X = 5", "W = 3; private_constant :W", "def self.x = X"])}; end
+      class FA; @a = 3; def f = :fa; end
+      class FB < FA; #{pick(["", "def f = [:fb, super]"])}; end
+      module FM; def self.f = :fm; end
+      #{pick(%w[FA FB])}.freeze#{pick(["", "; FM.freeze"])}
+      class RM
+        def f = :rm
+        def respond_to_missing?(m, all) = #{pick(["m == :zork", "(p [m, all]; m == :zork)", "m == :zork && all"])}
+        def method_missing(m, *a) = m == :zork ? [:mm, a] : super
+      end
+      #{Array.new(12) { "#{pick(%w[try err])} { #{pick(calls).()} }" }.join("\n")}
+    RUBY
   end
 
   # `each` の途中の出力で、どこまで進んだかも比べる
