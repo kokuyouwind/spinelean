@@ -37,6 +37,10 @@ SystemExit と SignalException は入れない。
 - 組み込みのメソッドを Method の値にした後で、同じ名前を定義し直す形。取り出した値は、CRuby では前のメソッドのまま
 - NameError・KeyError などの `ancestors`。CRuby では did_you_mean と error_highlight のモジュールが入る
 
+- 数のクラスの計算や変換をファイルが定義し直しているときの、小数や有理数を渡す `Rational`・`Complex` と、`exception:` のある `Integer`・`Float`
+- 可視性だけを変えたメソッドの `bind_call` を、そのクラスのものでないオブジェクトに呼ぶ形。前は TypeError としていたが、CRuby 4.0.4 は
+  本体のあるクラスのオブジェクトに結びつけることがある（`bind` は TypeError）
+
 このため、前に一致していたテストのうち2本（boxed_string_private_prepend_load_history.rb と rescued_exception_module_isa.rb）が対象外に変わった。
 
 ## 確かめたこと

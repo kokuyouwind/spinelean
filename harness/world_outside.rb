@@ -39,9 +39,10 @@ class WorldOutside
   # 先頭に足す定義の名前
   def preludes = [("enumerable" if env == :object), ("env" if env == :object), ("ruby" if ruby == :object)].compact
 
-  private
-
+  # トップレベルの定数を読む形か。`K::ENV` は K の定数なので、ここでは扱わない
   def constant?(n) = n.is_a?(Prism::ConstantReadNode) || (n.is_a?(Prism::ConstantPathNode) && (n.parent.nil? || n.parent.slice.match?(/\A(?:::)?Object\z/)))
+
+  private
 
   def without_comments(source, result)
     bytes = source.b

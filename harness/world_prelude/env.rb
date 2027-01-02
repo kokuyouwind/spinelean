@@ -10,6 +10,9 @@ class << ENV
   end
   def to_hash = to_h
   def dup = raise(TypeError, "Cannot dup ENV, use ENV.to_h to get a copy of ENV as a hash")
-  def clone(freeze: nil) = raise(TypeError, "Cannot clone ENV, use ENV.to_h to get a copy of ENV as a hash")
+  def clone(freeze: nil)
+    raise(ArgumentError, "unexpected value for freeze: #{freeze.class}") unless freeze.nil? || freeze == true || freeze == false
+    raise(TypeError, "Cannot clone ENV, use ENV.to_h to get a copy of ENV as a hash")
+  end
   def freeze = raise(TypeError, "cannot freeze ENV")
 end

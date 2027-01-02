@@ -18894,6 +18894,17 @@ def wNoInt? (x : Value) : Option String := match x with
   | .range _ _ _ => some "no implicit conversion of Range into Integer"
   | _ => none
 
+/-- 値 `x` のクラスが、`names` のどれかをファイルで定義しているか。 -/
+def wOwns (w : World) (names : List String) (x : Value) : Bool := names.any fun k => match wFind w k (w.mroOf x) with | .meth _ _ => true | _ => false
+
+/-- Integer や String への暗黙の変換を、ファイルが値のクラスに足しているか。 -/
+def wOwnConv (w : World) (x : Value) : Bool := wOwns w ["to_int", "to_str", "method_missing", "respond_to_missing?", "respond_to?"] x
+
+/-- 数のクラスの計算や変換を、ファイルが定義し直しているか。`Rational`・`Complex` は、渡された数の計算を Ruby のメソッドとして呼ぶ。 -/
+def World.ownNumbers (w : World) : Bool := ["Integer", "Float", "Rational", "Complex"].any fun c =>
+  ["+", "-", "*", "/", "**", "==", "<=>", "coerce", "fdiv", "quo", "to_i", "to_int", "to_f", "to_r", "to_c", "real?", "numerator", "denominator", "truncate", "integer?", "zero?", "nan?", "infinite?"].any fun k =>
+    match wFind w k (w.mro c) with | .meth _ _ => true | _ => false
+
 /-- 組み込みのクラスの `new` のキーワード引数。`names` にない名前があれば、そのうちの最初のものを返す。 -/
 def wKwPairs (kw : Value) (st : St) : List (Value × Value) := match kw with
   | .ref "Hash" h => ((hashGetF st.heap h).map (·.1)).getD []
@@ -19098,6 +19109,8 @@ def wMethodCall (ms : Methods) (w : World) (r : Value) (o n : String) (m : Strin
   | "bind_call", x :: rest => if !unbound then none else
     some (if (w.get o).isMod || w.isA x o then wEval ([.obj "%Method" [("@r", x), ("@o", .str o), ("@n", .sym n)], kw, pv] ++ rest)
         (wCallE "send" (wV 0 :: .sym "call" :: .bool true :: wV 1 :: wV 2 :: (wVs (rest.length + 3)).drop 3)) st
+      -- 可視性だけを変えた行のものは、本体のあるクラスのオブジェクトに結びつくことがある
+      else if (w.get o).meths.any (fun d => d.name == n && d.kind == .above) then wOom "bind_call of a method whose visibility a subclass changed" st
       else wRaise "TypeError" s!"bind argument must be an instance of {o}" st)
   | "original_name", [] => d?.map fun d => wOk (.sym d.orig) st
   -- 見つけたクラスの上から探す
@@ -19207,9 +19220,11 @@ def wKernel (w : World) (v : Value) (m : String) (args : List Value) (kw pv : Va
   | "Integer", [x, .int b] => some (wEval [x, .int b] (.send .nil "%conv" [.str m, wV 0, wV 1]) st)
   | "Rational", [_] | "Rational", [_, _] | "Complex", [_] | "Complex", [_, _] =>
     if args = [.nil] then some (wRaise "TypeError" s!"can't convert nil into {m}" st) else
-    if args.all fun a => match a with | .int _ | .float _ => true | a => a.className = "Rational" then some (wEval args (.new m (wVs n)) st) else none
+    if args.all fun a => match a with | .int _ | .float _ => true | a => a.className = "Rational" then
+      if w.ownNumbers && !(args.all fun a => match a with | .int _ => true | _ => false) then some (wOom s!"{m} beside a method of the file" st) else some (wEval args (.new m (wVs n)) st)
+    else none
   | "Integer", [x, .ref "Hash" h] | "Float", [x, .ref "Hash" h] => match wKwPairs kw st, kw == .ref "Hash" h && !(match x with | .ref c _ => c != "String" | .exc _ _ _ => true | _ => false) with
-    | [(.sym "exception", .bool b)], true => some (wEval [x] (.send .nil "%conv" [.str (if b then m else m ++ "?"), wV 0]) st)
+    | [(.sym "exception", .bool b)], true => if w.ownNumbers || wOwnConv w x || wOwns w ["to_i", "to_f"] x then some (wOom s!"{m} beside a method of the file" st) else some (wEval [x] (.send .nil "%conv" [.str (if b then m else m ++ "?"), wV 0]) st)
     | _, _ => none
   | "catch", [.sym _] => if pv = .nil then none else some (wEval (args ++ [pv]) (.callBlock "%catch" [wV 0] [] [] (.call procCallName [wV 1, wV 0])) st)
   | "throw", .sym _ :: _ => if n > 2 then none else some (wEval args (.call "%throw" (wVs n)) st)
@@ -19243,7 +19258,7 @@ def wDeepN (h : List HeapObj) (f : Value → Bool) : Nat → Nat → Value → O
   | 0, _, _ => none
   | n + 1, b, v => if f v then none else match v with
     | .ref _ a => if b = 0 then none else
-      (((hashGet h a).map (·.1)).getD []).foldl (fun b e => (b.bind (wDeepN h f n · e.1)).bind (wDeepN h f n · e.2))
+      (((hashGetF h a).map (·.1)).getD []).foldl (fun b e => (b.bind (wDeepN h f n · e.1)).bind (wDeepN h f n · e.2))
         (((arrGetF h a).getD []).foldl (fun b e => b.bind (wDeepN h f n · e)) (some (b - 1)))
     | _ => some b
 def wDeep (h : List HeapObj) (f : Value → Bool) (n : Nat) (v : Value) : Bool := (wDeepN h f n 200000 v).isNone
@@ -19275,8 +19290,10 @@ def wPrim (w : World) (v : Value) (m : String) (args : List Value) (pv : Value) 
   let rest := (wVs n).drop 1
   let clean (e : Expr) : Expr := if ["to_s", "inspect", "join", "message", "name"].contains m then wCallE "strip" [e] else e
   -- 要素のメソッドを呼ぶ組み込みは、Object のメソッドを持たない BasicObject のオブジェクトでは、ほかの値と違う動きになる
+  let basic := wDeep st.heap (fun x => match x with | .ref k _ => !(w.mroOf x).contains "Object" && k != "" | _ => false) 20
+  if w.taken.contains "%basic" && ["[]", "[]=", "first", "last", "pop", "shift", "key?"].contains m && args.head?.any basic then wOom s!"{m} given a BasicObject" st else
   if w.taken.contains "%basic" && !["size", "length", "[]", "[]=", "first", "last", "push", "append", "<<", "pop", "shift", "unshift", "each", "each_with_index", "map", "collect", "select", "filter", "reject", "empty?", "key?", "call", "()", "yield"].contains m
-      && vs.any (wDeep st.heap (fun x => match x with | .ref k _ => !(w.mroOf x).contains "Object" && k != "" | _ => false) 20) then wOom s!"{m} given a BasicObject" st else
+      && vs.any basic then wOom s!"{m} given a BasicObject" st else
   -- `each` を自分で定義した配列・Hash の子クラス、組み込みの数のクラスに足したメソッドを、組み込みの中から呼ぶ形
   if (match v with | .ref _ _ => wEnumNames.contains m && !(v.className.startsWith "Enum") && (match wFind w "each" (w.mroOf v) with | .meth _ _ => true | _ => false) | _ => false)
       || args.any (fun a => (a.className == "Rational" || a.className == "Complex") && !(w.get a.className).meths.isEmpty)
@@ -19489,9 +19506,10 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
             | [.int k], .nil => size k (fun _ => wOk v (st.setHeap a (.arr (List.replicate k.toNat .nil))))
             | [.int k, x], .nil => size k (fun _ => wOk v (st.setHeap a (.arr (List.replicate k.toNat x))))
             | [.int k], .ref "Proc" _ | [.int k, _], .ref "Proc" _ => size k (fun _ => wEval [v, .int k, pv] (.seq (.sendBlock (.range (.int 0) (wV 1) true) "each" [] ["%x"] ["%x"]
-                (.send (wV 0) "<<" [.call procCallName [wV 2, .var "%x"]])) (wV 0)) (st.setHeap a (.arr [])))
+                -- `rb_ary_initialize` は、値を `i` 番目に置いてから長さを `i + 1` にする。ブロックが配列を変えていても同じ
+                (.seq (.send (wV 0) "[]=" [.var "%x", .call procCallName [wV 2, .var "%x"]]) (.send (wV 0) "slice!" [.binop .add (.var "%x") (.int 1), .int (2 ^ 30)]))) (wV 0)) (st.setHeap a (.arr [])))
             | _ :: _ :: _ :: _, _ => wRaise "ArgumentError" s!"wrong number of arguments (given {args.length}, expected 0..2)" st
-            | x :: _, _ => match wNoInt? x with
+            | x :: _, _ => match if wOwnConv w x then none else wNoInt? x with
               | some s => wRaise "TypeError" s st
               | none => wOom "initialize of a built-in class" st
             | _, _ => wOom "initialize of a built-in class" st
@@ -19505,8 +19523,9 @@ def wCore (ms : Methods) (w : World) (owner : String) (v : Value) (m : String) (
             | some (.hash _ _ _), _, _ => wRaise "ArgumentError" s!"wrong number of arguments (given {args.length}, expected 0..1)" st
             | _, _, _ => wOom "initialize of a built-in class" st
           | .ref "String" _, _ :: _ :: _, .nil => wRaise "ArgumentError" s!"wrong number of arguments (given {args.length}, expected 0..1)" st
-          | .ref "String" _, [.sym _], .nil => wRaise "TypeError" "no implicit conversion of Symbol into String" st
-          | .ref "String" a, [x], .nil => match wName? st x, x with
+          | .ref "String" a, [x], .nil => if !(match st.heap[a]? with | some (.strBuf _) => true | _ => false) then wOom "initialize of a frozen String" st else
+            if x.className != "String" && wOwnConv w x then wOom "String.new of a value that the file converts" st else match wName? st x, x with
+            | _, .sym _ => wRaise "TypeError" "no implicit conversion of Symbol into String" st
             | some s, _ => wOk v (st.setHeap a (.strBuf s))
             | none, .nil | none, .bool _ => wRaise "TypeError" s!"no implicit conversion of {match x with | .bool true => "true" | .bool false => "false" | _ => "nil"} into String" st
             | none, .int _ | none, .float _ => wRaise "TypeError" s!"no implicit conversion of {x.className} into String" st

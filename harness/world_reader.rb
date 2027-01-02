@@ -117,6 +117,7 @@ module WorldReader
       if calls.include?(:+@) && result.magic_comments.any? { |c| c.key.tr("-", "_").downcase == "frozen_string_literal" && c.value == "false" }
         raise Unsupported, "+@ beside frozen_string_literal: false"
       end
+      @outside = outside
       @env = outside.env
       @ruby = outside.ruby
       outside_constants(calls)
@@ -663,7 +664,7 @@ module WorldReader
       # 配列では、引数が多くてもブロックがなければ Enumerator になり、ほかの値では例外になる
       no("#{name} with more arguments") if %i[find detect].include?(name) && n.arguments && n.arguments.arguments.length > 1 && n.block.nil? && n.location.start_line != @lead_line
       no("#{name} of an array literal beside <=>") if %i[max min minmax].include?(name) && literal_array?(n.receiver) && @defs.include?(:<=>) && n.location.start_line != @lead_line
-      return env_call(n) if @env == :simple && constant?(n.receiver) && n.receiver.name == :ENV
+      return env_call(n) if @env == :simple && n.receiver && @outside.constant?(n.receiver) && n.receiver.name == :ENV
       if n.receiver.is_a?(Prism::ConstantReadNode)
         e = module_call(n)
         return e if e
@@ -879,7 +880,7 @@ module WorldReader
       when Prism::SourceFileNode then started
       when Prism::SourceLineNode then started && int(n.location.start_line - @lead.to_i)
       when Prism::ConstantReadNode, Prism::ConstantPathNode
-        return ruby_value(n.name) if @ruby == :simple && WorldOutside::RUBY.include?(n.name)
+        return ruby_value(n.name) if @ruby == :simple && WorldOutside::RUBY.include?(n.name) && @outside.constant?(n)
         n.is_a?(Prism::ConstantPathNode) ? path(n) : w("const", hidden("%cref"), sym(n.name), core?(n.name))
       when Prism::ConstantWriteNode then w("cset", w("crefcls", hidden("%cref")), sym(n.name), expr(n.value))
       when Prism::ConstantPathWriteNode then w("cset", n.target.parent ? expr(n.target.parent) : object_class, sym(n.target.name), expr(n.value))
