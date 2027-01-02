@@ -287,12 +287,20 @@ module SourceRewrite
       @edits[n] = -> { called(n, as) }
     end
 
-    LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::ConstantPathNode].freeze
+    LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode].freeze
 
-    # Range でないと、書いた形からわかる値か
+    # Range でないと、書いた形からわかる値か。`([a, b]).max` のかっこは外して見る（CRuby も配列を作らずに比べるので、関数に渡すと `<=>` の順が変わる）
     def never?(r)
-      LITERALS.any? { |k| r.is_a?(k) } || (r.is_a?(Prism::CallNode) && %i[to_a entries keys values to_s inspect map sort].include?(r.name) && r.receiver && !(r.block.nil? && r.name == :map))
+      inner = r
+      inner = inner.body.body[0] while inner.is_a?(Prism::ParenthesesNode) && inner.body.is_a?(Prism::StatementsNode) && inner.body.body.size == 1
+      return true if inner.is_a?(Prism::ArrayNode) || LITERALS.any? { |k| r.is_a?(k) }
+
+      r.is_a?(Prism::CallNode) && %i[to_a entries keys values to_s inspect map sort].include?(r.name) && r.receiver && !(r.block.nil? && r.name == :map) &&
+        !redefined?(r.name)
     end
+
+    # このファイルが name というメソッドを作るかもしれないか（`def`・`attr_reader :name`・`Struct.new(:name)` など）
+    def redefined?(name) = @nodes.of(Prism::DefNode, Prism::SymbolNode).any? { |n| n.is_a?(Prism::DefNode) ? n.name == name : n.unescaped == name.to_s }
 
     def values(n)
       return unless @many[true] && RAW.include?(n.name)
