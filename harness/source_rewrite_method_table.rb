@@ -334,9 +334,22 @@ module SourceRewrite
       own.each { |d| @edits[d] = -> { blank(d) } } if same
       return gone(r, m) unless above
       return nil if same
+      raise GiveUp unless reached?(r, m)
       return "def #{m} = super()" if SHOWING_ABOVE.include?(m)
 
       "def #{m}(*#{PREFIX}r, &#{PREFIX}b); super(*#{PREFIX}r, &#{PREFIX}b); end"
+    end
+
+    # 取り消した所で、もう `super` が m に届くか。届かない `super` は、NoMethodError の文が「メソッドがない」ものと違う。
+    # prepend したモジュールと、後で混ぜるモジュールのものには届かない
+    def reached?(r, m)
+      near = (spaces[r.space.name] || []).select { |c| before?(c, r.stmt) || c.equal?(r.space) }.flat_map do |c|
+        mixed = body_of(c).select { |s| s.is_a?(Prism::CallNode) && s.name == :include && s.receiver.nil? && before?(s, r.stmt) }.flat_map { |s| arguments(s) }
+        [*mixed, *(c.superclass if c.is_a?(Prism::ClassNode))].map(&:name)
+      end
+      Object.method_defined?(m) || near.uniq.flat_map { |k| [k, *ups(k)] }.any? do |k|
+        spaces[k] ? spaces[k].flat_map { body_of(_1) }.any? { |s| before?(s, r.stmt) && !(s.is_a?(Prism::DefNode) && s.receiver) && defines?(s, m) } : Object.const_defined?(k) && Object.const_get(k).method_defined?(m)
+      end
     end
 
     # 同じクラスの m を取り消した、r より前の `undef` と `remove_method`
