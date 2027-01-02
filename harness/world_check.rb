@@ -115,12 +115,12 @@ class WorldCase
     vis = pick(["", "public_", "private_", "protected_"])
     case rand(8)
     when 0 then "(#{o}.#{vis}methods - Object.instance_methods - Object.private_instance_methods).sort"
-    when 1 then "#{o}.#{vis}methods.include?(:#{name})"
+    when 1 then "#{o}.#{pick(["#{vis}methods", "send(:#{vis}methods)"])}.#{pick(["include?(:#{name})", "count { |m| m == :#{name} }", "map(&:to_s).include?(\"#{name}\")", "grep(/\\A[fgh]\\z/).sort", "select { |m| m.size == 1 }"])}"
     when 2 then "#{o}.#{vis}methods(#{pick(%w[false true])}).select { |m| m.size == 1 }.sort"
     when 3 then "(#{k}.#{vis}instance_methods - Object.instance_methods - Object.private_instance_methods).sort"
     when 4 then "#{k}.#{vis}instance_methods(#{pick(%w[false true])}).include?(:#{name})"
     when 5 then "#{pick(@classes)}.singleton_class.#{pick(["to_s", "inspect", "name", "instance_methods(false).sort", "instance_method(:#{name}).owner", "ancestors.first(3)"])}"
-    when 6 then "#{pick(@classes)}.#{pick(["singleton_methods(false).sort", "method(:#{name}).owner", "method(:new).owner", "constants.sort"])}"
+    when 6 then "#{pick(@classes)}.#{pick(["singleton_methods(false).sort", "method(:singleton_methods).call(false)", "singleton_class.instance_method(:#{name}).super_method&.owner", "method(:#{name}).owner", "method(:new).owner", "constants.sort"])}"
     else "#{o}.method(:#{pick(%w[to_s class frozen? == respond_to? send])}).owner"
     end
   end
@@ -142,9 +142,9 @@ class WorldCase
       -> { "R1.new.#{pick(%w[f g h df])}(#{pick(["", "1", "1, 2", "1, k: 3"])})" },
       -> { "#{pick(%w[PC PD])}::#{pick(%w[X Y Z W])}" }, -> { "#{pick(%w[PC PD])}.#{pick(["constants.sort", "const_get(:X)", "const_get(:Y)", "const_defined?(:X)", "x", "y", "constants(false).sort"])}" },
       -> { "defined?(#{pick(%w[PC PD])}::#{pick(%w[X Y Z W])})" }, -> { "#{pick(%w[PC PD])}.#{pick(%w[private_constant public_constant])}#{pick(["", "(:X)", "(:Y)", '("X", :Y)', "(:W)"])}" },
-      -> { "#{pick(%w[FA FB FM])}.#{pick(["freeze", "frozen?", "class_eval { def zz = 1 }", "const_set(:Q, 1)", "define_method(:n) { 1 }", "attr_reader :n", "include(Comparable)", "send(:remove_method, :f)", "instance_variable_set(:@a, 1)", "class_variable_set(:@@a, 1)", "instance_variable_get(:@a)", "send(:alias_method, :n, :f)", "instance_methods(false)", "name"])}" },
+      -> { "#{pick(%w[FA FB FM])}.#{pick(["freeze", "frozen?", "class_eval { def zz = 1 }", "const_set(:Q, 1)", "define_method(:n) { 1 }", "attr_reader :n", "include(Comparable)", "send(:remove_method, :f)", "instance_variable_set(:@a, 1)", "class_variable_set(:@@a, 1)", "instance_variable_get(:@a)", "send(:alias_method, :n, :f)", "instance_methods(false)", "name", "private_constant", "send(:alias_method, :n)", "include(String)", "extend(FM)", "singleton_class.const_set(:W, 1)", "singleton_class.allocate", "send(:undef_method, :zork)", "remove_class_variable(:@@a)", "attr_accessor(:n, :o)"])}" },
       -> { "#{pick(%w[FA FB])}.new.#{pick(["f", "frozen?", "tap { |x| x.instance_variable_set(:@q, 1) }.class", "dup.f"])}" }, -> { "def (#{pick(%w[FA FB FM])}).sing = 4" },
-      -> { "class #{pick(%w[FA FB])}; #{pick(["def f = 9", "N = 3", "@@n = 1", "@n = 2", "private :f", "undef f", "alias n f", "self"])}; end" }, -> { "class FC < #{pick(%w[FA FB])}; def g = [f]; end; FC.new.g" },
+      -> { "class #{pick(%w[FA FB])}; #{pick(["def f = 9", "N = 3", "@@n = 1", "@n = 2", "private :f", "undef f", "alias n f", "self"])}; end" }, -> { "class #{pick(%w[PC PD])}::#{pick(%w[X Z V])}; 7; end" }, -> { "class FC < #{pick(%w[FA FB])}; def g = [f]; end; FC.new.g" },
       -> { "RM.new.method(:#{pick(%w[zork nope f to_s])}).#{pick(["call", "call(1, 2)", "arity", "owner", "name", "parameters", "receiver.class", "to_proc.call(3)"])}" }, -> { "RM.new.#{pick(["public_method(:zork).call", "respond_to?(:zork)", "respond_to?(:nope)", "zork(1)", "nope"])}" },
       -> { "#{pick(["R1", "Object", "Kernel", "Comparable"])}.instance_method(:#{pick(%w[to_s class frozen? clamp f respond_to?])}).#{pick(%w[owner name class])}" },
       -> { "#{pick(["R1.new", "RM.new"])}.then { |x| #{pick(["RM", "R1"])}.instance_method(:f).bind_call(x#{pick(["", ", 1"])}) }" }
