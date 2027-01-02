@@ -289,8 +289,9 @@ module SourceRewrite
 
     LITERALS = [Prism::ArrayNode, Prism::HashNode, Prism::StringNode, Prism::InterpolatedStringNode, Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::ConstantPathNode].freeze
 
-    # Range でないと、書いた形からわかる値か
+    # Range でないと、書いた形からわかる値か。`([a, b]).max` のかっこは外して見る（CRuby も配列を作らずに比べるので、関数に渡すと `<=>` の順が変わる）
     def never?(r)
+      r = r.body.body[0] while r.is_a?(Prism::ParenthesesNode) && r.body.is_a?(Prism::StatementsNode) && r.body.body.size == 1
       LITERALS.any? { |k| r.is_a?(k) } || (r.is_a?(Prism::CallNode) && %i[to_a entries keys values to_s inspect map sort].include?(r.name) && r.receiver && !(r.block.nil? && r.name == :map))
     end
 
